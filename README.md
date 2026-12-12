@@ -1,8 +1,10 @@
 # Melon Agents
 
-Open-source AI agents for marketing and sales teams, built by [Melon Labs](https://melonlabs.ai/). Run a single agent on your machine, connect it to Claude or Codex, or inspect its work in the dashboard.
+Open-source AI agents for marketing and sales teams, built by [Melon Labs](https://melonlabs.ai/).
 
-![Product ads pass through a magnifying glass and become a report with checks, errors and warnings.](assets/melon-agents.webp)
+Run them locally, self-host them, or connect them to Claude or Codex. Prefer a managed solution? We can [host, customize and integrate them](https://melonlabs.ai/services/automation) into your existing workflows.
+
+![Melon Agents — Open-source AI agents for marketing and sales.](assets/melon-agents.webp)
 
 ## Available agents
 
@@ -12,7 +14,7 @@ Open-source AI agents for marketing and sales teams, built by [Melon Labs](https
 
 ## Get started
 
-[Follow the setup guide](GETTING_STARTED.md) or [copy a prompt for Claude or Codex](GETTING_STARTED.md#setup-prompt-for-claude-or-codex). Start with a saved example to see the report without API keys.
+[Follow the setup guide](deployment/GETTING_STARTED.md) or [copy a prompt for Claude or Codex](deployment/GETTING_STARTED.md#setup-prompt-for-claude-or-codex). Start with a saved example to see the report without API keys.
 
 - **CLI** — Run one agent from your terminal and save its JSON output.
 - **MCP** — Ask an AI assistant to start a run and check its progress through [Eve](https://eve.dev/).
@@ -26,7 +28,9 @@ Which task do you repeat every week? [Suggest an agent](https://github.com/Patri
 
 ## Work with Melon Labs
 
-Need an agent connected to your accounts, scheduled across clients or delivered into your team's existing tools? [Talk to Melon Labs about your workflow](https://melonlabs.ai/services/automation).
+Need a custom agent or want us to handle deployment and maintenance? We build and operate AI agents tailored to your business.
+
+[Talk to Melon Labs →](https://melonlabs.ai/services/automation)
 
 ## License
 

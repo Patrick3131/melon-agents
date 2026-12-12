@@ -10,7 +10,7 @@ Paste this into a coding assistant with terminal access. Replace the bracketed t
 Help me run a Melon agent for [agent name or task].
 Repository https://github.com/Patrick3131/melon-agents
 
-Read GETTING_STARTED.md and the selected agent's README. If I described
+Read deployment/GETTING_STARTED.md and the selected agent's README. If I described
 a task, recommend a matching agent or explain what's missing.
 Ask whether I want CLI, MCP or dashboard access. Check requirements
 and install only what's needed for that mode. Use the checkout if the
@@ -66,13 +66,20 @@ A 401 usually means the tokens differ. If port 3000 is busy, set `PORT` before s
 
 ## Dashboard
 
-From the repository root, copy missing settings from [.env.example](https://github.com/Patrick3131/melon-agents/blob/main/.env.example) into a private `.env`. Run `docker compose up --build` and open [localhost:3000](http://localhost:3000). Choose **New run → Load example → Start run**.
+From the repository root, create a private `deployment/.env` from [the example](https://github.com/Patrick3131/melon-agents/blob/main/deployment/.env.example) and set your model credentials.
 
-Stop with `docker compose down`. Preserve the data volume for run history. The dashboard has separate history from standalone agents. Require authentication before sharing it.
+```sh
+cd deployment
+docker compose up --build
+```
 
-For external PostgreSQL, set `WORKFLOW_POSTGRES_URL` to a database reachable from the backend with permission to create tables. Run `docker compose -f compose.yaml -f compose.postgres.yaml up --build`. This starts a separate history. Back up the database or the stopped local volume before switching storage.
+If you already use a root `.env`, run `docker compose --env-file ../.env up --build` from `deployment/` instead. Open [localhost:3000](http://localhost:3000) and choose **New run → Load example → Start run**.
 
-For development, run `npm ci` and `npm run dev` from the root, then open [localhost:3210](http://localhost:3210).
+Stop with `docker compose down`. Local history persists in the named volume, separately from standalone runs. Require authentication before sharing the dashboard.
+
+**PostgreSQL** is optional. Set `WORKFLOW_POSTGRES_URL` to an existing reachable database with permission to create tables. Run `docker compose up --build` after adding or removing the URL. Each storage mode keeps its own history. Switching does not migrate data.
+
+For development, use a root `.env`, run `npm ci` and `npm run dev` from the root, then open [localhost:3210](http://localhost:3210).
 
 ## Hosting on Vercel
 

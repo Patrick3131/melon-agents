@@ -1,12 +1,12 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalDependencies": [
-    "agents.config.ts",
+    "deployment/agents.config.ts",
     "tsconfig.base.json",
-    "agent-views.config.ts",
+    "deployment/agent-views.config.ts",
     "package.json",
     "scripts/package-agent.mjs",
-    "GETTING_STARTED.md",
+    "deployment/GETTING_STARTED.md",
     "LICENSE"
   ],
   "tasks": {

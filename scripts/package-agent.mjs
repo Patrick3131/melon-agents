@@ -104,9 +104,9 @@ await cp("../../LICENSE", join(out, "LICENSE"));
 for (const file of ["agent/instructions.md", "examples/input.json", ...(source.agentAssets ?? [])]) {
   await cp(join(root, file), join(out, file), { recursive: true });
 }
-await cp("../../GETTING_STARTED.md", join(out, "GETTING_STARTED.md"));
+await cp("../../deployment/GETTING_STARTED.md", join(out, "GETTING_STARTED.md"));
 const readme = await readFile(join(root, "README.md"), "utf8");
-await writeFile(join(out, "README.md"), readme.replaceAll("../../GETTING_STARTED.md", "GETTING_STARTED.md"));
+await writeFile(join(out, "README.md"), readme.replaceAll("../../deployment/GETTING_STARTED.md", "GETTING_STARTED.md"));
 await writeFile(
   join(out, "package.json"),
   JSON.stringify(

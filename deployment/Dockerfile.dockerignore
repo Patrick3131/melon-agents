@@ -1,0 +1,26 @@
+# Include only the public workspaces and files required to build the two apps.
+*
+!package*.json
+!tsconfig.base.json
+!deployment/*.config.ts
+!apps/
+!agents/
+!packages/
+packages/*
+!packages/agent-contract/
+!packages/agent-runtime/
+!packages/dashboard/
+!packages/tool-providers/
+!deployment/entrypoint.sh
+**/node_modules
+**/.env*
+**/.next
+**/.eve
+**/.output
+**/.turbo
+**/*.tsbuildinfo
+**/*.tgz
+**/*.log
+**/dist
+**/audit-evidence
+**/.ad-destination-audit

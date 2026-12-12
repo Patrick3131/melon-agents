@@ -1,4 +1,3 @@
-import { AssessmentLimitError } from "@melon/agent-runtime";
 import { exampleDomain, withExamplePages } from "../../examples/pages";
 import { randomUUID } from "node:crypto";
 import { canPersistUrl, type Json, type RunContext } from "@melon/agent-contract";
@@ -108,9 +107,6 @@ export async function auditItem(
       }),
       tools: [...web.map((tool) => tracked(tool)), ...adTools.map((tool) => tracked(tool, "ad"))],
       outputSchema: z.toJSONSchema(pageAssessment),
-    }).catch((error) => {
-      if (!(error instanceof AssessmentLimitError)) throw error;
-      return fixedVerdict(error.message + ". No verified verdict was submitted.");
     });
     const assessment = pageAssessment.parse(answer);
     const seen = new Set(observations.map((observation) => observation.id));

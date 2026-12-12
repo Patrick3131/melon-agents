@@ -1,4 +1,4 @@
-import entries from "../../../agents.config";
+import entries from "../../../deployment/agents.config";
 import type { Agent } from "@melon/agent-contract";
 
 export function makeCatalog(agents: Agent[]) {

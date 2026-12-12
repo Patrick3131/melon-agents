@@ -93,10 +93,8 @@ function Inspector({ entry, items, runId, path, label }: {
         {d.statusCode ? <p>HTTP {String(d.statusCode)}</p> : null}
         {d.finalUrl || d.url ? <p>{String(d.finalUrl ?? d.url)}</p> : null}
         {d.reused === true && <p>Reused a page observation from this run.</p>}
-        {d.finalRequest === true && <p>Final request reserved for the verdict.</p>}
         {d.model ? <p>{String(d.model)}</p> : null}
         {entry.status === "running" && <p className="muted">{entry.tool ? "Waiting for the tool result…" : "Waiting for the model response…"}</p>}
-        {typeof d.consumed === "number" && <p>Assessment budget used before this step · {d.consumed.toLocaleString()} tokens</p>}
         {next && <RequestUsage counts={data(next)} title={entry.tool ? "Next model request · tokens" : "Request usage"}/>}
         {entry.tool && !next && <p className="muted">No subsequent request usage recorded.</p>}
         {task.length > 0 ? <>
@@ -169,7 +167,6 @@ export function ActivityView({ items, live, runId, stream }: { items: Activity[]
       <button className="usage-toggle" title="Token and cache details" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {usage.tokens?.toLocaleString() ?? "—"} tokens <ChevronDown size={13}/>
       </button>
-      {usage.cost != null && <span>Est. ${usage.cost.toFixed(4)}</span>}
       {usage.pages > 0 && <span>{counted(usage.hits, "page request")} avoided</span>}
     </div>
     {expanded && <div className="usage-detail">
@@ -188,7 +185,7 @@ export function ActivityView({ items, live, runId, stream }: { items: Activity[]
       </details>
       <select aria-label="Activity status" value={status} onChange={e => setStatus(e.target.value)}>
         <option value="">All statuses</option><option value="running">Running</option><option value="failed">Failed</option>
-        <option value="completed">Completed</option><option value="limit">Limit reached</option><option value="interrupted">Interrupted</option>
+        <option value="completed">Completed</option><option value="interrupted">Interrupted</option>
       </select>
       {(tools.length > 0 || status) && <button className="retry" onClick={reset}>Clear</button>}
       {current && live && <button className="retry" onClick={() => select("")}>Follow latest</button>}
@@ -204,7 +201,6 @@ export function ActivityView({ items, live, runId, stream }: { items: Activity[]
               <summary title={g.description || g.label}>
                 {g.label.replace(/^https?:\/\/(www\.)?/, "")}
                 <small>{[g.elapsed, g.usage.tokens != null && g.usage.tokens.toLocaleString() + " tokens",
-                  g.usage.cost != null && "$" + g.usage.cost.toFixed(4),
                   g.rows.some(r => r.status === "failed") && "Includes failures"].filter(Boolean).join(" · ")}</small>
               </summary>
               {stepRows(g.rows).map(({ row, children }) => children.length ?

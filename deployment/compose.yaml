@@ -1,0 +1,55 @@
+name: melon-agents
+
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+      target: backend
+      args:
+        MELON_WORLD: ${WORKFLOW_POSTGRES_URL:+postgres}
+    environment:
+      - WORKFLOW_POSTGRES_URL
+      - AI_GATEWAY_API_KEY
+      - VERCEL_OIDC_TOKEN
+      - OPENAI_COMPATIBLE_BASE_URL
+      - OPENAI_COMPATIBLE_API_KEY
+      - OPENAI_COMPATIBLE_MODEL
+      - LLM_BASE_URL
+      - LLM_API_KEY
+      - LLM_MODEL
+      - OPENCODE_API_KEY
+      - OPENCODE_MODEL
+      - AD_LIBRARY_PROVIDER
+      - DISCOVERY_BASE_URL
+      - ADYNTEL_EMAIL
+      - ADYNTEL_API_KEY
+      - WEB_TOOLS_PROVIDER
+      - CRAWL4AI_BASE_URL
+      - CRAWL4AI_API_TOKEN
+      - FIRECRAWL_API_KEY
+      - SEARXNG_URL
+      - DEEPSEEK_API_KEY
+    volumes:
+      - agent-history:/app/apps/backend/.eve/.workflow-data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3211/api/catalog').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dashboard:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+      target: dashboard
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:3210"
+    environment:
+      BACKEND_URL: http://backend:3211
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  agent-history:

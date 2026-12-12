@@ -4,7 +4,7 @@ import { defineDynamic } from "eve/models";
 import { generateText, hasToolCall, jsonSchema, tool, type ModelMessage } from "ai";
 import { canPersistUrl, redact } from "@melon/agent-contract";
 import type { AssessWithTools, Json, RunContext } from "@melon/agent-contract";
-import { estimateCost, assessmentLimits, hasGatewayCredentials, openAICompatibleConfig } from "./config";
+import { hasGatewayCredentials, openAICompatibleConfig } from "./config";
 
 const gatewayModel = "openai/gpt-4.1-mini";
 export function selectedModelId() {
@@ -71,17 +71,9 @@ function messagePreview(message: ModelMessage): Json {
   return { role: message.role, content };
 }
 
-export function budgetTokens(usage: {inputTokens?: number; outputTokens?: number; totalTokens?: number; inputTokenDetails?: {cacheReadTokens?: number}}) {
-  const cached = Math.min(usage.inputTokens ?? 0, Math.max(0, usage.inputTokenDetails?.cacheReadTokens ?? 0));
-  return Math.max(0, (usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)) - cached);
-}
-
-export class AssessmentLimitError extends Error {}
-
 export function checkModel() {
   if (!openAICompatibleConfig() && !hasGatewayCredentials())
     throw new Error("Set AI_GATEWAY_API_KEY or configure OPENAI_COMPATIBLE_BASE_URL, OPENAI_COMPATIBLE_API_KEY and OPENAI_COMPATIBLE_MODEL.");
-  assessmentLimits();
 }
 
 export function assessWithTools(
@@ -96,10 +88,6 @@ export function assessWithTools(
       await report("model", "Model configuration required", { error });
       throw new Error(error);
     }
-    const limits = assessmentLimits();
-    let consumed = 0;
-    let lastInput = 0;
-    let finalRequest = false;
     const attempt = randomUUID();
     let stepStarted = Date.now();
     let messageCount = 0;
@@ -140,7 +128,6 @@ export function assessWithTools(
       }),
     ]));
     const submit = "submit_assessment";
-    const timeout = AbortSignal.timeout(limits.timeoutMs);
     const response = await generateText({
       model: typeof selected === "string" ? selected : selected.model,
       system,
@@ -152,35 +139,23 @@ export function assessWithTools(
           inputSchema: jsonSchema<Json>(outputSchema),
         }),
       },
-      abortSignal: timeout,
       toolChoice: "required",
       stopWhen: hasToolCall(submit),
       prepareStep: async ({ stepNumber, messages }) => {
         if (!(await isActive())) throw new Error("Run is no longer active.");
-        if (finalRequest || stepNumber >= limits.steps) {
-          await report(attempt + "/limit", "Assessment budget reached", { kind: "assessment-limit", attempt, consumed, stepNumber });
-          throw new AssessmentLimitError("Assessment budget reached");
-        }
         stepStarted = Date.now();
         currentStep = stepNumber + 1;
-        // Usage arrives after each request. Leave room for another full prompt and verdict.
-        finalRequest = currentStep >= limits.steps || consumed + lastInput + 4096 >= limits.tokens;
         const addedMessages = messages.slice(messageCount).map(messagePreview);
         messageCount = messages.length;
         await report(attempt + "/step-" + stepNumber, "Requesting model step " + (stepNumber + 1), {
-          kind: "model-start", attempt, finalRequest, consumed, step: currentStep, tools: finalRequest ? [submit] : [...Object.keys(available), submit],
+          kind: "model-start", attempt, step: currentStep, tools: [...Object.keys(available), submit],
           ...(stepNumber === 0 && { instructions: tracePreview(system, 8000) }), addedMessages, messageCount,
         });
-        return finalRequest ? { activeTools: [submit], toolChoice: { type: "tool", toolName: submit } } : {};
+        return {};
       },
       onStepFinish: async (step) => {
-        const charged = budgetTokens(step.usage);
-        consumed += charged;
-        lastInput = step.usage.inputTokens ?? 0;
-        const cost = estimateCost(step.response.modelId, step.usage.inputTokens,
-          step.usage.inputTokenDetails?.cacheReadTokens, step.usage.outputTokens);
         await report(attempt + "/usage-" + step.stepNumber, "Model step " + (step.stepNumber + 1) + " completed", {
-          kind: "model-usage", attempt, budgetTokens: charged, ...(cost !== undefined && { estimatedCostUsd: cost }), step: step.stepNumber + 1, durationMs: Date.now() - stepStarted,
+          kind: "model-usage", attempt, step: step.stepNumber + 1, durationMs: Date.now() - stepStarted,
           inputTokens: step.usage.inputTokens ?? null, outputTokens: step.usage.outputTokens ?? null,
           cacheReadTokens: step.usage.inputTokenDetails?.cacheReadTokens ?? null,
           cacheWriteTokens: step.usage.inputTokenDetails?.cacheWriteTokens ?? null,
@@ -193,21 +168,12 @@ export function assessWithTools(
         });
       },
     }).catch(async (error: unknown) => {
-      if (error instanceof AssessmentLimitError) throw error;
-      if (timeout.aborted) {
-        await report(attempt + "/limit", "Assessment timed out", { kind: "assessment-limit", attempt, consumed });
-        throw new AssessmentLimitError("Assessment timed out");
-      }
       await report(attempt + "/failed", "Model request failed", {
         kind: "model-error", attempt, step: currentStep, errorType: error instanceof Error ? error.name : "ModelError",
       });
       throw error;
     });
     const result = response.toolCalls.find((call) => call.toolName === submit);
-    if (!result && finalRequest) {
-      await report(attempt + "/limit", "Final request returned no verdict", { kind: "assessment-limit", attempt, consumed });
-      throw new AssessmentLimitError("Assessment budget reached without a verdict");
-    }
     if (!result) throw new Error("The model finished without submitting an assessment.");
     return result.input as Json;
   };

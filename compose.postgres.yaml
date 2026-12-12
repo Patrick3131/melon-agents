@@ -1,7 +1,0 @@
-services:
-  backend:
-    build:
-      args:
-        MELON_WORLD: postgres
-    environment:
-      WORKFLOW_POSTGRES_URL: ${WORKFLOW_POSTGRES_URL:?Set the external database URL}

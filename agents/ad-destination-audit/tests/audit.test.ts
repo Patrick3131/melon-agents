@@ -276,39 +276,16 @@ test("a repeat 404 bypasses the model only for a matching, fresh destination", a
   }
 });
 
-test("budget counts uncached input and output, preserving the original observation on exhaustion", async () => {
-  const { budgetTokens, AssessmentLimitError } = await import("@melon/agent-runtime");
-  assert.equal(
-    budgetTokens({
-      inputTokens: 170688,
-      outputTokens: 10000,
-      totalTokens: 180688,
-      inputTokenDetails: { cacheReadTokens: 144000 },
-    }),
-    36688,
+test("model failures propagate for retry instead of producing a page verdict", async () => {
+  const failure = new Error("model unavailable");
+  await assert.rejects(
+    auditItem(manual, {
+      report,
+      inspectPage: (_key, fetch) => fetch(),
+      assessWithTools: async () => { throw failure; },
+    }, { web }),
+    failure,
   );
-  assert.equal(budgetTokens({ inputTokens: 100, outputTokens: 12 }), 112);
-  assert.equal(
-    budgetTokens({ inputTokens: 100, outputTokens: 12, inputTokenDetails: { cacheReadTokens: 999 } }),
-    12,
-  );
-  const review = (error: Error) =>
-    auditItem(
-      manual,
-      {
-        report,
-        inspectPage: (_key, fetch) => fetch(),
-        assessWithTools: async () => {
-          throw error;
-        },
-      },
-      { web },
-    );
-  const result = await review(new AssessmentLimitError("Assessment budget reached"));
-  assert.equal(result.status, "unverified");
-  assert.equal(result.primaryObservationId, "observation-1");
-  assert.match(result.evidence, /budget/);
-  await assert.rejects(review(new Error("network")), /network/);
 });
 
 test("parallel review respects the worker limit and preserves input order", async () => {

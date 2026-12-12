@@ -1,5 +1,5 @@
 import { pipeline } from "@melon/agent-contract/pipeline";
-import { assessWithTools, AssessmentLimitError } from "@melon/agent-runtime";
+import { assessWithTools } from "@melon/agent-runtime";
 import { FatalError, getWorkflowMetadata } from "eve/workflow";
 import { catalog } from "./catalog";
 import { z } from "zod";
@@ -143,7 +143,7 @@ async function runItem(
         saveScreenshot: (key, image) => saveScreenshot(id, itemId + "-" + key, image),
       })
       .catch((error) => {
-        if (error instanceof AssessmentLimitError || error instanceof PermanentError)
+        if (error instanceof PermanentError)
           throw new FatalError(error.message);
         throw error;
       }),

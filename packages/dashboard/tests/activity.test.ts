@@ -20,12 +20,11 @@ test("parallel calls group by parent, attempt and call even for tied timestamps"
   assert.equal(groups[1].rows[0].status, "running");
 });
 
-test("usage preserves unknown counts and costs, totals page reuse and formats time", () => {
+test("usage preserves unknown counts, totals page reuse and formats time", () => {
   const u = { kind: "model-usage", tokens: 10, inputTokens: 8, outputTokens: 2 };
-  const stats = totals([event("a", { ...u, estimatedCostUsd: 1 }), event("b", u), event("c", { reused: true })]);
+  const stats = totals([event("a", u), event("b", u), event("c", { reused: true })]);
   assert.equal(stats.tokens, 20);
   assert.equal(stats.cacheReadTokens, undefined);
-  assert.equal(stats.cost, undefined);
   assert.equal(stats.hits, 1);
   assert.equal(duration(367000), "6m 07s");
 });

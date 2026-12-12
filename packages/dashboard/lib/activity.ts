@@ -66,7 +66,7 @@ export function groupActivity(items: Activity[], live: boolean) {
       entry.time = e.time;
       if (d.tool || d.observationId) entry.tool = String(d.tool || e.title);
       const failed = d.kind === "model-error" || d.status === "failed" || d.status === "error" || d.error || e.title.startsWith("Review failed:");
-      entry.status = failed ? "failed" : d.kind === "assessment-limit" ? "limit" :
+      entry.status = failed ? "failed" :
         pending ? (end || !live ? "interrupted" : "running") : "completed";
       entry.title = entry.tool ? humanize(entry.tool) : model ? "Model step " + d.step +
         (Array.isArray(d.tools) && d.kind === "model-usage" ? " · " + [...new Set(d.tools)].map(t => humanize(String(t))).join(", ") : "") :
@@ -110,6 +110,6 @@ export function totals(items: Activity[]) {
     ? usage.reduce((n, d) => n + Number(d[field]), 0) : undefined;
   const pages = items.filter(e => typeof data(e).reused === "boolean" && !(data(e).kind === "tool-end" && data(e).observationId));
   return { steps: usage.length, tokens: sum("tokens"), inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"),
-    cacheReadTokens: sum("cacheReadTokens"), cacheWriteTokens: sum("cacheWriteTokens"), cost: sum("estimatedCostUsd"),
+    cacheReadTokens: sum("cacheReadTokens"), cacheWriteTokens: sum("cacheWriteTokens"),
     pages: pages.length, hits: pages.filter(e => data(e).reused).length };
 }

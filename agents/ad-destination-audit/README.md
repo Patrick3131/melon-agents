@@ -18,19 +18,19 @@ These three synthetic pages illustrate how the audit distinguishes an inaccessib
 
 ## Quick start
 
-[Install the agent](../../GETTING_STARTED.md#install-one-agent) using `AGENT=ad-destination-audit`. Use the source instructions until the package is published. For Claude or Codex, paste the [setup prompt](../../GETTING_STARTED.md#setup-prompt-for-claude-or-codex) with `ad-destination-audit` as the agent name.
+[Install the agent](../../deployment/GETTING_STARTED.md#install-one-agent) using `AGENT=ad-destination-audit`. Use the source instructions until the package is published. For Claude or Codex, paste the [setup prompt](../../deployment/GETTING_STARTED.md#setup-prompt-for-claude-or-codex) with `ad-destination-audit` as the agent name.
 
 ```sh
 npx ad-destination-audit --demo
 ```
 
-The demo is offline. With [model access](../../GETTING_STARTED.md#cli-and-model-access), run `npx ad-destination-audit --example` to assess the synthetic pages.
+The demo is offline. With [model access](../../deployment/GETTING_STARTED.md#cli-and-model-access), run `npx ad-destination-audit --example` to assess the synthetic pages.
 
-For [MCP](../../GETTING_STARTED.md#connect-an-mcp-client), run `export AUDIT_MCP_TOKEN="$(openssl rand -hex 32)"` and run `npx ad-destination-audit serve`. Ask your assistant to audit `example.invalid`. The model sees up to 25 findings. Full reports stay in `.ad-destination-audit/audit-evidence/<run-id>/report.json`. Keep that directory private.
+For [MCP](../../deployment/GETTING_STARTED.md#connect-an-mcp-client), run `export AUDIT_MCP_TOKEN="$(openssl rand -hex 32)"` and run `npx ad-destination-audit serve`. Ask your assistant to audit `example.invalid`. The model sees up to 25 findings. Full reports stay in `.ad-destination-audit/audit-evidence/<run-id>/report.json`. Keep that directory private.
 
 ## Audit live ads
 
-Configure one provider per row in your shell or the [dashboard](../../GETTING_STARTED.md#dashboard) environment.
+Configure one provider per row in your shell or the [dashboard](../../deployment/GETTING_STARTED.md#dashboard) environment.
 
 | Service | Melon Data (default, requires service access) | Alternative |
 | --- | --- | --- |
