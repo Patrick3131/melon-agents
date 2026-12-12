@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, renameSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,6 +22,11 @@ try {
   const cli = join(dir, "node_modules/.bin", name);
   const installed = join(dir, "node_modules", pkg);
   const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
+  const readme = readFileSync(join(installed, "README.md"), "utf8");
+  for (const [, target] of readme.matchAll(/\]\(([^\s)#]+)(?:#[^)]*)?\)/g)) {
+    if (/^[a-z]+:/i.test(target)) continue;
+    if (!existsSync(join(installed, target))) throw new Error("Missing packaged README target: " + target);
+  }
   if (
     manifest.license !== "Apache-2.0" ||
     !readFileSync(join(installed, "LICENSE"), "utf8").includes("Apache License")

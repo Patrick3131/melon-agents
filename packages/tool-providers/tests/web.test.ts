@@ -271,3 +271,27 @@ test("native landing receipts match the original destination even in multi-page 
     null,
   );
 });
+
+test("saved crawl paths stay opaque and confined to a single target", async (t) => {
+  const root = await mkdtemp(join(tmpdir(),"evidence-test-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  t.mock.method(globalThis,"fetch",async()=>Response.json({success:true,results:[{
+    url:source,redirected_url:final,success:true,status_code:200,cache_status:"miss",
+    metadata:{title:"Example"},markdown:"Product details and conditions. ".repeat(100),
+  }]}));
+  await withWebTools("example",async (_tools,forTarget)=>{
+    const [crawl,read]=forTarget!("first");
+    const result=await crawl.execute({urls:[source],returnMode:"files"});
+    const text=JSON.stringify(result);
+    assert.ok(!text.includes(root));
+    const refs=new Set(text.match(/saved-[0-9a-f-]{36}/g));
+    assert.ok(refs.size>0);
+    let readBack=false;
+    for(const path of refs) {
+      await assert.rejects(forTarget!("other")[1].execute({path}),/this session/);
+      const view=await read.execute({path,mode:"window",limit:2}).catch(()=>undefined);
+      if (JSON.stringify(view)?.includes("Product details")) {readBack=true;break;}
+    }
+    assert.ok(readBack);
+  },{...providerConfig({CRAWL4AI_BASE_URL:"https://crawler.example"}),crawlRoot:root});
+});

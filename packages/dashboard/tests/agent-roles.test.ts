@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Definition } from "@melon/agent-contract";
+import { RoleInstructions, rolePanels, selectedRole, tabHash, toolsForRole } from "../components/agent-roles";
+
+const def: Definition = {
+  id: "minutes",
+  name: "Meeting notes",
+  description: "",
+  version: "1",
+  inputSchema: {},
+  outputSchema: {},
+  example: {},
+  roles: [
+    { id: "editor", name: "Editor", activation: "Always", description: "Writes minutes" },
+    {
+      id: "translator",
+      kind: "delegate",
+      name: "Translator",
+      activation: "On request",
+      description: "Localizes notes",
+      scope: "Selected paragraphs",
+      publicInstructions: "Retain dates.",
+    },
+  ],
+  capabilities: [
+    { name: "publish", description: "", roleIds: ["editor"] },
+    { name: "read", description: "", roleIds: ["translator", "editor"] },
+    { name: "legacy", description: "" },
+  ],
+};
+test("tool filters only attribute explicitly published roles", () => {
+  const tools = def.capabilities!;
+  assert.deepEqual(
+    toolsForRole(tools, "translator").map((t) => t.name),
+    ["read"],
+  );
+  assert.deepEqual(
+    toolsForRole(tools, "editor").map((t) => t.name),
+    ["publish", "read"],
+  );
+  assert.deepEqual(toolsForRole(tools, "other"), []);
+  assert.equal(toolsForRole(tools), tools);
+});
+test("role links address a single definition and tab even with special characters", () => {
+  const role = { ...def.roles![1], id: "translator / EN#DE" };
+  const definition = { ...def, roles: [role] };
+  const hash = tabHash("Tools", role);
+  assert.equal(hash, "#role/translator%20%2F%20EN%23DE/tools");
+  assert.equal(selectedRole(definition, hash), role);
+  assert.equal(selectedRole(definition, tabHash("Instructions", role)), role);
+  assert.equal(selectedRole(def, hash), undefined);
+  assert.equal(selectedRole(definition, "#role/%xx/tools"), undefined);
+  assert.equal(selectedRole(def, "#tools"), undefined);
+  assert.equal(tabHash("Entry points"), "#entry-points");
+  assert.equal(selectedRole({ ...def, roles: undefined }, "#role/translator/tools"), undefined);
+});
+test("role pages only include instructions and applicable tools", () => {
+  const translator = def.roles![1];
+  assert.deepEqual(rolePanels(def, translator), ["Instructions", "Tools"]);
+  assert.deepEqual(rolePanels({ ...def, capabilities: [] }, translator), ["Instructions"]);
+  assert.deepEqual(rolePanels({ ...def, hasProviderTools: true, capabilities: [] }, translator), [
+    "Instructions",
+    "Tools",
+  ]);
+});
+test("a role only shows its own scope and instructions, even if a sibling publishes more", () => {
+  const globals = globalThis as typeof globalThis & { React?: typeof React };
+  const previous = globals.React;
+  globals.React = React;
+  try {
+    const render = (index: number) =>
+      renderToStaticMarkup(React.createElement(RoleInstructions, { role: def.roles![index] }));
+    const html = render(1);
+    assert.match(html, /Selected paragraphs/);
+    assert.match(html, /Retain dates/);
+    assert.doesNotMatch(html, /Editor|Writes minutes|<details|audit|advertiser|Shopify|destination/i);
+    assert.match(render(0), /No base instructions published/);
+    assert.doesNotMatch(render(0), /Selected paragraphs|Retain dates/);
+  } finally {
+    globals.React = previous;
+  }
+});

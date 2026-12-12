@@ -1,3 +1,4 @@
+import { productPath, shopifyPage } from "../../web/shopify";
 import { defineMcpClientConnection } from "eve/connections";
 import type { CallToolResult, ListToolsResult, MCPClient } from "@ai-sdk/mcp";
 import { z } from "zod";
@@ -90,6 +91,7 @@ export async function withFirecrawlTools<T>(
 }
 
 const scrapeDocument = z.object({
+  rawHtml: z.string().nullish(),
   markdown: z.string().nullish(),
   screenshot: z.string().nullish(),
   metadata: z.object({
@@ -160,8 +162,10 @@ export async function firecrawlObservation(
   const screenshot = requestedScreenshot
     ? await firecrawlScreenshot(result, doc.screenshot, signal)
     : undefined;
+  const shopify = doc.rawHtml && meta.url && shopifyPage(doc.rawHtml, meta.url);
   return {
     provider: "firecrawl",
+    ...(shopify && { shopify }),
     statusCode: meta.statusCode ?? null,
     finalUrl: meta.url ?? null,
     title: meta.title ?? "",
@@ -190,7 +194,7 @@ async function captureWithClient(
     name: "firecrawl_scrape",
     arguments: {
       url,
-      formats: options.screenshot ? ["markdown", "screenshot"] : ["markdown"],
+      formats: ["markdown", ...(productPath(url) ? ["rawHtml"] : []), ...(options.screenshot ? ["screenshot"] : [])],
       maxAge: 0,
       onlyMainContent: false,
     },

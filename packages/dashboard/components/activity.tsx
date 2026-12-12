@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, type ReactNode } from "react";
+import { useMemo, useState, useEffect, useRef, type ReactNode } from "react";
 import { CircleHelp, ChevronDown, ListFilter } from "lucide-react";
 import type { Activity, Json, Run } from "@melon/agent-contract";
 import { api } from "../lib/api";
@@ -29,7 +29,8 @@ export function Progress({ run }: { run: Run }) {
       !total ? <b>No {p?.unit ?? "items"}</b> : <>
         <b>{Math.floor(100 * done / total)}% · {done} of {total} {p?.unit ?? "items"} finished</b>
         <progress value={done} max={total} aria-label="Run progress" />
-        {p && <small>{p.completed} completed · {p.running} running · {p.failed} failed · {remaining} {live ? "queued" : "unfinished"}</small>}
+        {p && live && <small>{p.completed} completed · {p.running} running · {p.failed} failed · {remaining} queued</small>}
+        {p && !live && p.failed > 0 && <small>{p.failed} failed</small>}
       </>}
   </div>;
 }
@@ -91,18 +92,23 @@ function Inspector({ entry, items, runId, path, label }: {
         {d.error || d.errorType ? <p role="alert">{String(d.error ?? d.errorType)}</p> : null}
         {d.title ? <p>{String(d.title)}</p> : null}
         {d.statusCode ? <p>HTTP {String(d.statusCode)}</p> : null}
-        {d.finalUrl || d.url ? <p>{String(d.finalUrl ?? d.url)}</p> : null}
+        {(d.finalUrl || d.url) && (d.finalUrl ?? d.url) !== label ? <p>{String(d.finalUrl ?? d.url)}</p> : null}
         {d.reused === true && <p>Reused a page observation from this run.</p>}
         {d.model ? <p>{String(d.model)}</p> : null}
         {entry.status === "running" && <p className="muted">{entry.tool ? "Waiting for the tool result…" : "Waiting for the model response…"}</p>}
         {next && <RequestUsage counts={data(next)} title={entry.tool ? "Next model request · tokens" : "Request usage"}/>}
-        {entry.tool && !next && <p className="muted">No subsequent request usage recorded.</p>}
+        {entry.status === "interrupted" && <p>The request started, but no response was recorded.</p>}
+        {entry.tool && !next && entry.status === "completed" && <p className="muted">No subsequent request usage recorded.</p>}
         {task.length > 0 ? <>
           <p>{counted(usage.steps, "recorded model step")} · {counted(task.filter(e => data(e).observationId && !data(e).kind).length, "observation")}</p>
           {usage.steps > 0 && <RequestUsage counts={usage} title="Task usage"/>}
           <p className="muted">Open Raw for the saved input and result.</p>
-        </> : d.kind === "finish" ? <p>The report is available in Overview.</p> :
-          !entry.tool && !requests.length && <Code value={d}/>}
+        </> : d.kind === "resume" || d.kind === "recovery" ?
+          <p>Work continued in this run using the previously saved results.</p> :
+          d.kind === "finish" ? <p>The report is available in Overview.</p> :
+          typeof d.evidence === "string" ? <p>{d.evidence}</p> :
+          d.kind === "decision" && d.initiator === "automatic" ? <p>A rule determined this result without asking the model for a verdict.</p> :
+          !entry.tool && !requests.length && !d.error && <Code value={d}/>}
       </>}
       {tab === "Input" && (input ? <Detail event={input} path={path} render={v => <Code value={v.input ?? v.addedMessages}/>}/> : <Code value={d.inputPreview}/>)}
       {tab === "Output" && <Detail event={output} path={path} render={v => <><small>Recorded preview · long values may be shortened</small>
@@ -131,45 +137,64 @@ function Inspector({ entry, items, runId, path, label }: {
   </article>;
 }
 
-export function ActivityView({ items, live, runId, stream }: { items: Activity[]; live: boolean; runId: string; stream: boolean }) {
+export type ActivityFocus = { entry?: string; group?: string; tool?: string; automatic?: boolean; failure?: boolean };
+
+export function ActivityView({ items, live, runId, stream, initial }: { initial?: ActivityFocus; items: Activity[]; live: boolean; runId: string; stream: boolean }) {
   const [expanded, setExpanded] = useState(false);
-  const [tools, setTools] = useState<string[]>([]);
+  const [scope, setScope] = useState(initial);
+  const [tools, setTools] = useState<string[]>(initial?.tool ? [initial.tool] : []);
   const [status, setStatus] = useState("");
-  const [current, select] = useState("");
+  const [current, select] = useState(initial?.entry ?? "");
+  const selectedButton = useRef<HTMLButtonElement>(null);
   const [limit, setLimit] = useState(20);
   const groups = useMemo(() => groupActivity(items, live), [items, live]);
-  const usage = useMemo(() => totals(items), [items]);
-  const calls = groups.flatMap(group => group.rows.filter(row => row.tool));
-  const names = [...new Set(calls.map(c => c.tool))].sort();
-  const filtered = groups.map(group => ({ ...group, rows: group.rows.filter(row =>
+  const decidedByRule = groups.filter(g => g.ruleResult);
+  const scoped = scope?.automatic ? decidedByRule : scope?.group ? groups.filter(g => g.id === scope.group) : groups;
+  const scopedCalls = scoped.flatMap(g => g.rows.filter(r => r.tool));
+  const names = [...new Set([...tools, ...scopedCalls.map(c => c.tool)])].sort();
+  const filtered = scoped.map(group => ({ ...group, rows: group.rows.filter(row =>
     (!tools.length || tools.includes(row.tool)) && (!status || row.status === status)) })).filter(g => g.rows.length);
-  const selected = current && filtered.find(g => g.rows.some(r => r.id === current));
+  const limited = !!(scope?.group || scope?.automatic || tools.length || status);
+  const rows = filtered.flatMap(group => group.rows);
+  const calls = rows.filter(row => row.tool);
+  const usage = totals(limited ? rows.flatMap(row => row.events) : items);
+  const target = current || (scope?.failure && (rows.find(r =>
+    r.events.some(e => e.id === "error" || data(e).kind === "run-error")) ?? rows.find(r => r.status === "failed"))?.id);
+  const selected = target && filtered.find(g => g.rows.some(r => r.id === target));
   const group = selected || (filtered.find(g => g.phaseKey !== "finish") ?? filtered[0]);
-  const entry = group?.rows.find(r => r.id === current) ?? group?.rows.at(-1);
+  const preferred = target || (scope?.automatic && group?.ruleResult?.id);
+  const entry = group?.rows.find(r => r.id === preferred) ?? group?.rows.at(-1);
+  useEffect(() => {
+    if (target && entry?.id === target) selectedButton.current?.scrollIntoView({ block: "nearest" });
+  }, [target, entry?.id]);
   // Keep preparation and reporting reachable on runs with hundreds of tasks.
   let taskCount = 0;
   const visible = filtered.filter(g => (g.phase && g.phaseKey !== "run") || ++taskCount <= limit);
   if (group && !visible.includes(group)) visible.push(group);
   const phases = Map.groupBy(visible, g => g.phase ? g.phaseKey : "run");
   function eventButton(r: Entry) {
-    return <button key={r.id} className={"event" + (entry?.id === r.id ? " active" : "")}
+    return <button key={r.id} ref={entry?.id === r.id ? selectedButton : undefined} className={"event" + (entry?.id === r.id ? " active" : "")}
       aria-pressed={entry?.id === r.id} data-status={r.status} onClick={() => select(r.id)}>
       <time dateTime={r.time}>{new Date(r.events[0].time).toLocaleTimeString()}</time>
       <span>{r.tool && !data(r.events[0]).attempt && data(r.events[0]).observationId ? "Automatic · " : ""}{r.title}{r.status !== "completed" && " · " + humanize(r.status)}</span>
     </button>;
   }
-  const reset = () => { setTools([]); setStatus(""); select(""); };
+  const reset = () => { setScope(undefined); setTools([]); setStatus(""); select(""); };
   return <section className="run-activity">
     <div className="activity-summary">
-      <strong>{live ? "Live activity" : "Recorded activity"}</strong>
-      <span>{counted(usage.steps, "model step")}</span>
-      <span>{counted(calls.length, "tool call")} · {calls.filter(c => c.status === "running").length} running · {calls.filter(c => c.status === "failed").length} failed</span>
-      <button className="usage-toggle" title="Token and cache details" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <strong>{limited ? "Filtered activity" : live ? "Live activity" : "Recorded activity"}</strong>
+      {usage.steps > 0 && <span>{counted(usage.steps, "model step")}</span>}
+      {calls.length > 0 && <span>{counted(calls.length, "tool call")}</span>}
+      {["failed", "interrupted", "running"].map(state => {
+        const n = calls.filter(r => r.status === state).length;
+        return n > 0 && <span key={state}>{n} {state}</span>;
+      })}
+      {usage.tokens != null && <button className="usage-toggle" title="Token and cache details" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {usage.tokens?.toLocaleString() ?? "—"} tokens <ChevronDown size={13}/>
-      </button>
-      {usage.pages > 0 && <span>{counted(usage.hits, "page request")} avoided</span>}
+      </button>}
+      {usage.hits > 0 && <span>{counted(usage.hits, "page request")} avoided</span>}
     </div>
-    {expanded && <div className="usage-detail">
+    {expanded && usage.tokens != null && <div className="usage-detail">
       <RequestUsage counts={usage} title="Reported model usage"/>
       <small>Cache rate is the share of input tokens served from the model cache. Page reuse counts identical inspections and repeated reads within this run. Estimates require configured model prices and complete usage.</small>
     </div>}
@@ -180,19 +205,28 @@ export function ActivityView({ items, live, runId, stream }: { items: Activity[]
         <div>{!names.length && <small>No tools recorded</small>}
           {names.map(name => <label key={name}><input type="checkbox" checked={tools.includes(name)}
             onChange={e => setTools(e.target.checked ? [...tools, name] : tools.filter(t => t !== name))}/>
-            {humanize(name)} <small>{calls.filter(c => c.tool === name).length}</small></label>)}
+            {humanize(name)} <small>{scopedCalls.filter(c => c.tool === name).length}</small></label>)}
         </div>
       </details>
       <select aria-label="Activity status" value={status} onChange={e => setStatus(e.target.value)}>
         <option value="">All statuses</option><option value="running">Running</option><option value="failed">Failed</option>
         <option value="completed">Completed</option><option value="interrupted">Interrupted</option>
       </select>
-      {(tools.length > 0 || status) && <button className="retry" onClick={reset}>Clear</button>}
-      {current && live && <button className="retry" onClick={() => select("")}>Follow latest</button>}
+      {scope?.group && <span className="activity-scope">{scoped[0]?.label}</span>}
+      {!scope?.group && decidedByRule.length > 0 && <label>
+        <input type="checkbox" checked={!!scope?.automatic} onChange={e => {
+          setScope(e.target.checked ? { automatic: true } : undefined);
+          select("");
+        }}/>
+        Decided by rules ({decidedByRule.length.toLocaleString()})
+      </label>}
+      {tools.length === 1 && <span>{humanize(tools[0])}</span>}
+      {limited && <button className="retry" onClick={reset}>Clear</button>}
+      {current && live && <button className="retry" onClick={reset}>Follow latest</button>}
     </div>
     <div className="trace">
       <div className="event-list" aria-label="Run activity">
-        {(["prepare", "run", "finish"] as const).map(key => {
+        {(["history", "prepare", "run", "finish"] as const).map(key => {
           const tasks = phases.get(key);
           if (!tasks) return null;
           return <section key={key}>
@@ -200,7 +234,7 @@ export function ActivityView({ items, live, runId, stream }: { items: Activity[]
             {tasks.map(g => g.phase && g.rows.length === 1 && g.phaseKey !== "run" ? eventButton(g.rows[0]) : <details className="activity-task" key={g.id} open={group === g || (tasks.length === 1 && !g.phase)}>
               <summary title={g.description || g.label}>
                 {g.label.replace(/^https?:\/\/(www\.)?/, "")}
-                <small>{[g.elapsed, g.usage.tokens != null && g.usage.tokens.toLocaleString() + " tokens",
+                <small>{[scope?.automatic && g.ruleResult?.title, g.elapsed, !tools.length && !status && g.usage.tokens != null && g.usage.tokens.toLocaleString() + " tokens",
                   g.rows.some(r => r.status === "failed") && "Includes failures"].filter(Boolean).join(" · ")}</small>
               </summary>
               {stepRows(g.rows).map(({ row, children }) => children.length ?

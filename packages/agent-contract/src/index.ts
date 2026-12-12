@@ -7,12 +7,49 @@ export interface Capability {
   name: string;
   description: string;
   schema?: FieldSchema;
+  /** Public attribution only. Missing means the caller was not published. */
+  roleIds?: string[];
+}
+export interface AgentRole {
+  kind?: "lead" | "delegate" | "agent";
+  id: string;
+  name: string;
+  activation: string;
+  description: string;
+  scope?: string;
+  publicInstructions?: string;
+}
+export interface EntryPoint {
+  channel: string;
+  description: string;
+  /** An implementation detail of the channel, outside the agent's tool set. */
+  internalTool?: Capability;
 }
 export interface ToolCatalog {
   tools: Capability[];
   notices: string[];
 }
 export class PermanentError extends Error {}
+
+// Only these public diagnostics can be attached to a failed item. Provider
+// exceptions may contain credentials, request bodies or private URLs.
+export const reviewReasons = {
+  legacyBudget: "The previous runtime stopped this assessment at its token limit. Retry this destination.",
+  configuration: "Configure the model provider and retry the review.",
+  model: "The model request failed. Check provider availability and retry.",
+  submission: "The model did not submit a valid assessment. Retry the review.",
+  interrupted: "The workflow finished without a saved result. Retry this destination.",
+  review: "The review failed. Check the activity log and retry.",
+} as const;
+export type ReviewFailure = keyof typeof reviewReasons;
+export class ReviewError extends Error {
+  constructor(readonly reason: ReviewFailure) {
+    super(reviewReasons[reason]);
+  }
+}
+export function reviewFailure(error: unknown): ReviewFailure {
+  return error instanceof ReviewError ? error.reason : "review";
+}
 
 export interface Definition {
   phases?: { prepare?: string; run?: string; finish?: string };
@@ -25,6 +62,8 @@ export interface Definition {
   inputSchema: FieldSchema;
   outputSchema: FieldSchema;
   example: Json;
+  entryPoints?: EntryPoint[];
+  roles?: AgentRole[];
   capabilities?: Capability[];
   access?: { resource: string; actor: string; actions: string; scope: string; status: string }[];
   hasProviderTools?: boolean;
@@ -32,6 +71,8 @@ export interface Definition {
   model?: string;
   skills?: string[];
   steps?: string[];
+  delegation?: boolean;
+  publicInstructions?: string;
   agentIds?: string[];
 }
 export interface Item {
@@ -47,11 +88,21 @@ export interface AgentTool {
   inputSchema: FieldSchema;
   execute(input: Record<string, unknown>): Promise<Json>;
 }
+// Parentage is explicit. A worker slot or repeated attempt is not a delegation.
+export type ExecutionActor = {
+  id: string;
+  role: "lead" | "delegate" | "session" | "automatic" | "task";
+  label: string;
+  parentId?: string;
+  objective?: string;
+};
 export type AssessWithTools = (request: {
+  actor?: ExecutionActor;
   instructions: string;
   input: Json;
   tools: AgentTool[];
   outputSchema: FieldSchema;
+  submissionFeedback?(answer: Json): string | undefined;
 }) => Promise<Json>;
 export interface RunContext {
   inspection?: Json;
@@ -61,11 +112,25 @@ export interface RunContext {
   saveScreenshot?(key: string, imageBase64: string): Promise<string>;
   assessWithTools?: AssessWithTools;
 }
+// An agent can decide when to expand its work and commit individual results.
+// Durable hosts and in-process callers expose the same capabilities.
+export interface WorkHost {
+  discover(): Promise<Item[]>;
+  scope(id: string): RunContext;
+  task(item: Item): RunContext;
+  restored(item: Item): Promise<Json | undefined>;
+  commit(item: Item, output: Json): Promise<Json>;
+  checkpoint?(id: string, value?: Json): Promise<Json | undefined>;
+}
 export interface Agent {
+  previousVersion?(version: string): Agent | undefined;
+  coordinate?(input: Json, host: WorkHost): Promise<void>;
   inspect?(input: Json, context: RunContext): Promise<Json>;
   progress?(input: Json): { unit: string; help: string; setupLabels: string[] };
   summarize?(result: Json): Json;
-  failedItem?(input: Json): Json;
+  // Same identity for a queued input, its verdict and its failure record.
+  itemKey?(value: Json): string;
+  failedItem?(input: Json, reason?: ReviewFailure): Json;
   definition: Definition;
   providerTools?(signal: AbortSignal): Promise<ToolCatalog>;
   validate(value: unknown): Json;
@@ -75,10 +140,12 @@ export interface Agent {
   finish(results: Json[]): Json;
 }
 export function defineAgent<I extends Json, O extends Json>(spec: {
+  coordinate?: Agent["coordinate"];
   providerTools?: Agent["providerTools"];
   inspect?: Agent["inspect"];
   progress?: Agent["progress"];
   summarize?: Agent["summarize"];
+  itemKey?: Agent["itemKey"];
   failedItem?: Agent["failedItem"];
   selectedModel?: () => string;
   meta: Omit<Definition, "inputSchema" | "outputSchema" | "example">;
@@ -98,9 +165,12 @@ export function defineAgent<I extends Json, O extends Json>(spec: {
     throw new Error("Agent concurrency must be a positive integer.");
   if (!!spec.prepare !== !!spec.finish || (spec.expand && !spec.prepare))
     throw new Error("Batch agents need both prepare and finish.");
+  if (spec.coordinate && !spec.itemKey) throw new Error("Coordinated work needs stable item keys.");
   if (!spec.run && !spec.meta.instructions) throw new Error("Provide run or model instructions.");
   return {
+    coordinate: spec.coordinate,
     providerTools: spec.providerTools,
+    itemKey: spec.itemKey,
     failedItem: spec.failedItem,
     summarize: spec.summarize,
     inspect: spec.inspect,
@@ -172,6 +242,8 @@ export interface Run {
     discovering: boolean;
   };
   result?: Json;
+  reportNote?: string;
+  canResume?: boolean;
   error?: string;
   input: Json;
   workflowId?: string;

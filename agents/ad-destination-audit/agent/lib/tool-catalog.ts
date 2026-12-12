@@ -1,27 +1,44 @@
-import { exampleAds, withExamplePages } from "../../examples/pages";
+import { shopifyCapability } from "./shopify";
 import type { Capability, ToolCatalog } from "@melon/agent-contract";
-import { adLibraryToolSchemas } from "@melon/tool-providers/ad-library";
+import { targetCapability } from "./coordinate";
 import { auditWebTools } from "./evidence";
-import { withWebTools } from "@melon/tool-providers/web";
+import { type NativeWebTool, withWebTools } from "@melon/tool-providers/web";
 
-function schemas(tools: { name: string; description: string; inputSchema: Record<string, unknown> }[]): Capability[] {
-  return tools.map(({ name, description, inputSchema }) => ({ name, description, schema: inputSchema }));
+export function providerCapabilities(tools: NativeWebTool[]): Capability[] {
+  const available = tools.some((tool) => tool.name === shopifyCapability.name)
+    ? tools
+    : [...tools, shopifyCapability];
+  return available.map(targetCapability).map(({ name, description, inputSchema }) => ({
+    name,
+    description,
+    schema: inputSchema,
+    roleIds: ["lead", "delegate"],
+  }));
 }
 
 export async function auditProviderTools(signal: AbortSignal): Promise<ToolCatalog> {
-  const groups = await Promise.allSettled([
-    adLibraryToolSchemas(signal).then(schemas),
-    withWebTools("catalog", async (tools) => {
-      const selected = auditWebTools(tools);
-      return schemas(selected.some(tool => tool.name === "inspect_page")
-        ? selected : withExamplePages(exampleAds[0].url, selected));
-    }, undefined, signal),
-  ]);
-  const result: ToolCatalog = { tools: [], notices: [] };
-  const names = ["ad-library", "web"];
-  for (const [index, group] of groups.entries()) {
-    if (group.status === "fulfilled" && group.value.length) result.tools.push(...group.value);
-    else result.notices.push(`No ${names[index]} tool schemas available. Check the provider configuration and connection.`);
+  try {
+    return await withWebTools(
+      "catalog",
+      async (tools) => {
+        const web = auditWebTools(tools);
+        const live = web.some((tool) => tool.name === "inspect_page");
+        return {
+          tools: providerCapabilities(web),
+          notices: live
+            ? [
+                "The synthetic example uses only the built-in tools. Live checks depend on the page and provider.",
+              ]
+            : ["Only the example pages have a configured inspector."],
+        };
+      },
+      undefined,
+      signal,
+    );
+  } catch {
+    return {
+      tools: [],
+      notices: ["Web tool schemas are unavailable. Check the provider connection."],
+    };
   }
-  return result;
 }

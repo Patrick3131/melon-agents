@@ -1,47 +1,73 @@
 import { selectedModelId } from "@melon/agent-runtime";
 import { z } from "zod";
 import { auditProviderTools } from "./agent/lib/tool-catalog";
-import { pageAssessment } from "./contracts/assessment";
-import { defineAgent } from "@melon/agent-contract";
+import { auditCapabilities, coordinateAudit } from "./agent/lib/coordinate";
+import { auditInstructions, childInstructions } from "./agent/lib/prompt";
+import { defineAgent, reviewReasons } from "@melon/agent-contract";
 import { input, normalizeDomain } from "./contracts/input";
 import { discoveryCoverage } from "./contracts/discovery";
-import { finishAudit } from "./agent/lib/results";
+import { auditItemKey, finishAudit } from "./agent/lib/results";
 import { auditResult } from "./contracts/audit-result";
 import { inspectDestination } from "./agent/lib/observations";
 import { auditItem } from "./agent/lib/audit-destination";
 import { expandDomain } from "./agent/lib/discover-destinations";
 import example from "./examples/input.json";
 
-export default defineAgent({
+const audit = defineAgent({
   selectedModel: selectedModelId,
   meta: {
     id: "ad-destination-audit",
     name: "Ad destination audit",
-    version: "2.1.0",
+    version: "3.0.0",
+    delegation: true,
     concurrency: 3,
     phases: { prepare: "Find active ads", run: "Check destinations", finish: "Compile report" },
     description: "Compare active ads and their offers with the landing pages a shopper sees.",
     instructions:
       "Enter one or more advertiser domains to find active US Meta ads. Review the agent's findings, source observations and discovery coverage.",
-    steps: [
-      "Find active ads",
-      "Inspect landing pages in parallel",
-      "Assess each advertised offer",
-      "Group findings by advertiser",
-    ],
-    capabilities: [
+    entryPoints: [
       {
-        name: "run_audit",
-        description: "Audit active ads for one or more advertiser domains.",
-        schema: z.toJSONSchema(input),
+        channel: "Dashboard or CLI",
+        description: "Submit advertiser domains to start the audit directly.",
       },
       {
-        name: "submit_assessment (destination)",
-        description: "Submit the evidence and offer comparison for one destination.",
-        schema: z.toJSONSchema(pageAssessment),
+        channel: "MCP",
+        description:
+          "A client such as Claude or Codex sends a request with `agent_start` and checks the result with `agent_get`.",
+        internalTool: {
+          name: "run_audit",
+          description:
+            "Eve calls this once it has the domains. It starts the whole audit and returns a report preview. The lead and subagents cannot call it.",
+          schema: z.toJSONSchema(input),
+        },
       },
     ],
+    roles: [
+      {
+        id: "lead",
+        kind: "lead",
+        name: "Lead agent",
+        activation: "Every audit",
+        description:
+          "Finds ads and decides which destinations to check together. It can finish alone or call the delegate tool to assign a question and specific destinations.",
+        scope: "Can see all destinations and saved evidence. Responsible for the final report.",
+        publicInstructions: auditInstructions,
+      },
+      {
+        id: "delegate",
+        kind: "delegate",
+        name: "Investigation subagent",
+        activation: "Only when delegated",
+        description:
+          "Each assignment starts a fresh session of the same audit agent with its own instructions. It saves findings and returns a summary to the lead.",
+        scope:
+          "Receives the question, assigned targets and access to their evidence. It cannot see the lead’s conversation, discover ads or delegate further.",
+        publicInstructions: childInstructions,
+      },
+    ],
+    capabilities: auditCapabilities,
   },
+  coordinate: coordinateAudit,
   providerTools: auditProviderTools,
   input,
   output: auditResult,
@@ -74,7 +100,12 @@ export default defineAgent({
     });
     return finding;
   },
-  failedItem: (input) => ({ failedReview: input }),
+  itemKey: auditItemKey,
+  failedItem(input, reason = "review") {
+    if (!input || typeof input !== "object" || !("url" in input))
+      throw new Error("Cannot record a discovery summary as a failed review.");
+    return { failedReview: { ...input, reason: reviewReasons[reason] } };
+  },
   summarize(value) {
     const report = auditResult.parse(value);
     return {
@@ -92,6 +123,7 @@ export default defineAgent({
             ad: row.ad,
             status: row.status,
             issue: row.issue ?? null,
+            landingStatus: row.landingStatus ?? null,
             accessibility: row.accessibility ?? null,
             evidence: row.evidence.slice(0, 360),
             statusCode,
@@ -109,3 +141,22 @@ export default defineAgent({
   },
   finish: finishAudit,
 });
+
+// Old durable jobs use the individual review path and retain their original
+// inventory, progress and report projection. New jobs always use the lead.
+audit.previousVersion = (version) =>
+  version === "2.1.0"
+    ? {
+        ...audit,
+        coordinate: undefined,
+        definition: {
+          ...audit.definition,
+          version,
+          delegation: false,
+          roles: undefined,
+          entryPoints: undefined,
+          capabilities: undefined,
+        },
+      }
+    : undefined;
+export default audit;

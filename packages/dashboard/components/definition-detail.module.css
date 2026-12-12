@@ -1,6 +1,6 @@
 .layout {
   display: grid;
-  grid-template-columns: clamp(225px, 20%, 288px) minmax(0, 1fr);
+  grid-template-columns: clamp(246px, 22%, 304px) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -112,9 +112,12 @@
   align-items: center;
 }
 .name {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   gap: 11px;
 }
 .name h2 {
+  max-width: calc(100% - 48px);
   font-size: 20px;
   letter-spacing: -0.035em;
   font-weight: 630;
@@ -426,6 +429,7 @@
     color: var(--muted);
   }
   .mobilePicker select {
+    min-width: 0;
     width: 100%;
     min-height: 38px;
   }
@@ -483,4 +487,118 @@
   .layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   .catalog, .detail { min-height: 0; overflow: auto; overscroll-behavior: contain; }
   .catalog { align-content: start; }
+}
+
+.callers {
+  color: var(--accent);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.entryPoints { min-width: 0; overflow-wrap: anywhere; }
+.entryPoints h3 { font-size: 15px; font-weight: 620; }
+.channel {
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(115px, 18%) minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+.channel strong { font-weight: 560; }
+.channel p { color: var(--muted); line-height: 1.6; margin: 0; }
+.channel code { font-size: 12px; color: var(--ink); }
+.internal {
+  border-left: 2px solid var(--border);
+  padding-left: 12px;
+  margin-top: 12px;
+}
+.internal span { color: var(--muted); font-size: 12px; }
+.internal > code { font-weight: 600; margin-left: 4px; }
+.internal > p { margin: 3px 0; }
+.internal summary { color: var(--accent); cursor: pointer; font-size: 12px; }
+.internal .codePanel { margin-top: 8px; }
+@container (max-width: 560px) {
+  .channel { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+
+.roles {
+  display: grid;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+  margin: 0;
+}
+.roles li { min-width: 0; }
+.roles a {
+  position: relative;
+  min-height: 40px;
+  padding: 8px 12px 8px 38px;
+  border-top: none;
+  gap: 8px;
+  font-size: 13px;
+}
+.roles a::before,
+.roles a::after {
+  content: "";
+  position: absolute;
+  left: 21px;
+  border-left: 1px solid var(--border);
+}
+.roles a::before {
+  top: 0;
+  height: 50%;
+  width: 10px;
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+.roles li:not(:last-child) a::after {
+  top: 50%;
+  bottom: 0;
+}
+.parent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.parent:hover { color: var(--accent); }
+.activation {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 5px;
+  padding: 3px 7px;
+}
+.roleLinks {
+  margin: 8px 0;
+  border-block: 1px solid var(--border);
+}
+.roleLinks a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  font-weight: 550;
+}
+.roleLinks a + a { border-top: 1px solid var(--border); }
+.roleLinks a:hover { background: var(--soft); }
+.roleLinks small, .reading .caption {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+@container (max-width: 460px) {
+  .roleLinks a {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 6px;
+  }
+  .roleLinks svg { grid-area: 1 / 2 / span 2; }
 }

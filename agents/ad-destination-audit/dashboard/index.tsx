@@ -49,6 +49,7 @@ export function AuditResults({ value, detail }: { value: Json; detail: (value: J
   const groups: Record<Status, RecordValue[]> = {
     "confirmed broken": [], unverified: [], failed: records(value.failedReviews), healthy: [],
   };
+  let unresolvedClaims = 0;
   const adsWithBrokenOffers = new Set<string>();
   for (const advertiser of value.advertisers) {
     if (!record(advertiser) || !Array.isArray(advertiser.findings)) return detail(value);
@@ -57,6 +58,7 @@ export function AuditResults({ value, detail }: { value: Json; detail: (value: J
       groups[row.status].push(row);
       if (Array.isArray(row.references)) {
         for (const comparison of records(row.offerComparisons)) {
+          if (comparison.status === "unverified") unresolvedClaims++;
           if (comparison.status !== "confirmed broken" || typeof comparison.referenceIndex !== "number") continue;
           const ref = row.references[comparison.referenceIndex];
           if (record(ref) && typeof ref.adId === "string") adsWithBrokenOffers.add(ref.adId);
@@ -68,12 +70,18 @@ export function AuditResults({ value, detail }: { value: Json; detail: (value: J
   const active = filter ?? statuses.find(status => groups[status].length > 0) ?? "confirmed broken";
   const verdicts = groups["confirmed broken"].length + groups.unverified.length + groups.healthy.length;
   const coverage = records(value.coverage);
+  const unfinished = coverage.some(row => typeof row.destinationsPending === "number" && row.destinationsPending > 0);
 
   const grouped = new Map<string, RecordValue[]>();
   for (const row of groups[active]) {
     const primary = records(row.observations).find(o => o.id === row.primaryObservationId);
     const code = row.statusCode ?? (primary && record(primary.result) ? primary.result.statusCode : undefined);
-    const issue = active === "unverified" && row.accessibility ? String(row.accessibility).replaceAll("_", " ") : active !== "confirmed broken" ? labels[active] : code === 404 || code === 410 ? "Missing page" : String(row.issue ?? "Other findings").replaceAll("_", " ");
+    let issue: string = labels[active];
+    if (active === "failed" && row.reason) issue = String(row.reason);
+    if (active === "unverified" && row.accessibility) issue = String(row.accessibility).replaceAll("_", " ");
+    if (active === "confirmed broken") {
+      issue = code === 404 || code === 410 ? "Missing page" : String(row.issue ?? "Other findings").replaceAll("_", " ");
+    }
     let keys = [groupBy === "product" ? destinationName(row.url) : issue];
     if (groupBy === "ad") {
       const comparisons = records(row.offerComparisons);
@@ -89,8 +97,9 @@ export function AuditResults({ value, detail }: { value: Json; detail: (value: J
   }
 
   return <section className="audit-outcome" aria-label="Audit outcome">
-    <h3>Audit outcome</h3>
+    <h3>{unfinished ? "Partial audit results" : "Audit outcome"}</h3>
     <p>{verdicts} destination{verdicts === 1 ? "" : "s"} assessed{groups.failed.length > 0 && ` · ${groups.failed.length} without a verdict due to review failure`}</p>
+    {unresolvedClaims > 0 && <p>{unresolvedClaims} unresolved ad or card {unresolvedClaims === 1 ? "claim" : "claims"} across all destinations</p>}
     {adsWithBrokenOffers.size > 0 && <p><strong>{adsWithBrokenOffers.size} {adsWithBrokenOffers.size === 1 ? "ad has" : "ads have"} at least one confirmed broken offer.</strong></p>}
     {coverage.length > 0 && <div className="audit-coverage">
       {coverage.map((row, i) => <div key={i}>
@@ -120,17 +129,17 @@ export function AuditResults({ value, detail }: { value: Json; detail: (value: J
       const primary = records(row.observations).find(o => o.id === row.primaryObservationId);
       const code = row.statusCode ?? (primary && record(primary.result) ? primary.result.statusCode : undefined);
       const refs = records(row.references);
-      const preview = records(row.offerComparisons).find(c => c.status === active && typeof c.observedOffer === "string")?.observedOffer ?? row.evidence;
+      const preview = active === "failed" ? row.reason : records(row.offerComparisons).find(c => c.status === active && typeof c.observedOffer === "string")?.observedOffer ?? row.evidence;
       return <div className="audit-finding" key={i}>
         <button className="audit-finding-toggle" aria-expanded={expanded === rowKey} onClick={() => setExpanded(expanded === rowKey ? undefined : rowKey)}>
           <span>
             <strong>{destinationName(row.url)}</strong>
-            <small>{[row.advertiser, typeof code === "number" && `HTTP ${code}`, refs.length > 0 && `${refs.length} ad/card reference${refs.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</small>
+            <small>{[row.advertiser, row.landingStatus && "Page " + row.landingStatus, typeof code === "number" && `HTTP ${code}`, refs.length > 0 && `${refs.length} ad/card reference${refs.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</small>
             <small className="audit-url">{String(row.url ?? "")}</small>
           </span>
           <span className="audit-chevron" aria-hidden="true">›</span>
         </button>
-        {typeof preview === "string" && <p className="audit-preview">{preview}</p>}
+        {typeof preview === "string" && preview !== name && <p className="audit-preview">{preview}</p>}
         {expanded === rowKey && detail(row, row.detailPath)}
       </div>;
     })}

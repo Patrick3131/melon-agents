@@ -5,6 +5,7 @@ import { adReference } from "./discovery";
 import { issue, observation, pageAssessment } from "./assessment";
 
 export const finding = destination.extend({
+  landingStatus: z.enum(["reachable", "missing", "unverified"]).optional(),
   accessibility: z.enum(["bot_protection", "restricted", "rate_limited", "unavailable"]).optional(),
   issue: issue.optional(),
   status: pageAssessment.shape.status,

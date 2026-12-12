@@ -1,14 +1,29 @@
 import { defineChannel, GET, POST } from "eve/channels";
 import { getRun, start } from "eve/workflow/api";
 import { z } from "zod";
-import { catalog } from "../../src/catalog";
+import { catalog, recordedAgent } from "../../src/catalog";
+import { recoverReport } from "../../src/reviews";
+import { canResume, historyEvents, resolveRun } from "../../src/resume";
 import { execute } from "../../src/execute";
-import { progressFor, completedItemOutputs, eventDetail, events, isRunning, failLaunch, listRuns, readRun, readScreenshot, reserve, settle } from "../../src/store";
-import { type Json, redact } from "@melon/agent-contract";
+import { progressFor, completedItemOutputs, eventDetail, isRunning, failLaunch, listRuns, readRun, readScreenshot, reserve, settle } from "../../src/store";
+import { type Json, type Run, redact } from "@melon/agent-contract";
 
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const missing = () => json({ error: "Run not found" }, 404);
+async function launch(run: Run) {
+  if (run.status === "queued") {
+    try {
+      await start(execute, [run.id]);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("invalid workflow function")) await failLaunch(run.id);
+      console.error("Workflow launch failed", run.id, error);
+      return json({ error: "Eve could not start the run. Check the backend log and retry." }, 503);
+    }
+  }
+  return json({ id: run.id }, 202);
+}
+
 export default defineChannel({
   routes: [
     GET("/api/catalog", async () =>
@@ -23,15 +38,22 @@ export default defineChannel({
     }),
     GET("/api/runs", async () => json(await listRuns())),
     GET("/api/runs/:id", async (req, { params }) => {
-      const run = await readRun(params.id!);
-      if (!run) return missing();
-      const agent = catalog.get(run.agentId);
+      const history = await resolveRun(params.id!);
+      if (!history) return missing();
+      const { run } = history;
+      const agent = recordedAgent(run.agentId,run.version);
       if (run.result === undefined && (run.status === "cancelled" || run.status === "failed") &&
           agent?.failedItem && agent.definition.version === run.version) {
         const completed = await completedItemOutputs(run.id);
         if (completed.length) run.result = agent.finish(completed);
       }
       const query = new URL(req.url).searchParams;
+      if (query.has("summary") && agent?.progress && agent.definition.version === run.version)
+        run.progress = await progressFor(run, agent.progress(run.input));
+      if (agent && run.status === "completed" && run.done < run.total) {
+        run.reportNote = "Some reviews are missing from the activity log. The original totals may be incomplete.";
+        await recoverReport(run, agent).catch(() => { /* Keep the original report and warning. */ });
+      }
       if (run.result !== undefined && query.has("path")) {
         let detail: Json = run.result;
         for (const key of query.get("path")!.split("/")) {
@@ -43,16 +65,25 @@ export default defineChannel({
       if (query.has("summary") && run.result && agent?.summarize && agent.definition.version === run.version) {
         run.result = agent.summarize(run.result);
       }
-      if (query.has("summary") && agent?.progress && agent.definition.version === run.version)
-        run.progress = await progressFor(run, agent.progress(run.input));
-      return json(run);
+      return json({ ...run, id: history.originalId, createdAt: history.createdAt,
+        canResume: canResume(run, agent) });
     }),
-    GET("/api/runs/:id/event", async (req, { params }) =>
-      json(await eventDetail(params.id!, new URL(req.url).searchParams.get("id") ?? ""))),
+    GET("/api/runs/:id/event", async (req, { params }) => {
+      const history = await resolveRun(params.id!);
+      if (!history) return missing();
+      const key = new URL(req.url).searchParams.get("id") ?? "";
+      if (history.originalId !== history.run.id && key.startsWith("continued/"))
+        return json(await eventDetail(history.run.id, key.slice("continued/".length)));
+      const value = await eventDetail(history.originalId, key);
+      if (value || history.originalId === history.run.id) return json(value);
+      if (key === "resume-" + history.run.id) return json({ kind: "resume" });
+      return json(await eventDetail(history.run.id, key));
+    }),
     GET("/api/runs/:id/stream", async (req, { params }) => {
-      const id = params.id!;
-      const run = await readRun(id);
-      if (!run) return missing();
+      const history = await resolveRun(params.id!);
+      if (!history) return missing();
+      const { run } = history;
+      const id = run.id;
       const sent = new Set<string>();
       let since = "";
       let cancelled = false;
@@ -62,7 +93,7 @@ export default defineChannel({
           if (cancelled || req.signal.aborted) return controller.close();
           const active = await isRunning(id) || (run.status === "queued" && (await readRun(id))?.status === "queued");
           // Reconcile on completion so late commits with earlier timestamps are included.
-          const rows = await events(id, active ? since : "");
+          const rows = await historyEvents(history, active ? since : "");
           const batch = [];
           for (const event of rows) {
             if (sent.has(event.id)) continue;
@@ -83,9 +114,10 @@ export default defineChannel({
       });
       return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
     }),
-    GET("/api/runs/:id/activity", async (_req, { params }) =>
-      (await readRun(params.id!)) ? json(await events(params.id!)) : missing(),
-    ),
+    GET("/api/runs/:id/activity", async (_req, { params }) => {
+      const history = await resolveRun(params.id!);
+      return history ? json(await historyEvents(history)) : missing();
+    }),
     GET("/api/runs/:id/evidence/:key", async (_req, { params }) => {
       const screenshot = await readScreenshot(params.id!, params.key!);
       if (!screenshot) return json({ error: "Screenshot not found" }, 404);
@@ -130,20 +162,29 @@ export default defineChannel({
           return json({ error: e.message }, 409);
         throw e;
       }
-      if (run.status === "queued") {
-        try {
-          await start(execute, [run.id]);
-        } catch (error) {
-          if (error instanceof Error && error.message.includes("invalid workflow function")) await failLaunch(run.id);
-          console.error("Workflow launch failed", run.id, error);
-          return json({ error: "Eve could not start the run. Check the backend log and retry." }, 503);
-        }
+      return launch(run);
+    }),
+    POST("/api/runs/:id/resume", async (req, { params }) => {
+      const history = await resolveRun(params.id!);
+      if (!history) return missing();
+      const { run, originalId } = history;
+      const body = z.object({ workflowId: z.string().min(1) }).safeParse(await req.json().catch(() => null));
+      if (!body.success) return json({ error: "Expected the interrupted workflow ID." }, 400);
+      // A late click cannot restart a subsequent failed attempt.
+      if (body.data.workflowId !== run.workflowId) return json({ id: originalId }, 202);
+      if (!canResume(run, recordedAgent(run.agentId, run.version)))
+        return json({ error: "This run has no compatible saved work to resume." }, 409);
+      try {
+        await start(execute, [run.id, body.data.workflowId]);
+      } catch {
+        return json({ error: "Could not resume the run. Your saved results are intact." }, 503);
       }
-      return json({ id: run.id }, 202);
+      return json({ id: originalId }, 202);
     }),
     POST("/api/runs/:id/cancel", async (_req, { params }) => {
-      const run = await readRun(params.id!);
-      if (!run) return missing();
+      const history = await resolveRun(params.id!);
+      if (!history) return missing();
+      const { run } = history;
       await settle(run.id, "cancelled");
       if (run.workflowId && ["running", "queued"].includes(run.status))
         await getRun(run.workflowId).cancel();

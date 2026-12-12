@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { productPath, shopifyPage } from "../../web/shopify";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executeCrawl, executeCrawlRead } from "@melonlabs/melon-data";
@@ -124,8 +125,13 @@ export async function captureMelonPage(
       ? screenshotFinalUrl
       : evidence.finalUrl;
     if (finalUrl && finalUrl !== url) await assertPublicWebUrl(finalUrl);
+    const raw = result.details.savedFiles?.[0]?.rawHtmlPath;
+    const shopify = raw && finalUrl && productPath(finalUrl)
+      ? await readFile(raw, "utf8").then(html => shopifyPage(html, finalUrl)).catch(() => undefined)
+      : undefined;
     return {
       provider: "melon-data",
+      ...(shopify && { shopify }),
       statusCode: evidence.statusCode,
       finalUrl,
       title: row.title ?? "",

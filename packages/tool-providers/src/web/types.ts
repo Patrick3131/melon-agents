@@ -1,3 +1,4 @@
+import type { shopifyPage } from "./shopify";
 import type { WebProvider } from "../config";
 
 export interface BrowserPage {
@@ -9,6 +10,7 @@ export interface BrowserPage {
   navigationSucceeded: boolean;
   fresh: boolean;
   screenshot?: string;
+  shopify?: ReturnType<typeof shopifyPage>;
 }
 
 export interface BrowserOptions {

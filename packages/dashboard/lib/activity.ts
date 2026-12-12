@@ -27,12 +27,17 @@ export interface Entry {
   time: string;
 }
 
+function historyEvent(event: Activity) {
+  return event.id === "error" || ["resume", "recovery", "run-error"].includes(String(data(event).kind));
+}
+
 export function groupActivity(items: Activity[], live: boolean) {
+  const resumedAt = items.findLast(e => data(e).kind === "resume" || data(e).kind === "recovery")?.time;
   const { phases, setupLabels } = data(items.find(e => e.id === "run"));
   const setup = new Set(Array.isArray(setupLabels) ? setupLabels : []);
   const groups = new Map<string, Activity[]>();
   for (const event of items) {
-    const key = data(event).kind === "finish" || event.parent === "run" || event.parent === "audit" || event.id.startsWith("discovery-") && !event.parent
+    const key = historyEvent(event) || data(event).kind === "finish" || event.parent === "run" || event.parent === "audit" || event.id.startsWith("discovery-") && !event.parent
       ? event.id : event.parent ?? "run";
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(event);
@@ -67,17 +72,31 @@ export function groupActivity(items: Activity[], live: boolean) {
       if (d.tool || d.observationId) entry.tool = String(d.tool || e.title);
       const failed = d.kind === "model-error" || d.status === "failed" || d.status === "error" || d.error || e.title.startsWith("Review failed:");
       entry.status = failed ? "failed" :
-        pending ? (end || !live ? "interrupted" : "running") : "completed";
+        pending ? (end || !live || (resumedAt && e.time < resumedAt) ? "interrupted" : "running") : "completed";
       entry.title = entry.tool ? humanize(entry.tool) : model ? "Model step " + d.step +
         (Array.isArray(d.tools) && d.kind === "model-usage" ? " · " + [...new Set(d.tools)].map(t => humanize(String(t))).join(", ") : "") :
         e === end && e.parent === "run" ? failed ? "Task failed" : "Task complete" : e.title;
       entries.set(key, entry);
     }
-    const phaseKey = id === "finish" ? "finish" : id === "run" || id.startsWith("discovery-") || setup.has(data(start).label) ? "prepare" : "run";
-    const phase = phases && typeof phases === "object" && !Array.isArray(phases) ? String(phases[phaseKey] ?? "") : "";
+    const phaseKey = end && historyEvent(end) ? "history"
+      : data(end).kind === "finish" || id === "finish" ? "finish"
+      : id === "run" || id.startsWith("discovery-") || setup.has(data(start).label) ? "prepare" : "run";
+    const phase = phaseKey === "history" ? "Run history" : phases && typeof phases === "object" && !Array.isArray(phases) ? String(phases[phaseKey] ?? "") : "";
     const rows = [...entries.values()].sort((a,b) => a.events[0].time.localeCompare(b.events[0].time) ||
       Number(a.events[0] === end) - Number(b.events[0] === end) || Number(b.events[0] === start) - Number(a.events[0] === start));
-    return { id, label, rows, phase, phaseKey, usage: totals(events), description: String(data(start).description || ""),
+    const usage = totals(events);
+    // A tool observation alone says nothing about who decided the outcome.
+    const decision = rows.findLast(r => r.events.some(e => data(e).kind === "decision"));
+    let ruleResult = decision?.events.some(e => data(e).initiator === "automatic") ? decision : undefined;
+    // Older runs recorded the reason separately. Only use an unambiguous
+    // reason from this item, never a later observation or another tool's output.
+    if (ruleResult && !ruleResult.events.some(e => typeof data(e).evidence === "string")) {
+      const time = ruleResult.time;
+      const reasons = rows.filter(r => !r.tool && r.time <= time && r.events.some(e =>
+        !data(e).kind && typeof data(e).evidence === "string"));
+      if (reasons.length === 1) ruleResult = reasons[0];
+    }
+    return { id, label, rows, phase, phaseKey, ruleResult, usage, description: String(data(start).description || ""),
       elapsed: start && end ? duration(Date.parse(end.time) - Date.parse(start.time)) : undefined,
       time: events.at(-1)!.time };
   }).sort((a,b) => b.time.localeCompare(a.time));

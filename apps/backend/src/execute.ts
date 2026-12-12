@@ -1,10 +1,11 @@
 import { pipeline } from "@melon/agent-contract/pipeline";
 import { assessWithTools } from "@melon/agent-runtime";
-import { FatalError, getWorkflowMetadata } from "eve/workflow";
-import { catalog } from "./catalog";
-import { z } from "zod";
+import { FatalError, getStepMetadata, getWorkflowMetadata } from "eve/workflow";
+import { itemId, noteAttemptError, reconcileReviews } from "./reviews";
+import { recordedAgent } from "./catalog";
 import {
   claim,
+  claimResume,
   inspectPage,
   isRunning,
   readRun,
@@ -12,18 +13,20 @@ import {
   saveEvent,
   saveScreenshot,
   savedOutput,
-  setRunTotal,
   settle,
 } from "./store";
 import { PermanentError, redact, type Item, type Json } from "@melon/agent-contract";
 
-async function begin(id: string, wid: string) {
+async function begin(id: string, wid: string, previousWorkflowId?: string) {
   "use step";
-  if (!(await claim(id, wid))) return null;
+  if (previousWorkflowId !== undefined) {
+    if (!(await claimResume(id, wid, previousWorkflowId, getStepMetadata().attempt > 1))) return null;
+  } else if (!(await claim(id, wid))) return null;
   const run = (await readRun(id))!;
-  const agent = catalog.get(run.agentId);
+  if (run.workflowId !== wid || run.status !== "running") return null;
+  const agent = recordedAgent(run.agentId,run.version);
   if (!agent || agent.definition.version !== run.version) {
-    await settle(id, "failed", undefined, "This definition or its recorded version is no longer available.");
+    await settle(id, "failed", undefined, "This definition or its recorded version is no longer available.", wid);
     return null;
   }
   await saveEvent(id, {
@@ -35,25 +38,18 @@ async function begin(id: string, wid: string) {
       ...(agent.definition.phases && { phases: agent.definition.phases }),
       ...(agent.progress && { setupLabels: agent.progress(run.input).setupLabels }),
     },
-  });
+  }, wid);
   return {
     agent: run.agentId,
     version: run.version,
     items: agent.prepare(run.input),
+    coordinated: !!agent.coordinate,
+    done: run.done,
     concurrency: agent.definition.concurrency ?? 1,
     inspect: !!agent.inspect,
     continueOnFailure: !!agent.failedItem,
   };
 }
-
-const expandedItems = z.array(
-  z.object({
-    label: z.string(),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    input: z.json(),
-  }),
-);
 
 async function expandItem(
   id: string,
@@ -64,39 +60,8 @@ async function expandItem(
   total: number,
 ) {
   "use step";
-  if (!(await isRunning(id))) return null;
-  const agent = catalog.get(agentId);
-  if (!agent?.expand || agent.definition.version !== version) {
-    throw new Error("Discovery definition unavailable");
-  }
-  const itemId = "discovery-" + index;
-  const previous = await savedOutput(id, itemId);
-  let items: Item[];
-  if (previous) {
-    items = expandedItems.parse(previous.output);
-  } else {
-    const report = reportForItem(id, itemId);
-    await report("start", agent.definition.phases?.prepare ?? "Preparing", { label: item.label });
-    try {
-      items = await agent.expand(item, {
-        report,
-        isActive: () => isRunning(id),
-        assessWithTools: assessWithTools(id, report, () => isRunning(id)),
-      });
-    } catch (error) {
-      if (!(error instanceof PermanentError)) throw error;
-      await settle(id, "failed", undefined, error.message);
-      return null;
-    }
-    await saveEvent(id, {
-      id: itemId,
-      title: item.label,
-      data: { output: expandedItems.parse(items) },
-    });
-  }
-  const nextTotal = total - 1 + items.length;
-  await setRunTotal(id, nextTotal);
-  return { items, total: nextTotal };
+  const { expandWork } = await import("./coordinate");
+  return expandWork(id, agentId, version, index, item, total);
 }
 
 function taskInfo({ label, title, description }: Item) {
@@ -106,14 +71,16 @@ function taskInfo({ label, title, description }: Item) {
 async function inspectItem(id: string, agentId: string, version: string, index: number, item: Item) {
   "use step";
   if (!(await isRunning(id))) return null;
-  const agent = catalog.get(agentId);
+  const agent = recordedAgent(agentId,version);
   if (!agent?.inspect || agent.definition.version !== version) return null;
-  const report = reportForItem(id, String(index).padStart(6, "0"));
+  const key = itemId(agent, index, item.input);
+  const report = reportForItem(id, key);
   await report("start", "Processing " + item.label, taskInfo(item));
   // Inspection is optional. On provider failure the assessment can use its own tools.
-  return agent
+  const inspection = await agent
     .inspect(item.input, { report, inspectPage: (key, fetch) => inspectPage(id, key, fetch) })
     .catch(() => null);
+  return { key, inspection };
 }
 
 async function runItem(
@@ -122,75 +89,95 @@ async function runItem(
   version: string,
   index: number,
   item: Item,
-  inspection: Json | undefined,
+  page: { key: string; inspection: Json } | null | undefined,
 ) {
   "use step";
   if (!(await isRunning(id))) return null;
-  const agent = catalog.get(agentId);
+  const agent = recordedAgent(agentId,version);
   if (!agent || agent.definition.version !== version) throw new Error("Definition version unavailable");
-  const itemId = String(index).padStart(6, "0");
-  const previous = await savedOutput(id, itemId);
-  if (previous) return { result: previous.output };
-  const report = reportForItem(id, itemId);
+  const key = itemId(agent, index, item.input);
+  if (await savedOutput(id, key)) return true;
+  const report = reportForItem(id, key);
+  // A replay can deliver an earlier inspection from another queue position.
+  const inspection = page?.key === key ? page.inspection : undefined;
   if (inspection === undefined) await report("start", "Processing " + item.label, taskInfo(item));
-  const result = redact(
-    await agent
-      .run(item.input, {
-        report,
-        inspection,
-        assessWithTools: assessWithTools(id, report, () => isRunning(id)),
-        inspectPage: (key, fetch) => inspectPage(id, key, fetch),
-        saveScreenshot: (key, image) => saveScreenshot(id, itemId + "-" + key, image),
-      })
-      .catch((error) => {
-        if (error instanceof PermanentError)
-          throw new FatalError(error.message);
-        throw error;
-      }),
-  );
-  await saveEvent(id, {
-    id: itemId,
-    parent: "run",
-    title: item.label,
-    data: { input: item.input, output: result },
-  });
-  return { result };
+  try {
+    const result = redact(await agent.run(item.input, {
+      report,
+      inspection,
+      assessWithTools: assessWithTools(id, report, () => isRunning(id)),
+      inspectPage: (key, fetch) => inspectPage(id, key, fetch),
+      saveScreenshot: (name, image) => saveScreenshot(id, key + "-" + name, image),
+    }));
+    if (itemId(agent, index, result) !== key) throw new Error("Review identity changed.");
+    await saveEvent(id, {
+      id: key, parent: "run", title: item.label,
+      data: { input: item.input, output: result },
+    });
+    return true;
+  } catch (error) {
+    await noteAttemptError(id, key, error);
+    if (error instanceof PermanentError) throw new FatalError(error.message);
+    throw error;
+  }
 }
-async function recordFailedReview(id: string, agentId: string, index: number, item: Item) {
+async function coordinate(id: string, agentId: string, version: string, seeds: Item[], cycle = 0) {
   "use step";
-  if (!(await isRunning(id))) return null;
-  const agent = catalog.get(agentId);
-  if (!agent?.failedItem) throw new Error("No failed-item handler available.");
-  const output = agent.failedItem(item.input);
-  await saveEvent(id, {
-    id: String(index).padStart(6, "0"),
-    parent: "run",
-    title: "Review failed: " + item.label,
-    data: { input: item.input, output },
+  const { coordinateWork } = await import("./coordinate");
+  return coordinateWork(id, agentId, version, seeds, {
+    workflowId: getWorkflowMetadata().workflowRunId, cycle, attempt: getStepMetadata().attempt,
   });
-  return output;
 }
-async function finish(id: string, agentId: string, results: Json[]) {
+async function recover(id: string, cycle: number, done: number) {
   "use step";
-  if (!(await isRunning(id))) return;
-  const agent = catalog.get(agentId)!;
-  const result = agent.finish(results);
+  const { recoverInterrupted } = await import("./coordinate");
+  return recoverInterrupted(id, cycle, done, getWorkflowMetadata().workflowRunId);
+}
+async function finish(id: string, agentId: string, version: string, queue: Item[], resumed = false) {
+  "use step";
+  const wid = getWorkflowMetadata().workflowRunId;
+  if (!(await isRunning(id, wid))) return;
+  const agent = recordedAgent(agentId,version);
+  if (!agent || agent.definition.version !== version) throw new FatalError("Definition version unavailable");
+  const result = agent.finish(await reconcileReviews(id, agent, queue, "commit", wid));
   if (agent.definition.phases?.finish)
-    await saveEvent(id, { id: "finish", title: agent.definition.phases.finish, data: { kind: "finish" } });
-  await settle(id, "completed", result);
+    await saveEvent(id, { id: resumed ? "finish-" + wid : "finish", title: agent.definition.phases.finish,
+      data: { kind: "finish" } }, wid);
+  await settle(id, "completed", result, undefined, wid);
 }
-async function fail(id: string, label: string) {
+async function fail(id: string, label: string, resumed = false) {
   "use step";
+  const wid = getWorkflowMetadata().workflowRunId;
   const error = "Step failed after its available attempts";
-  await saveEvent(id, { id: "error", title: label, data: { error } });
-  await settle(id, "failed", undefined, error + ". Review Activity before retrying.");
+  await saveEvent(id, { id: resumed ? "error-" + wid : "error", title: label,
+    data: { kind: "run-error", error } }, wid);
+  await settle(id, "failed", undefined, error + ". Review Activity before retrying.", wid);
 }
-export async function execute(id: string) {
+export async function execute(id: string, previousWorkflowId?: string) {
   "use workflow";
-  const plan = await begin(id, getWorkflowMetadata().workflowRunId);
+  const wid = getWorkflowMetadata().workflowRunId;
+  const plan = previousWorkflowId === undefined ? await begin(id, wid) : await begin(id, wid, previousWorkflowId);
   if (!plan) return;
   let label = "Aggregate results";
   try {
+    if (plan.coordinated) {
+      label = "Agent execution";
+      let done = plan.done ?? 0;
+      for (let cycle = 0; ; cycle++) {
+        let items: Item[] | null;
+        try {
+          items = await coordinate(id, plan.agent, plan.version, plan.items, cycle);
+        } catch (error) {
+          const progress = await recover(id, cycle, done);
+          if (progress === null) throw error;
+          done = progress;
+          continue;
+        }
+        label = "Aggregate results";
+        if (items) await finish(id, plan.agent, plan.version, items, previousWorkflowId !== undefined);
+        return;
+      }
+    }
     let total = plan.items.length;
     const queue: Item[] = [];
     for (const [index, item] of plan.items.entries()) {
@@ -218,19 +205,16 @@ export async function execute(id: string) {
             label = item.label;
             throw error;
           }
-          const result = await recordFailedReview(id, plan.agent, index, item);
-          return result === null ? null : { result };
+          // A replayed rejection carries no reliable destination identity.
+          // Reconcile missing outcomes against discovery after workers drain.
+          return false;
         }
       },
     );
     if (!results) return;
     label = "Aggregate results";
-    await finish(
-      id,
-      plan.agent,
-      results.map((row) => row.result),
-    );
+    await finish(id, plan.agent, plan.version, queue);
   } catch {
-    await fail(id, label);
+    await fail(id, label, previousWorkflowId !== undefined);
   }
 }

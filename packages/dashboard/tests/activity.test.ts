@@ -29,6 +29,31 @@ test("usage preserves unknown counts, totals page reuse and formats time", () =>
   assert.equal(duration(367000), "6m 07s");
 });
 
+test("rule decisions count items once and keep their evidence separate from model decisions and tool-only logs", () => {
+  const groups = groupActivity([
+    event("one", { observationId: "first" }),
+    event("two", { observationId: "second" }),
+    event("reason", { evidence: "The signatures match." }),
+    event("decision", { kind: "decision", initiator: "automatic" }),
+    { ...event("later", { evidence: "Unrelated note" }), time: "2026-12-11T21:10:00Z" },
+    event("model", { kind: "decision", initiator: "model" }, "000002"),
+    event("legacy", { observationId: "other" }, "000003"),
+    event("service", { actor: { role: "automatic" } }, "000004"),
+  ], false);
+  assert.deepEqual(groups.filter(g => g.ruleResult).map(g => g.ruleResult?.title), ["reason"]);
+  assert.equal(groups.find(g => g.id === "000001")?.rows.filter(r => r.tool).length, 2);
+  assert.equal(groupActivity([event("decision", { kind: "decision", initiator: "automatic" })], false)[0].ruleResult?.title, "decision");
+});
+
+test("the recorded decision owns its explanation and a later model decision supersedes it", () => {
+  const rule = event("rule", { kind: "decision", initiator: "automatic", evidence: "Required field missing." });
+  const other = event("other", { evidence: "Earlier note" });
+  assert.equal(groupActivity([other, rule], false)[0].ruleResult?.title, "rule");
+  assert.equal(groupActivity([rule, event("model", { kind: "decision", initiator: "model" })], false)[0].ruleResult, undefined);
+  assert.equal(groupActivity([other, event("another", { evidence: "Another note" }),
+    event("decision", { kind: "decision", initiator: "automatic" })], false)[0].ruleResult?.title, "decision");
+});
+
 test("optional phases use task metadata and filtered tool calls stay visible without their model step", () => {
   const request = { attempt: "a", step: 1 };
   const id = "000001";
@@ -50,4 +75,24 @@ test("optional phases use task metadata and filtered tool calls stay visible wit
   assert.equal(tree.length, 3);
   assert.equal(tree[1].children[0].tool, "lookup");
   assert.equal(stepRows(task.rows.filter(r => r.tool))[0].row.tool, "lookup");
+});
+
+test("the run error has a direct activity target and does not complete the run header", () => {
+  const groups = groupActivity([
+    { id: "run", time: "2026-01-01T10:00:00Z", title: "Index" },
+    { id: "error", time: "2026-01-01T10:02:00Z", title: "Agent execution", data: { error: "Stopped" } },
+  ], false);
+  assert.equal(groups.find(g => g.id === "run")?.rows.length, 1);
+  assert.equal(groups.find(g => g.id === "error")?.rows[0].status, "failed");
+});
+
+test("an interrupted call stays interrupted when the same run resumes", () => {
+  const items = [
+    { ...event("previous", { kind: "tool-start", callId: "x", tool: "read" }), time: "2026-01-01T10:01:00Z" },
+    { id: "resume-next", title: "Run resumed", time: "2026-01-01T10:02:00Z", data: { kind: "resume" } },
+    { ...event("current", { kind: "tool-start", callId: "y", tool: "read" }), time: "2026-01-01T10:03:00Z" },
+  ];
+  const groups = groupActivity(items, true);
+  assert.deepEqual(groups.find(g => g.id === "000001")?.rows.map(r => r.status), ["interrupted", "running"]);
+  assert.equal(groups.find(g => g.phaseKey === "history")?.rows[0].title, "Run resumed");
 });

@@ -145,3 +145,28 @@ test("single agents accept instructions or custom execution without batch hooks"
   await assert.rejects(custom.run(null));
   assert.throws(() => defineAgent({ ...spec, prepare: () => [] }), /both prepare and finish/);
 });
+
+test("the historical version stays on its original execution path", async () => {
+  const {recordedAgent} = await import("../src/catalog");
+  const current = recordedAgent("ad-destination-audit","3.0.0");
+  const prior = recordedAgent("ad-destination-audit","2.1.0");
+  assert.ok(current?.coordinate);
+  assert.ok(prior?.run);
+  assert.equal(prior.coordinate,undefined);
+  assert.equal(prior.definition.version,"2.1.0");
+  assert.equal(recordedAgent("ad-destination-audit","1.2.3"),undefined);
+});
+
+test("actor traces and private checkpoints never count as completed tasks",async()=>{
+  const {reserve,claim,saveEvent,readRun,events,progressFor}=await import("../src/store");
+  const run="actor-count";
+  await reserve(run,"minutes","Minutes","1",{},1);
+  await claim(run,"fixture");
+  for (const parent of ["actor-lead","actor-summary","checkpoint"]) {
+    await saveEvent(run,{id:parent+"/end",parent,title:"Completed",data:{output:"Summary"}});
+  }
+  const result=(await readRun(run))!;
+  assert.equal(result.done,0);
+  assert.equal((await events(run)).length,2);
+  assert.equal((await progressFor(result,{unit:"notes",help:"",setupLabels:[]})).running,0);
+});

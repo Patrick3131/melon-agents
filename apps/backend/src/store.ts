@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Pool } from "pg";
-import { redact, type Activity, type Run, type RunContext, type Json, type Status } from "@melon/agent-contract";
+import { reviewReasons, type ReviewFailure, redact, type Activity, type Run, type RunContext, type Json, type Status } from "@melon/agent-contract";
 import { storage } from "./config";
 
 type Param = string | number;
@@ -41,10 +41,18 @@ async function connect(): Promise<Query> {
     "CREATE TABLE IF NOT EXISTS melon_screenshots (run_id TEXT NOT NULL, id TEXT NOT NULL, media_type TEXT NOT NULL, image TEXT NOT NULL, PRIMARY KEY(run_id,id))",
   );
   await query("CREATE TABLE IF NOT EXISTS melon_pages (run_id TEXT, key TEXT, data TEXT NOT NULL, PRIMARY KEY(run_id,key))");
+  await query("CREATE TABLE IF NOT EXISTS melon_resumptions (source TEXT PRIMARY KEY, continuation TEXT UNIQUE NOT NULL)");
+  await query("CREATE TABLE IF NOT EXISTS melon_coordination (run_id TEXT PRIMARY KEY, workflow TEXT, cycle INTEGER NOT NULL, attempt INTEGER NOT NULL, state TEXT NOT NULL)");
+  // A resumed workflow restarts the step counters at one on the same run.
+  if (storage.postgres) {
+    await query("ALTER TABLE melon_coordination ADD COLUMN IF NOT EXISTS workflow TEXT");
+  } else if (!(await query("PRAGMA table_info(melon_coordination)")).some(row => row.name === "workflow")) {
+    await query("ALTER TABLE melon_coordination ADD COLUMN workflow TEXT");
+  }
   await query("CREATE INDEX IF NOT EXISTS melon_activity_time ON melon_activity(run_id,time,id)");
   return query;
 }
-async function sql(stmt: string, args: Param[] = []) {
+export async function sql(stmt: string, args: Param[] = []) {
   connection ??= connect().catch((e) => {
     connection = undefined;
     throw e;
@@ -74,7 +82,8 @@ function map(row: Record<string, unknown>): Run {
 export async function progressFor(run: Run, spec: {unit: string; help: string; setupLabels: string[]}) {
   const rows = await sql(`SELECT id,parent,title FROM melon_activity WHERE run_id=$1 AND
     (parent='run' OR id=parent || '/start' OR (parent='' AND id LIKE 'discovery-%'))
-    UNION ALL SELECT DISTINCT parent, parent, '' FROM melon_activity WHERE run_id=$1 AND parent NOT IN ('','run','audit') AND parent NOT LIKE 'discovery-%'`, [run.id]);
+    UNION ALL SELECT DISTINCT parent, parent, '' FROM melon_activity WHERE run_id=$1 AND parent NOT IN ('','run','audit') AND parent NOT LIKE 'discovery-%' AND parent NOT LIKE 'actor-%' AND parent != 'checkpoint'
+      AND time >= COALESCE((SELECT MAX(time) FROM melon_activity WHERE run_id=$1 AND id LIKE 'resume-%'),'')`, [run.id]);
   const { unit, help, setupLabels } = spec;
   const setup = new Set(setupLabels);
   const discovering = rows.filter(row => !row.parent && String(row.id).startsWith("discovery-")).length < setup.size;
@@ -91,7 +100,11 @@ export async function progressFor(run: Run, spec: {unit: string; help: string; s
 }
 export async function listRuns() {
   const rows = await sql(
-    'SELECT id,agent AS "agentId",name AS "agentName",status,created AS "createdAt" FROM melon_runs ORDER BY created DESC LIMIT 200',
+    `SELECT r.id,r.agent AS "agentId",r.name AS "agentName",COALESCE(c.status,r.status) AS status,r.created AS "createdAt"
+     FROM melon_runs r LEFT JOIN melon_resumptions m ON m.source=r.id
+     LEFT JOIN melon_runs c ON c.id=m.continuation
+     WHERE NOT EXISTS (SELECT 1 FROM melon_resumptions x WHERE x.continuation=r.id)
+     ORDER BY r.created DESC LIMIT 200`,
   );
   return rows;
 }
@@ -99,20 +112,32 @@ export async function readRun(id: string) {
   const [row] = await sql(base + " WHERE r.id=$1", [id]);
   return row ? map(row) : undefined;
 }
-export async function isRunning(id: string) {
-  return (
-    (
-      await sql("SELECT id FROM melon_runs WHERE id=$1 AND status='running'", [
-        id,
-      ])
-    ).length > 0
-  );
+export interface Owner { workflowId: string; cycle: number; attempt: number }
+
+// Scope the write itself. A replacement worker can take over while the old
+// worker is awaiting a provider, even if its preflight check succeeded.
+function activeRun(params: Param[], owner?: Owner | string) {
+  const active = "r.id=$1 AND r.status='running'";
+  if (owner === undefined) return `EXISTS (SELECT 1 FROM melon_runs r WHERE ${active})`;
+  const workflow = params.push(typeof owner === "string" ? owner : owner.workflowId);
+  if (typeof owner === "string")
+    return `EXISTS (SELECT 1 FROM melon_runs r WHERE ${active} AND r.workflow=$${workflow}
+      ${storage.postgres ? "FOR SHARE" : ""})`;
+  const cycle = params.push(owner.cycle);
+  const attempt = params.push(owner.attempt);
+  return `EXISTS (SELECT 1 FROM melon_runs r JOIN melon_coordination c ON c.run_id=r.id
+    WHERE ${active} AND r.workflow=$${workflow} AND c.workflow=r.workflow
+      AND c.cycle=$${cycle} AND c.attempt=$${attempt} AND c.state='running'
+    ${storage.postgres ? "FOR SHARE OF r,c" : ""})`;
 }
-export async function setRunTotal(id: string, total: number) {
-  await sql(
-    "UPDATE melon_runs SET total=$2,updated=$3 WHERE id=$1 AND status='running'",
-    [id, total, now()],
-  );
+export async function isRunning(id: string, owner?: Owner | string) {
+  const params = [id];
+  return (await sql(`SELECT 1 WHERE ${activeRun(params, owner)}`, params)).length > 0;
+}
+export async function setRunTotal(id: string, total: number, owner?: Owner) {
+  const params = [id, total, now()];
+  await sql(`UPDATE melon_runs SET total=$2,updated=$3 WHERE id=$1 AND status='running'
+    AND ${activeRun(params, owner)}`, params);
 }
 export async function reserve(
   id: string,
@@ -146,18 +171,46 @@ export async function claim(id: string, wid: string) {
     ).length > 0
   );
 }
-export async function saveEvent(run: string, event: Omit<Activity, "time">) {
+// Compare and swap the workflow before scheduling any work. A repeated click
+// racing this request cannot claim the new workflow, even if it already failed.
+export async function claimResume(id: string, workflowId: string, previousWorkflowId: string, replay = false) {
+  if (!workflowId || !previousWorkflowId || previousWorkflowId === workflowId) return false;
+  const rows = await sql(`UPDATE melon_runs SET workflow=$2,status='running',updated=$3,result=NULL,error=NULL
+    WHERE id=$1 AND workflow=$4 AND status IN ('failed','cancelled') RETURNING id`,
+    [id, workflowId, now(), previousWorkflowId]);
+  // A worker can be lost between the claim and the event. The workflow guard
+  // lets only its own replay fill that gap. The event has a stable, unique ID.
+  if (!rows.length && !(replay && await isRunning(id, workflowId))) return false;
+  await saveEvent(id, { id: "resume-" + workflowId, title: "Run resumed", data: { kind: "resume" } }, workflowId);
+  return true;
+}
+export async function saveEvent(run: string, event: Omit<Activity, "time">, owner?: Owner | string) {
+  const params = [
+    run, event.id, event.title, now(), event.parent ?? "",
+    event.data === undefined ? "" : JSON.stringify(redact(event.data)),
+  ];
   await sql(
-    "INSERT INTO melon_activity(run_id,id,title,time,parent,data) SELECT $1,$2,$3,$4,$5,NULLIF($6,'') WHERE EXISTS (SELECT 1 FROM melon_runs WHERE id=$1 AND status='running') ON CONFLICT(run_id,id) DO NOTHING",
-    [
-      run,
-      event.id,
-      event.title,
-      now(),
-      event.parent ?? "",
-      event.data === undefined ? "" : JSON.stringify(redact(event.data)),
-    ],
+    `INSERT INTO melon_activity(run_id,id,title,time,parent,data)
+     SELECT $1,$2,$3,$4,$5,NULLIF($6,'') WHERE ${activeRun(params, owner)}
+     ON CONFLICT(run_id,id) DO NOTHING`, params,
   );
+}
+export async function reviewRecords(run: string) {
+  const rows = await sql(`SELECT id,parent,title,data FROM melon_activity WHERE run_id=$1
+    AND (parent='run' OR id LIKE '%/error-%' OR id LIKE '%/limit') ORDER BY time,id`, [run]);
+  const outputs = new Map<string, { input: Json; output: Json; failed: boolean }>();
+  const errors = new Map<string, ReviewFailure>();
+  for (const row of rows) {
+    if (!row.data) continue;
+    const data = JSON.parse(String(row.data));
+    if (row.parent === "run" && "output" in data) {
+      outputs.set(String(row.id), { input: data.input, output: data.output,
+        failed: String(row.title).startsWith("Review failed: ") });
+    } else if (row.title === "Assessment budget reached") errors.set(String(row.parent), "legacyBudget");
+    else if (data.kind === "review-error" && Object.hasOwn(reviewReasons, data.reason))
+      errors.set(String(row.parent), data.reason);
+  }
+  return { outputs, errors };
 }
 export async function completedItemOutputs(id: string): Promise<Json[]> {
   const rows = await sql("SELECT data FROM melon_activity WHERE run_id=$1 AND parent='run' ORDER BY id", [id]);
@@ -176,11 +229,17 @@ export async function savedOutput(
   );
   return row ? JSON.parse(String(row.data)) : undefined;
 }
-export function reportForItem(runId: string, itemId: string): RunContext["report"] {
-  return (key, title, data) =>
-    saveEvent(runId, { id: itemId + "/" + key, parent: itemId, title, data });
+export function reportForItem(runId: string, itemId: string, owner?: Owner): RunContext["report"] {
+  return (key, title, data) => {
+    // Observation numbers and end markers can be reused after a restart.
+    // Keep each receipt in history without changing the model's citation ID.
+    const perAttempt = data && typeof data === "object" &&
+      (("kind" in data && data.kind === "actor-end") || ("observationId" in data && !("kind" in data)));
+    const suffix = owner && perAttempt ? "/" + owner.workflowId + "/" + owner.cycle + "/" + owner.attempt : "";
+    return saveEvent(runId, { id: itemId + "/" + key + suffix, parent: itemId, title, data }, owner);
+  };
 }
-export async function saveScreenshot(run: string, key: string, imageBase64: string) {
+export async function saveScreenshot(run: string, key: string, imageBase64: string, owner?: Owner) {
   if (!/^[\w-]{1,120}$/.test(key) || imageBase64.length > 12_000_000) {
     throw new Error("Invalid screenshot key or size");
   }
@@ -189,9 +248,10 @@ export async function saveScreenshot(run: string, key: string, imageBase64: stri
   const jpeg = image[0] === 255 && image[1] === 216 && image[2] === 255;
   if (!png && !jpeg) throw new Error("Expected a PNG or JPEG screenshot");
   const imageId = createHash("sha256").update(key).update("\0").update(image).digest("hex");
+  const params = [run, imageId, png ? "image/png" : "image/jpeg", image.toString("base64")];
   await sql(
-    "INSERT INTO melon_screenshots(run_id,id,media_type,image) SELECT $1,$2,$3,$4 WHERE EXISTS (SELECT 1 FROM melon_runs WHERE id=$1 AND status='running') ON CONFLICT(run_id,id) DO NOTHING",
-    [run, imageId, png ? "image/png" : "image/jpeg", image.toString("base64")],
+    `INSERT INTO melon_screenshots(run_id,id,media_type,image) SELECT $1,$2,$3,$4
+     WHERE ${activeRun(params, owner)} ON CONFLICT(run_id,id) DO NOTHING`, params,
   );
   return `/api/runs/${run}/evidence/${imageId}`;
 }
@@ -201,7 +261,7 @@ export async function readScreenshot(run: string, key: string) {
 }
 export async function events(run: string, since = ""): Promise<Activity[]> {
   return (
-    await sql("SELECT * FROM melon_activity WHERE run_id=$1 AND time >= $2 ORDER BY time,id", [
+    await sql("SELECT * FROM melon_activity WHERE run_id=$1 AND (parent IS NULL OR parent != 'checkpoint') AND time >= $2 ORDER BY time,id", [
       run, since,
     ])
   ).map((r) => ({
@@ -222,40 +282,39 @@ export async function settle(
   status: Status,
   result?: Json,
   error?: string,
+  owner?: Owner | string,
 ) {
-  await sql(
-    "UPDATE melon_runs SET status=$2,updated=$3,result=NULLIF($4,''),error=NULLIF($5,'') WHERE id=$1 AND status IN ('queued','running')",
-    [
-      id,
-      status,
-      now(),
-      result === undefined ? "" : JSON.stringify(redact(result)),
-      error ?? "",
-    ],
-  );
-  await sql("DELETE FROM melon_pages WHERE run_id=$1", [id]);
+  const params = [id, status, now(), result === undefined ? "" : JSON.stringify(redact(result)), error ?? ""];
+  const guard = typeof owner === "string" ? " AND workflow=$" + params.push(owner)
+    : owner ? " AND " + activeRun(params, owner) : "";
+  const rows = await sql(`UPDATE melon_runs SET status=$2,updated=$3,result=NULLIF($4,''),error=NULLIF($5,'')
+    WHERE id=$1 AND status IN ('queued','running')${guard} RETURNING id`, params);
+  if (rows.length) await sql(`DELETE FROM melon_pages WHERE run_id=$1
+    AND NOT EXISTS (SELECT 1 FROM melon_runs WHERE id=$1 AND status='running')`, [id]);
 }
 
 // Reuse only sanitized, successful observations within this run, including step retries.
 const inFlight = new Map<string, Promise<Json>>();
-export async function inspectPage(run: string, input: string, fetch: () => Promise<Json>): Promise<Json> {
-  const id = run + "/" + input;
+export async function inspectPage(run: string, input: string, fetch: () => Promise<Json>, owner?: Owner): Promise<Json> {
+  const id = JSON.stringify([run, owner, input]);
   const existing = inFlight.get(id);
   if (existing) return existing;
-  const pending = loadPage(run, input, fetch);
+  const pending = loadPage(run, input, fetch, owner);
   inFlight.set(id, pending);
   try { return await pending; }
   finally { inFlight.delete(id); }
 }
 
-async function loadPage(run: string, input: string, fetch: () => Promise<Json>): Promise<Json> {
+async function loadPage(run: string, input: string, fetch: () => Promise<Json>, owner?: Owner): Promise<Json> {
   const key = createHash("sha256").update(input).digest("hex");
   const [page] = await sql("SELECT data FROM melon_pages WHERE run_id=$1 AND key=$2", [run, key]);
   if (page) return JSON.parse(String(page.data));
+  if (owner && !(await isRunning(run, owner))) throw new Error("Run stopped");
   const result = await fetch();
   if (result && typeof result === "object" && "fresh" in result && result.fresh && result.navigationSucceeded) {
-    await sql("INSERT INTO melon_pages(run_id,key,data) SELECT $1,$2,$3 WHERE EXISTS (SELECT 1 FROM melon_runs WHERE id=$1 AND status='running') ON CONFLICT DO NOTHING",
-      [run, key, JSON.stringify(redact(result))]);
+    const params = [run, key, JSON.stringify(redact(result))];
+    await sql(`INSERT INTO melon_pages(run_id,key,data) SELECT $1,$2,$3
+      WHERE ${activeRun(params, owner)} ON CONFLICT DO NOTHING`, params);
   }
   return result;
 }

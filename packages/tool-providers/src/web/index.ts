@@ -23,14 +23,14 @@ const inspectInput = z.strictObject({
 
 export async function withWebTools<T>(
   scope: string,
-  run: (tools: NativeWebTool[]) => Promise<T>,
+  run: (tools: NativeWebTool[], forTarget?: (id: string) => NativeWebTool[]) => Promise<T>,
   config = providerConfig(),
   signal?: AbortSignal,
 ): Promise<T> {
   const selected = (tools: NativeWebTool[], capture?: BrowserVerification) => {
     if (!capture) return run(tools);
-    return run([
-      ...tools,
+    const available = [...tools];
+    available.push(
       {
         name: "inspect_page",
         description:
@@ -41,7 +41,10 @@ export async function withWebTools<T>(
           return capture(url, { screenshot, signal });
         },
       },
-    ]);
+    );
+    return run(available, config.webProvider === "melon-data" ? id => [
+      ...scopedMelonWebTools(config,scope+"/"+id,signal), available.at(-1)!,
+    ] : undefined);
   };
   if (config.webProvider === "melon-data")
     return selected(

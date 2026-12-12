@@ -28,4 +28,4 @@ Import `providerConfig` and `melonWebTools` from `@melon/tool-providers/research
 | Adyntel ad library | `ADYNTEL_EMAIL` and `ADYNTEL_API_KEY` |
 | Firecrawl web | `FIRECRAWL_API_KEY` |
 
-Use complete HTTP(S) service origins. Crawl artifacts belong to the current session. A self-hosted crawler must restrict redirects and DNS resolution to public destinations. Credentials stay on the backend. [Environment example](../../.env.example)
+Use complete HTTP(S) service origins. Crawl artifacts belong to the current session. A self-hosted crawler must restrict redirects and DNS resolution to public destinations. Credentials stay on the backend. [Environment example](../../deployment/.env.example)

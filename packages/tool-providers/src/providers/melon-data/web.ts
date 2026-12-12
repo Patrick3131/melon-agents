@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { defineTool, type DynamicToolSet } from "eve/tools";
@@ -175,12 +175,35 @@ export function scopedMelonWebTools(
   scope: string,
   signal?: AbortSignal,
 ): NativeWebTool[] {
+  // Keep the host directory out of transcripts. An opaque name belongs to
+  // this tool set only, and the original realpath check still runs on read.
+  const paths = new Map<string,string>();
+  const root = sessionDirectory(config.crawlRoot,scope);
+  function hidePaths(value:unknown) {
+    return JSON.parse(JSON.stringify(value,(_key,v)=>{
+      if (typeof v !== "string" || !v.includes(root)) return v;
+      return v.split(root).map((part,i)=>{
+        if (!i) return part;
+        const suffix = part.match(/^[/A-Za-z0-9_.-]*/)?.[0] ?? "";
+        const file = root + suffix;
+        const ref = paths.get(file) ?? "saved-" + randomUUID();
+        paths.set(file,ref);
+        return ref + part.slice(suffix.length);
+      }).join("");
+    }));
+  }
   return melonDefinitions(config).map(
     ({ name, description, inputSchema, execute }) => ({
-      name,
-      description,
-      inputSchema,
-      execute: (input) => execute(input, scope, signal),
+      name, description, inputSchema,
+      async execute(input) {
+        if (name === "crawl_read" && typeof input.path === "string" && !/^https?:\/\//i.test(input.path)) {
+          const path = [...paths].find(([,id])=>id===input.path)?.[0];
+          if (!path) throw new Error("Choose a saved path from this session.");
+          input = {...input,path};
+        }
+        const value = await execute(input,scope,signal);
+        return name === "crawl" || name === "crawl_read" ? hidePaths(value) : value;
+      },
     }),
   );
 }

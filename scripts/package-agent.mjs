@@ -106,7 +106,15 @@ for (const file of ["agent/instructions.md", "examples/input.json", ...(source.a
 }
 await cp("../../deployment/GETTING_STARTED.md", join(out, "GETTING_STARTED.md"));
 const readme = await readFile(join(root, "README.md"), "utf8");
-await writeFile(join(out, "README.md"), readme.replaceAll("../../deployment/GETTING_STARTED.md", "GETTING_STARTED.md"));
+// npm resolves relative README links from the repository's agent directory.
+// The shared setup guide also ships at the package root for offline readers.
+await writeFile(
+  join(out, "README.md"),
+  readme.replaceAll(
+    "../../deployment/GETTING_STARTED.md",
+    "https://github.com/Patrick3131/melon-agents/blob/main/deployment/GETTING_STARTED.md",
+  ),
+);
 await writeFile(
   join(out, "package.json"),
   JSON.stringify(

@@ -204,7 +204,7 @@ test("failed and pending reviews retain their associations without becoming verd
   assert.equal(partial.coverage[0].destinationsPending, 1);
   const report = z
     .object({
-      failedReviews: z.array(discoveredDestination),
+      failedReviews: z.array(discoveredDestination.extend({ reason: z.string() })),
       advertisers: z.array(z.unknown()),
       coverage: z.array(
         z.object({
@@ -216,6 +216,7 @@ test("failed and pending reviews retain their associations without becoming verd
     })
     .parse(audit.finish([items[0].input, audit.failedItem!(items[1].input)]));
   assert.equal(report.failedReviews[0].references.length, 2);
+  assert.match(report.failedReviews[0].reason, /retry/);
   assert.deepEqual(report.coverage[0], {
     destinationsChecked: 0,
     destinationsFailed: 1,

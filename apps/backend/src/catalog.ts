@@ -12,3 +12,8 @@ export function makeCatalog(agents: Agent[]) {
   return map;
 }
 export const catalog = makeCatalog(entries);
+
+export function recordedAgent(id: string, version: string) {
+  const agent = catalog.get(id);
+  return agent?.definition.version === version ? agent : agent?.previousVersion?.(version);
+}

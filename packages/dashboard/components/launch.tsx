@@ -122,9 +122,9 @@ export function Launch({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="primary" disabled={!defs.length}>
+        <Button variant={previous ? "secondary" : "primary"} disabled={!defs.length}>
           <Plus size={15} />
-          {previous ? "Retry run" : "New run"}
+          {previous ? "Start over" : "New run"}
         </Button>
       </DialogTrigger>
       <DialogContent>

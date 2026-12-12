@@ -47,6 +47,11 @@ services:
       - "127.0.0.1:${DASHBOARD_PORT:-3000}:3210"
     environment:
       BACKEND_URL: http://backend:3211
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3210/api/catalog').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     depends_on:
       backend:
         condition: service_healthy

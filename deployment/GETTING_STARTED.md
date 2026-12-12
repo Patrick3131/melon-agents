@@ -1,10 +1,10 @@
 # Run a Melon agent
 
-Choose an agent from the [catalog](https://github.com/Patrick3131/melon-agents#available-agents). Its README lists its ID, commands, inputs and required services. Use the CLI or MCP for one agent, or [start the dashboard](#dashboard) from a checkout.
+Choose an agent from the [catalog](https://github.com/Patrick3131/melon-agents#available-agents). Install it for the CLI or MCP, or [start the dashboard](#dashboard) with Docker Compose.
 
 ## Setup prompt for Claude or Codex
 
-Paste this into a coding assistant with terminal access. Replace the bracketed text with an agent name or a task.
+Replace the brackets and paste this into a coding assistant with terminal access.
 
 ```text
 Help me run a Melon agent for [agent name or task].
@@ -22,15 +22,17 @@ Verify the example and explain how to run it with my data and stop it.
 
 ## Install one agent
 
-Use Node.js 24.22.1 or later and npm 11. In a POSIX shell, replace `your-agent-id` with the ID from the agent README.
+Use Node.js 24.22.1 or later, npm 11 and a POSIX shell. Replace `your-agent-id` with the ID from the agent README.
 
 ```sh
 AGENT=your-agent-id
 ```
 
-**From source** (works before publication), start at the repository root. This installs the built package in a fresh directory outside the checkout.
+**From source** — Clone the repository if needed. Build the package from the repository root and install it in a temporary project.
 
 ```sh
+git clone https://github.com/Patrick3131/melon-agents.git
+cd melon-agents
 npm ci
 npm run build -w "@melon/$AGENT"
 project=$(mktemp -d)
@@ -44,7 +46,7 @@ npm install "./$archive"
 
 ## CLI and model access
 
-Run `npx "$AGENT" --help` for supported commands. Where available, `--demo` prints a saved example offline. The `--example` command runs the agent and may incur provider charges.
+In the installation directory, run `./node_modules/.bin/"$AGENT" --help`. Where supported, `--demo` prints a saved example offline. Running `--example` uses a model and may incur charges.
 
 For model calls, export `AI_GATEWAY_API_KEY` or set all three OpenAI-compatible variables in the same shell.
 
@@ -60,7 +62,7 @@ Follow the agent README for live inputs and additional credentials.
 
 For agents offering `serve`, set the token variable listed in the agent README. Generate a private value with `openssl rand -hex 32`. Give your client the same value through its secret settings.
 
-Run `npx "$AGENT" serve` in the installed project. Keep the terminal open. Configure Streamable HTTP at `http://127.0.0.1:3000/eve/v1/mcp` with bearer authentication. Verify that [Eve's tools](https://eve.dev/docs/channels/mcp) include `agent_start` and `agent_get`. Stop with Ctrl+C.
+Run `./node_modules/.bin/"$AGENT" serve` in the installed project. Keep the terminal open. Configure Streamable HTTP at `http://127.0.0.1:3000/eve/v1/mcp` with bearer authentication. Verify that [Eve's tools](https://eve.dev/docs/channels/mcp) include `agent_start` and `agent_get`. Stop with Ctrl+C.
 
 A 401 usually means the tokens differ. If port 3000 is busy, set `PORT` before starting and update the client URL. Keep the single-user server local. Anyone with its token can use your provider accounts.
 
@@ -75,11 +77,15 @@ docker compose up --build
 
 If you already use a root `.env`, run `docker compose --env-file ../.env up --build` from `deployment/` instead. Open [localhost:3000](http://localhost:3000) and choose **New run → Load example → Start run**.
 
-Stop with `docker compose down`. Local history persists in the named volume, separately from standalone runs. Require authentication before sharing the dashboard.
+Check **Overview** for results, **Execution** for agents and **Activity** for individual calls. Require authentication before sharing the dashboard.
+
+If a run stops, choose **Resume** when available to continue from saved results in the same run. **Start over** launches a fresh run. Both can incur provider charges.
+
+Stop with `docker compose down`. Let active runs finish before upgrading. Keep the named volume to preserve local run history.
 
 **PostgreSQL** is optional. Set `WORKFLOW_POSTGRES_URL` to an existing reachable database with permission to create tables. Run `docker compose up --build` after adding or removing the URL. Each storage mode keeps its own history. Switching does not migrate data.
 
-For development, use a root `.env`, run `npm ci` and `npm run dev` from the root, then open [localhost:3210](http://localhost:3210).
+For development, use a root `.env`, run `npm ci` and `npm run dev`, then open [localhost:3210](http://localhost:3210).
 
 ## Hosting on Vercel
 

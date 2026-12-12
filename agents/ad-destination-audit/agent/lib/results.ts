@@ -34,12 +34,31 @@ export function recheckReferences(refs: NonNullable<Finding["references"]>, url:
   });
 }
 
+// Exact click URLs include variants. A second domain has its own inventory.
+export function auditItemKey(value: Json): string {
+  if (value && typeof value === "object") {
+    if ("coverage" in value) {
+      const row = value.coverage;
+      if (row && typeof row === "object" && "domain" in row)
+        return JSON.stringify(["coverage", row.domain]);
+    }
+    const row = "failedReview" in value ? value.failedReview : value;
+    if (row && typeof row === "object" && "url" in row && typeof row.url === "string")
+      return JSON.stringify(["destination", "domain" in row ? row.domain : null, row.url]);
+  }
+  throw new Error("Missing audit item identity.");
+}
+
 export function finishAudit(results: Json[]) {
+  const identities = new Set<string>();
   const failures: z.infer<typeof failedReview>[] = [];
   const groups = new Map<string, Finding[]>();
   const summaries: z.infer<typeof discoveryCoverage>[] = [];
   const byDomain = new Map<string, Counts>();
   for (const result of results) {
+    const key = auditItemKey(result);
+    if (identities.has(key)) throw new Error("Duplicate audit result for the same destination or inventory.");
+    identities.add(key);
     if (result && typeof result === "object" && "coverage" in result) {
       summaries.push(discoveryCoverage.parse(result.coverage));
       continue;

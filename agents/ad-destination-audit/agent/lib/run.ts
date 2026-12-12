@@ -1,11 +1,11 @@
-import { pipeline } from "@melon/agent-contract/pipeline";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { redact, type Item, type Json, type RunContext } from "@melon/agent-contract";
+import { reviewFailure, redact, type Item, type Json, type RunContext } from "@melon/agent-contract";
 import { assessWithTools, checkModel } from "@melon/agent-runtime";
-import { auditResult, failedReview } from "../../contracts/audit-result";
+import { auditResult, retryDestination } from "../../contracts/audit-result";
+import { exampleDomain } from "../../examples/pages";
 import audit from "../../definition";
 
 // Keep raw creatives and crawl evidence out of the final model request.
@@ -16,27 +16,52 @@ export async function runAgentAudit(request: { domains: string[] }) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const file = resolve(directory, "report.json");
   await writeFile(file, JSON.stringify(report, null, 2), { mode: 0o600 });
-  const rows = report.advertisers.flatMap(group => group.findings);
+  const rows = report.advertisers.flatMap((group) => group.findings);
   return {
     reportFile: file,
-    coverage: report.coverage?.map(({ domain, status, complete, reasons, adsReturned, destinationsSelected,
-      confirmedBroken, healthy, unverified, destinationsFailed }) => ({
-      domain, status, complete, reasons, adsReturned, destinationsSelected,
-      confirmedBroken, healthy, unverified, destinationsFailed,
-    })),
+    coverage: report.coverage?.map(
+      ({
+        domain,
+        status,
+        complete,
+        reasons,
+        adsReturned,
+        destinationsSelected,
+        confirmedBroken,
+        healthy,
+        unverified,
+        destinationsFailed,
+      }) => ({
+        domain,
+        status,
+        complete,
+        reasons,
+        adsReturned,
+        destinationsSelected,
+        confirmedBroken,
+        healthy,
+        unverified,
+        destinationsFailed,
+      }),
+    ),
     failedReviews: report.failedReviews?.length ?? 0,
     totalFindings: rows.length,
-    findingsPreview: rows.sort((a,b) => Number(a.status === "healthy") - Number(b.status === "healthy"))
-      .slice(0, 25).map(({ advertiser, url, status, evidence }) => ({
-        advertiser, url, status, evidence: evidence.slice(0, 360),
+    findingsPreview: rows
+      .sort((a, b) => Number(a.status === "healthy") - Number(b.status === "healthy"))
+      .slice(0, 25)
+      .map(({ advertiser, url, status, evidence }) => ({
+        advertiser,
+        url,
+        status,
+        evidence: evidence.slice(0, 360),
       })),
   };
 }
 
 export async function runAudit(value: unknown, retry = false, runId = randomUUID()) {
-  const failed = retry
-    ? failedReview.array().min(1).parse(auditResult.parse(value).failedReviews)
-    : undefined;
+  const reviews = retry ? auditResult.parse(value).failedReviews : undefined;
+  if (retry && !reviews?.length) throw new Error("No failed reviews to retry.");
+  const failed = reviews && retryDestination.strip().array().parse(reviews);
   const input = failed ?? audit.validate(value);
   if (JSON.stringify(redact(input)) !== JSON.stringify(input))
     throw new Error("Remove credentials from run inputs.");
@@ -79,25 +104,44 @@ export async function runAudit(value: unknown, retry = false, runId = randomUUID
       return pathToFileURL(path).href;
     },
   };
+  const saved = new Map<string, Json>();
   const queue: Item[] = [];
-  if (failed) {
-    for (const row of failed) queue.push({ label: row.ad, input: row });
-  } else {
-    for (const domain of audit.prepare(input)) queue.push(...(await audit.expand!(domain, context)));
+  let started = false;
+  try {
+    const request = failed
+      ? {
+          retry: true,
+          ...(failed.every((row) => row.domain === exampleDomain) && { domains: [exampleDomain] }),
+        }
+      : input;
+    await audit.coordinate!(request, {
+      async discover() {
+        if (!started) {
+          if (failed) {
+            for (const row of failed) queue.push({ label: row.ad, input: row });
+          } else {
+            for (const domain of audit.prepare(input)) queue.push(...(await audit.expand!(domain, context)));
+          }
+          started = true;
+        }
+        return queue;
+      },
+      scope: () => context,
+      task: () => context,
+      restored: async (item) => saved.get(audit.itemKey!(item.input)),
+      async commit(item, output) {
+        const key = audit.itemKey!(item.input);
+        if (key !== audit.itemKey!(output)) throw new Error("Result does not match the assigned target.");
+        if (!saved.has(key)) saved.set(key, output);
+        return saved.get(key)!;
+      },
+    });
+  } catch (error) {
+    if (!started || !queue.length) throw error;
+    for (const item of queue) {
+      const key = audit.itemKey!(item.input);
+      if (!saved.has(key)) saved.set(key, audit.failedItem!(item.input, reviewFailure(error)));
+    }
   }
-  const results = await pipeline(
-    queue.length,
-    audit.definition.concurrency ?? 1,
-    (index) => audit.inspect!(queue[index].input, context).catch(() => null),
-    async (index, inspection) => {
-      const item = queue[index];
-      try {
-        return await audit.run(item.input, { ...context, inspection });
-      } catch {
-        return audit.failedItem!(item.input);
-      }
-    },
-  );
-  if (!results) throw new Error("The audit stopped before all reviews finished.");
-  return auditResult.parse(redact(audit.finish(results)));
+  return auditResult.parse(redact(audit.finish(queue.map((item) => saved.get(audit.itemKey!(item.input))!))));
 }

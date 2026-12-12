@@ -1,52 +1,83 @@
 # Ad destination audit
 
-Find active US Meta ads that send shoppers to missing products, sold-out items or offers that differ from the ad. Give the agent advertiser domains and get a report linking each finding to the affected ads and carousel cards.
+Enter an advertiser’s domain to find active US Meta ads pointing to missing pages, sold-out variants or mismatched offers. Review the evidence before fixing a link or pausing an ad.
 
-![A striped shirt advertised in a carousel leads to a missing page.](assets/ad-destination-audit.webp)
+![A shirt ad leads to three different purchase outcomes.](assets/ad-destination-audit.webp)
+
+## How the agent works
+
+The lead finds active ads, groups links that share an exact URL and checks what a shopper sees. Each finding links back to the affected ads and carousel cards.
+
+The lead handles straightforward checks in batches. It can ask a subagent to investigate a question that needs several follow-ups. For example, if three ads promise free shipping, the subagent can check the same eligibility rules against all three destinations. It saves the evidence for each destination and returns a short summary with verdict counts. The lead can also finish the entire audit itself.
+
+![The lead can use tools directly or delegate checks. Both roles use saved evidence to prepare the report.](assets/audit-flow.png)
+
+### Capabilities
+
+| Tool | What it does |
+| --- | --- |
+| `discover_ads` | Finds ads and preserves each card’s click URL. |
+| `inspect_pages` | Checks multiple destinations and records redirects, page status and content. |
+| `shopify_product` | Checks the advertised variant on a verified Shopify product page. |
+| `get_evidence` | Retrieves ad copy, related findings and saved observations. |
+| `delegate` | Assigns a question and selected destinations to a subagent and returns a summary with verdict counts. |
+| `submit_findings` | Saves verdicts with supporting evidence for each ad or card. |
+| `submit_assessment` | Summarizes the assignment once every target is accounted for. |
+
+Only the lead can discover ads or delegate. Both roles can use configured web tools such as `inspect_page`, `crawl` and `crawl_read` for follow-up checks. Select a role in the dashboard sidebar to see its tools. Open **Execution** on a run to see who participated.
+
+### Shopify variant checks
+
+A shirt can be in stock in medium while the advertised small is sold out. Both links can return HTTP 200.
+
+On a verified Shopify product page, the agent automatically reads the store’s [Ajax Product API](https://shopify.dev/docs/api/ajax/reference/product) at `/products/<handle>.js` using the storefront’s locale. For a `?variant=` link, it matches the exact variant ID and compares `available` with the selected option and purchase button. No Shopify credentials are required.
+
+The agent can call `shopify_product` again with `refresh: true` to investigate conflicting evidence. Other stores use standard page checks.
+
+Shopify returns at most 250 variants. A missing ID, conflicting selection or failed lookup leaves availability **unknown**. A failed product lookup alone cannot confirm a broken link.
 
 ## Example report
 
-These three synthetic pages illustrate how the audit distinguishes an inaccessible page from a confirmed problem.
+The offline example uses three fictional ads. Compare `landingStatus` with `offerComparisons` to distinguish a broken link from an offer mismatch.
 
-| Destination | Verdict | Evidence |
+| Ad | Verdict | What the shopper sees |
 | --- | --- | --- |
+| Retired collection | Confirmed broken | Two fresh visits returned HTTP 410 Gone. |
 | Spring collection | Healthy | The advertised Trail bag is available for $28. |
-| Retired collection | Confirmed broken | Two fresh checks returned HTTP 410. |
-| Members preview | Unverified | The page requires sign-in. |
+| Members preview | Unverified | Sign-in is required to see the offer. |
 
-[Example input](examples/input.json) · [Full JSON report](examples/output.json)
+[Example input](examples/input.json) · [Saved JSON report](examples/output.json)
 
-## Quick start
+## Try it without API keys
 
-[Install the agent](../../deployment/GETTING_STARTED.md#install-one-agent) using `AGENT=ad-destination-audit`. Use the source instructions until the package is published. For Claude or Codex, paste the [setup prompt](../../deployment/GETTING_STARTED.md#setup-prompt-for-claude-or-codex) with `ad-destination-audit` as the agent name.
+[Install from source](../../deployment/GETTING_STARTED.md#install-one-agent) with `AGENT=ad-destination-audit`. In the installation directory, print the saved report offline.
 
 ```sh
-npx ad-destination-audit --demo
+./node_modules/.bin/ad-destination-audit --demo
 ```
 
-The demo is offline. With [model access](../../deployment/GETTING_STARTED.md#cli-and-model-access), run `npx ad-destination-audit --example` to assess the synthetic pages.
+With [model access](../../deployment/GETTING_STARTED.md#cli-and-model-access), replace `--demo` with `--example` to evaluate the synthetic pages. Model calls can incur charges.
 
-For [MCP](../../deployment/GETTING_STARTED.md#connect-an-mcp-client), run `export AUDIT_MCP_TOKEN="$(openssl rand -hex 32)"` and run `npx ad-destination-audit serve`. Ask your assistant to audit `example.invalid`. The model sees up to 25 findings. Full reports stay in `.ad-destination-audit/audit-evidence/<run-id>/report.json`. Keep that directory private.
+For [MCP](../../deployment/GETTING_STARTED.md#connect-an-mcp-client), run `export AUDIT_MCP_TOKEN="$(openssl rand -hex 32)"` before starting the server. Ask your assistant to audit `example.invalid`. The preview includes up to 25 findings. Keep the full reports in `.ad-destination-audit/audit-evidence/` private.
 
 ## Audit live ads
 
-Configure one provider per row in your shell or the [dashboard](../../deployment/GETTING_STARTED.md#dashboard) environment.
+Configure a model and one provider per row in your shell or [dashboard environment](../../deployment/GETTING_STARTED.md#dashboard). Provider fees may apply.
 
-| Service | Melon Data (default, requires service access) | Alternative |
+| Service | Melon Data (requires access) | Alternative |
 | --- | --- | --- |
-| Ad discovery | `DISCOVERY_BASE_URL` | `AD_LIBRARY_PROVIDER=adyntel`, `ADYNTEL_EMAIL`, `ADYNTEL_API_KEY` |
+| Discovery | `DISCOVERY_BASE_URL` | `AD_LIBRARY_PROVIDER=adyntel`, `ADYNTEL_EMAIL`, `ADYNTEL_API_KEY` |
 | Page checks | `CRAWL4AI_BASE_URL`, optional `CRAWL4AI_API_TOKEN` | `WEB_TOOLS_PROVIDER=firecrawl`, `FIRECRAWL_API_KEY` |
 
-Save `{"domains":["example.com"]}` in `domains.json`, replacing the domain with your advertiser's.
+Replace `example.com` with the advertiser’s domain.
 
 ```sh
-npx ad-destination-audit domains.json > report.json
+echo '{"domains":["example.com"]}' > domains.json
+./node_modules/.bin/ad-destination-audit domains.json > report.json
 ```
 
-## How to read the results
+Check `coverage` for gaps. Retry failed reviews with `./node_modules/.bin/ad-destination-audit --retry report.json > retry.json`.
 
-The [audit workflow](assets/audit-flow.png) groups identical destination URLs, checks up to three in parallel and compares advertised offers with page evidence. A bot challenge leaves the page unverified. A failed review has no verdict.
+## Run scheduled audits
 
-Check `coverage` and `gaps` for incomplete discovery, even on a finished run. Use `npx ad-destination-audit --retry report.json > retry.json` to retry failed reviews only.
-
-**Managing multiple client accounts?** [Talk to Melon Labs](https://melonlabs.ai/services/automation) about scheduled audits and delivering findings to your team.
+[Talk to Melon Labs](https://melonlabs.ai/services/automation) about checking client accounts on a schedule and sending your team the affected ads and supporting evidence.

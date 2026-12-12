@@ -135,9 +135,11 @@ test("the public audit and Eve tool accept only advertiser domains", () => {
   assert.deepEqual(definition.example, { domains: ["example.invalid"] });
   assert.deepEqual(Object.keys(definition.inputSchema.properties ?? {}), ["domains"]);
   assert.deepEqual(
-    definition.capabilities?.find((t) => t.name === "run_audit")?.schema,
+    definition.entryPoints?.find((e) => e.channel === "MCP")?.internalTool?.schema,
     definition.inputSchema,
   );
+  assert.equal(definition.entryPoints?.find((e) => e.channel === "MCP")?.internalTool?.name, "run_audit");
+  assert.ok(!definition.capabilities?.some((tool) => tool.name === "run_audit"));
   assert.throws(() => audit.validate({ destinations: [manual] }));
   assert.throws(() => audit.validate({ domains: ["shop.example"], destinations: [manual] }));
   assert.throws(() => audit.validate({ domains: [url] }));

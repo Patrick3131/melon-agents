@@ -10,6 +10,7 @@ async function forward(
   const evidence = isEvidencePath(apiPath);
   if (
     !(request.method === "GET" && (evidence || /^runs\/[\w-]+\/(stream|event)$/.test(path) || /^catalog\/[\w-]+\/tools$/.test(path))) &&
+    !(request.method === "POST" && /^runs\/[\w-]+\/resume$/.test(path)) &&
     !/^(catalog|runs(?:\/[\w-]+(?:\/(activity|cancel))?)?)$/.test(path)
   )
     return new Response(null, { status: 404 });

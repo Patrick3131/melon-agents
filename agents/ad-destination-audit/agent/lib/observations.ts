@@ -42,7 +42,7 @@ export async function inspectDestination(input: Json, context: RunContext): Prom
   });
 }
 
-export function recordEvidence(url: string, context: RunContext) {
+export function recordEvidence(url: string, context: RunContext, prefix = "") {
   const observations: z.infer<typeof observation>[] = [];
   let sequence = 0;
   let refreshed = false;
@@ -52,8 +52,8 @@ export function recordEvidence(url: string, context: RunContext) {
     const ad = mode === "ad";
     const reuse = mode !== "recheck";
     async function execute(input: Record<string, unknown>) {
-      const id = "observation-" + ++sequence;
-      const initial = id === "observation-1" && !!context.inspection;
+      const id = prefix + "observation-" + ++sequence;
+      const initial = id === prefix + "observation-1" && !!context.inspection;
       let observedAt = new Date().toISOString();
       let reused: boolean | undefined;
       const started = Date.now();
@@ -110,6 +110,7 @@ export function recordEvidence(url: string, context: RunContext) {
       observations.push(entry);
       const details =
         entry.result && typeof entry.result === "object" && !Array.isArray(entry.result) ? entry.result : {};
+      if (native.name === "shopify_product" && typeof details.reused === "boolean") reused = details.reused;
       const duplicate = reused && typeof input.url === "string" && seenPages.get(input.url);
       if (reused !== undefined && typeof input.url === "string" && !duplicate) seenPages.set(input.url, id);
       const preview = duplicate
@@ -123,7 +124,7 @@ export function recordEvidence(url: string, context: RunContext) {
           ...(reused !== undefined && { reused }),
           durationMs: Date.now() - started,
           ...(!!details.error && { status: "failed", error: details.error }),
-          ...((id === "observation-1" || !reuse) && { resultPreview: preview }),
+          ...((id === prefix + "observation-1" || native.name === "shopify_product" || !reuse) && { resultPreview: preview }),
           ...(entry.screenshotUrl && { screenshotUrl: entry.screenshotUrl }),
         });
       return {

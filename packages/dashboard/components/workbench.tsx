@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Component, type ReactNode, useState, useEffect, useRef } from "react";
 import {
   ListChecks,
@@ -14,7 +15,9 @@ import { api } from "../lib/api";
 import { isEvidencePath } from "../lib/evidence";
 import { Definitions } from "./definition-detail";
 import type { AgentView } from "../views";
-import { ActivityView, Progress } from "./activity";
+import { ExecutionView } from "./execution";
+import { RunRecovery } from "./run-recovery";
+import { ActivityView, Progress, type ActivityFocus } from "./activity";
 import { duration } from "../lib/activity";
 import { Markdown } from "./markdown";
 import { WorkspaceHeader } from "./workspace-header";
@@ -154,6 +157,7 @@ export default function Workbench({
   section: string;
   selected?: string;
 }) {
+  const router = useRouter();
   const [defs, setDefs] = useState<Definition[]>(),
     [runs, setRuns] = useState<RunSummary[]>(),
     [current, setCurrent] = useState<Run>(),
@@ -165,10 +169,17 @@ export default function Workbench({
     [listError, setListError] = useState(""),
     [catalogError, setCatalogError] = useState(""),
     [rev, refresh] = useState(0);
+  const [focusEvent, setFocusEvent] = useState<ActivityFocus>();
+  function inspect(focus: ActivityFocus) {
+    setFocusEvent(focus);
+    setTab("Activity");
+  }
+  const tracing = tab === "Activity" || tab === "Execution";
   const isRuns = section === "runs";
   const detail = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (selected) detail.current?.focus();
+    setFocusEvent(undefined);
   }, [selected, current?.id]);
   useEffect(() => {
     let live = true;
@@ -191,15 +202,16 @@ export default function Workbench({
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     let loadedTerminalDetail = false;
+    let lastStatus: Run["status"] | undefined;
     let stream: EventSource | undefined;
     let fallback = false;
-    if (selected && tab === "Activity" && streamActivity) {
-      setItems([]);
+    setItems([]);
+    if (selected && tracing && streamActivity) {
       stream = new EventSource("/api/runs/" + selected + "/stream");
       stream.onmessage = event => {
         if (!live) return;
         const { batch, done } = JSON.parse(event.data) as { batch: Activity[]; done: boolean };
-        if (batch.length) setItems(previous => [...previous, ...batch].sort((a, b) =>
+        if (batch.length) setItems(previous => [...new Map([...previous, ...batch].map(event=>[event.id,event])).values()].sort((a, b) =>
           a.time.localeCompare(b.time) || a.id.localeCompare(b.id)));
         if (done) stream?.close();
       };
@@ -212,7 +224,7 @@ export default function Workbench({
     async function loadDetail() {
       if (!selected || loadedTerminalDetail) return;
       const run = await api<Run>("runs/" + selected + (streamActivity ? "?summary=1" : ""));
-      const activity = tab === "Activity" && (!stream || fallback) ? await api<Activity[]>("runs/" + selected + "/activity") : undefined;
+      const activity = tracing && (!stream || fallback) ? await api<Activity[]>("runs/" + selected + "/activity") : undefined;
       return { run, activity };
     }
     async function load() {
@@ -223,12 +235,22 @@ export default function Workbench({
       if (!live) return;
       if (list.status === "fulfilled") {
         setRuns(list.value);
+        const listed = list.value.find(r => r.id === selected);
+        if (loadedTerminalDetail && listed && listed.status !== lastStatus) {
+          refresh(r => r + 1);
+          return;
+        }
         setListError("");
       } else {
         setListError("Couldn’t load run history.");
       }
       if (detail.status === "fulfilled" && detail.value) {
         const { run, activity } = detail.value;
+        if (run && run.id !== selected) {
+          router.replace("/runs/" + encodeURIComponent(run.id));
+          return;
+        }
+        lastStatus = run?.status;
         loadedTerminalDetail = !!run && ["completed", "failed", "cancelled"].includes(run.status);
         setCurrent(run);
         if (activity) setItems(activity);
@@ -248,7 +270,7 @@ export default function Workbench({
       stream?.close();
       clearTimeout(timer);
     };
-  }, [selected, isRuns, tab, rev, streamActivity]);
+  }, [selected, isRuns, tracing, rev, streamActivity, router]);
   const visible = (runs ?? []).filter(
     (r) =>
       (filter === "all" || r.status === filter) &&
@@ -389,18 +411,34 @@ export default function Workbench({
                         <Badge status={current.status} />
                       </div>
                       <div className="tabs">
-                        {["Overview", "Activity"].map((t) => (
+                        {["Overview", "Execution", "Activity"].map((t) => (
                           <button
                             key={t}
                             aria-pressed={t === tab}
-                            onClick={() => setTab(t)}
+                            onClick={() => {setFocusEvent(undefined); setTab(t);}}
                           >
                             {t}
                           </button>
                         ))}
                       </div>
-                      {tab === "Activity" ? (
-                        <ActivityView stream={streamActivity} runId={current.id} key={current.id} items={items} live={current.status === "running" || current.status === "queued"} />
+                      {tab !== "Activity" && (
+                        <RunRecovery key={"recovery-" + current.id + current.workflowId} run={current} resumed={() => refresh(r => r + 1)}
+                          inspect={() => inspect({ failure: current.status === "failed" })}>
+                          {!newRunHref && tab === "Overview" &&
+                            defs?.some(d => d.id === current.agentId) && (
+                              <Launch
+                                defs={defs.filter(d => d.id === current.agentId)}
+                                initial={current.agentId}
+                                previous={current.input}
+                              />
+                            )}
+                        </RunRecovery>
+                      )}
+                      {tab === "Execution" ? (
+                        <ExecutionView key={current.id} run={current} items={items}
+                          inspect={inspect} />
+                      ) : tab === "Activity" ? (
+                        <ActivityView initial={focusEvent} stream={streamActivity} runId={current.id} key={current.id} items={items} live={current.status === "running" || current.status === "queued"} />
                       ) : (
                         <>
                           <div className="metrics">
@@ -434,17 +472,8 @@ export default function Workbench({
                               Cancel run
                             </Button>
                           )}
-                          {!newRunHref && ["failed", "cancelled"].includes(current.status) &&
-                            defs?.some((d) => d.id === current.agentId) && (
-                              <Launch
-                                defs={(defs ?? []).filter(
-                                  (d) => d.id === current.agentId,
-                                )}
-                                initial={current.agentId}
-                                previous={current.input}
-                              />
-                            )}
-                          {current.error && <p role="alert">{current.error}</p>}
+                          {current.error && !["failed", "cancelled"].includes(current.status) && <p role="alert">{current.error}</p>}
+                          {current.reportNote && <p role="status">{current.reportNote}</p>}
                           {current.result !== undefined && (
                             <RunResults key={current.id} view={views?.get(current.agentId)} runId={current.id} value={current.result} />
                           )}

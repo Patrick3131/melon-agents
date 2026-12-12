@@ -1,4 +1,36 @@
 {
+  "coverage": [
+    {
+      "domain": "example.invalid",
+      "status": "discovered",
+      "provider": "bundled example",
+      "observedAt": "2026-12-12T21:40:59.088Z",
+      "receiptId": null,
+      "activeAdIds": [
+        "example-1",
+        "example-2",
+        "example-3"
+      ],
+      "inactiveAds": 0,
+      "adsReturned": 3,
+      "adsWithoutDestination": 0,
+      "missingCardUrls": 0,
+      "truncated": false,
+      "partial": false,
+      "complete": true,
+      "reasons": [],
+      "destinationsSelected": 3,
+      "destinationsExcluded": 0,
+      "pages": [],
+      "gaps": [],
+      "healthy": 1,
+      "confirmedBroken": 1,
+      "unverified": 1,
+      "destinationsFailed": 0,
+      "destinationsPending": 0,
+      "destinationsChecked": 3
+    }
+  ],
   "advertisers": [
     {
       "advertiser": "Field Supply",
@@ -7,22 +39,149 @@
           "advertiser": "Field Supply",
           "ad": "Spring collection",
           "url": "https://example.invalid/catalog",
-          "offer": "Spring collection includes the Trail bag at $28.",
+          "landingStatus": "reachable",
           "status": "healthy",
-          "evidence": "Synthetic demo. Trail bag is listed for $28.",
-          "attempts": 1,
+          "offerComparisons": [
+            {
+              "referenceIndex": 0,
+              "advertisedOffer": "Spring collection including the Trail bag at $28",
+              "observedOffer": "Spring collection page with Trail bag at $28 and Add to cart",
+              "status": "healthy",
+              "evidence": "The synthetic landing page lists the advertised Trail bag at $28 and shows an Add to cart button.",
+              "observationIds": [
+                "976e6abf94-observation-1"
+              ]
+            }
+          ],
+          "primaryObservationId": "976e6abf94-observation-1",
+          "observations": [
+            {
+              "id": "976e6abf94-observation-1",
+              "tool": "inspect_page",
+              "observedAt": "2026-12-12T21:41:01.012Z",
+              "input": {
+                "url": "https://example.invalid/catalog"
+              },
+              "result": {
+                "source": "bundled example fixture",
+                "statusCode": 200,
+                "title": "Spring collection",
+                "text": "Spring collection. Trail bag, $28. Add to cart.",
+                "finalUrl": "https://example.invalid/catalog",
+                "fresh": true,
+                "navigationSucceeded": true
+              },
+              "requestedUrl": "https://example.invalid/catalog",
+              "finalUrl": "https://example.invalid/catalog"
+            }
+          ],
+          "evidence": "The synthetic landing page lists the advertised Trail bag at $28 and shows an Add to cart button.",
           "finalUrl": "https://example.invalid/catalog",
-          "checkedAt": "2026-12-01T00:00:00Z"
+          "checkedAt": "2026-12-12T21:41:05.815Z",
+          "attempts": 1,
+          "domain": "example.invalid",
+          "references": [
+            {
+              "advertiser": "Field Supply",
+              "ad": "Spring collection",
+              "adId": "example-1",
+              "adLibraryUrl": "https://www.facebook.com/ads/library/?id=example-1",
+              "cardIndex": null,
+              "creative": {
+                "ad": {
+                  "headline": "Spring collection",
+                  "body": "Spring collection includes the Trail bag at $28.",
+                  "landingUrl": "https://example.invalid/catalog"
+                }
+              },
+              "source": "provider click field",
+              "activeAtDiscovery": true
+            }
+          ]
         },
         {
           "advertiser": "Field Supply",
           "ad": "Retired collection",
           "url": "https://example.invalid/retired",
+          "landingStatus": "missing",
+          "issue": "missing_page",
           "status": "confirmed broken",
-          "evidence": "Synthetic demo. The retired collection returns HTTP 410.",
-          "attempts": 1,
+          "offerComparisons": [
+            {
+              "referenceIndex": 0,
+              "advertisedOffer": null,
+              "observedOffer": null,
+              "status": "confirmed broken",
+              "evidence": "Two fresh checks of the exact destination returned HTTP 410 and a missing-page title.",
+              "observationIds": [
+                "3b4d3edf16-observation-1",
+                "3b4d3edf16-observation-2"
+              ]
+            }
+          ],
+          "primaryObservationId": "3b4d3edf16-observation-2",
+          "observations": [
+            {
+              "id": "3b4d3edf16-observation-1",
+              "tool": "inspect_page",
+              "observedAt": "2026-12-12T21:41:01.012Z",
+              "input": {
+                "url": "https://example.invalid/retired"
+              },
+              "result": {
+                "source": "bundled example fixture",
+                "statusCode": 410,
+                "title": "410 Gone",
+                "text": "This collection has been permanently removed.",
+                "finalUrl": "https://example.invalid/retired",
+                "fresh": true,
+                "navigationSucceeded": true
+              },
+              "requestedUrl": "https://example.invalid/retired",
+              "finalUrl": "https://example.invalid/retired"
+            },
+            {
+              "id": "3b4d3edf16-observation-2",
+              "tool": "inspect_page",
+              "observedAt": "2026-12-12T21:41:01.014Z",
+              "input": {
+                "url": "https://example.invalid/retired"
+              },
+              "result": {
+                "source": "bundled example fixture",
+                "statusCode": 410,
+                "title": "410 Gone",
+                "text": "This collection has been permanently removed.",
+                "finalUrl": "https://example.invalid/retired",
+                "fresh": true,
+                "navigationSucceeded": true
+              },
+              "requestedUrl": "https://example.invalid/retired",
+              "finalUrl": "https://example.invalid/retired"
+            }
+          ],
+          "evidence": "Two fresh checks of the exact destination returned HTTP 410 and a missing-page title.",
           "finalUrl": "https://example.invalid/retired",
-          "checkedAt": "2026-12-01T00:00:00Z"
+          "checkedAt": "2026-12-12T21:41:01.016Z",
+          "attempts": 2,
+          "domain": "example.invalid",
+          "references": [
+            {
+              "advertiser": "Field Supply",
+              "ad": "Retired collection",
+              "adId": "example-2",
+              "adLibraryUrl": "https://www.facebook.com/ads/library/?id=example-2",
+              "cardIndex": null,
+              "creative": {
+                "ad": {
+                  "headline": "Retired collection",
+                  "landingUrl": "https://example.invalid/retired"
+                }
+              },
+              "source": "provider click field",
+              "activeAtDiscovery": true
+            }
+          ]
         }
       ]
     },
@@ -33,11 +192,65 @@
           "advertiser": "North Studio",
           "ad": "Members preview",
           "url": "https://example.invalid/restricted",
+          "landingStatus": "unverified",
+          "accessibility": "restricted",
           "status": "unverified",
-          "evidence": "Synthetic demo. Sign-in is required to see the offer.",
-          "attempts": 1,
+          "offerComparisons": [
+            {
+              "referenceIndex": 0,
+              "advertisedOffer": null,
+              "observedOffer": null,
+              "status": "unverified",
+              "evidence": "Access was restricted. The offer could not be verified.",
+              "observationIds": [
+                "5e7c9d9a1c-observation-1"
+              ]
+            }
+          ],
+          "primaryObservationId": "5e7c9d9a1c-observation-1",
+          "observations": [
+            {
+              "id": "5e7c9d9a1c-observation-1",
+              "tool": "inspect_page",
+              "observedAt": "2026-12-12T21:41:01.012Z",
+              "input": {
+                "url": "https://example.invalid/restricted"
+              },
+              "result": {
+                "source": "bundled example fixture",
+                "statusCode": 403,
+                "title": "Members preview",
+                "text": "Sign in to see the members preview.",
+                "finalUrl": "https://example.invalid/restricted",
+                "fresh": true,
+                "navigationSucceeded": true
+              },
+              "requestedUrl": "https://example.invalid/restricted",
+              "finalUrl": "https://example.invalid/restricted"
+            }
+          ],
+          "evidence": "Access was restricted. The offer could not be verified.",
           "finalUrl": "https://example.invalid/restricted",
-          "checkedAt": "2026-12-01T00:00:00Z"
+          "checkedAt": "2026-12-12T21:41:01.015Z",
+          "attempts": 1,
+          "domain": "example.invalid",
+          "references": [
+            {
+              "advertiser": "North Studio",
+              "ad": "Members preview",
+              "adId": "example-3",
+              "adLibraryUrl": "https://www.facebook.com/ads/library/?id=example-3",
+              "cardIndex": null,
+              "creative": {
+                "ad": {
+                  "headline": "Members preview",
+                  "landingUrl": "https://example.invalid/restricted"
+                }
+              },
+              "source": "provider click field",
+              "activeAtDiscovery": true
+            }
+          ]
         }
       ]
     }
