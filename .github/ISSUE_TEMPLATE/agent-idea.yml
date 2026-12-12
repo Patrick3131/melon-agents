@@ -1,0 +1,38 @@
+name: Suggest an agent
+description: Tell us about a recurring task an agent could help with.
+title: "[Agent idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Use fictional examples and omit credentials and client information.
+  - type: textarea
+    id: task
+    attributes:
+      label: What do you do manually today?
+      description: Who does the work, and which part takes the most time?
+    validations:
+      required: true
+  - type: textarea
+    id: inputs
+    attributes:
+      label: What would you give the agent?
+      placeholder: A list of product URLs and the offers we advertised.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What result would help you make a decision?
+      placeholder: A list of expired offers so I know which ads to pause.
+    validations:
+      required: true
+  - type: input
+    id: frequency
+    attributes:
+      label: How often do you do this?
+      placeholder: Every Monday across five accounts.
+  - type: textarea
+    id: examples
+    attributes:
+      label: Can you share a public example or an edge case?

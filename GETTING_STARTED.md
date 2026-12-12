@@ -1,86 +1,79 @@
 # Run a Melon agent
 
-Start with the **Ad destination audit**. You can try it offline, run it from a terminal, or let Claude or Codex call it over MCP. The standalone package runs without the Melon dashboard.
-
-[Copy a setup prompt](#setup-prompt-for-claude-or-codex) · [Install](#install-one-agent) · [Connect an MCP client](#connect-an-mcp-client) · [Host on Vercel](#hosting-on-vercel)
+Choose an agent from the [catalog](https://github.com/Patrick3131/melon-agents#available-agents). Its README lists its ID, commands, inputs and required services. Use the CLI or MCP for one agent, or [start the dashboard](#dashboard) from a checkout.
 
 ## Setup prompt for Claude or Codex
 
-Open the Melon Agents checkout or a project with the package installed. Paste this into a coding assistant with terminal access. Change the mode to `CLI` if you only want a command-line setup.
+Paste this into a coding assistant with terminal access. Replace the bracketed text with an agent name or a task.
 
 ```text
-Set up the Melon ad destination audit in this project.
-Package: @melon/ad-destination-audit
-Mode: local MCP
-Test domain: example.invalid
+Help me run a Melon agent for [agent name or task].
+Repository https://github.com/Patrick3131/melon-agents
 
-Read GETTING_STARTED.md and the agent's docs/standalone.md in the checkout
-or installed package. Check Node and npm versions. Prefer the installed
-package, otherwise build and pack it from the checkout into a fresh local
-project. If neither is available, ask me for the source or a trusted tarball.
-
-Run --demo first and confirm the output is valid JSON. Check which model
-settings are present by name only. Never print secrets or ask me to paste
-keys into chat. Tell me where to set any missing values locally.
-
-For MCP, use a free loopback port and a private AUDIT_MCP_TOKEN shared
-with my client. Configure only this project's client if supported.
-Preserve existing settings and keep secrets and reports out of Git.
-Verify that the authenticated client lists agent_start and agent_get.
-
-Ask before making a paid model call. If approved, run the synthetic
-example through the selected mode and check the three findings.
-Don't audit live sites, deploy, publish or change global settings.
-Tell me what passed, what remains, and how to start and stop the agent.
+Read GETTING_STARTED.md and the selected agent's README. If I described
+a task, recommend a matching agent or explain what's missing.
+Ask whether I want CLI, MCP or dashboard access. Check requirements
+and install only what's needed for that mode. Use the checkout if the
+package hasn't been published. Try the offline demo first if available.
+Help me set credentials locally without exposing them in chat or Git.
+Ask before using paid APIs, auditing live data or deploying anything.
+Verify the example and explain how to run it with my data and stop it.
 ```
 
 ## Install one agent
 
-Use Node.js 24.22.1 or later and npm 11. If you already installed the package, skip to the offline check.
+Use Node.js 24.22.1 or later and npm 11. In a POSIX shell, replace `your-agent-id` with the ID from the agent README.
 
-**From a checkout, including before publication**, run these commands from the repository root in a POSIX shell. They build the package and install it in a fresh directory outside the workspace.
+```sh
+AGENT=your-agent-id
+```
+
+**From source** (works before publication), start at the repository root. This installs the built package in a fresh directory outside the checkout.
 
 ```sh
 npm ci
-npm run build -w @melon/ad-destination-audit
+npm run build -w "@melon/$AGENT"
 project=$(mktemp -d)
-archive=$(npm pack ./agents/ad-destination-audit/dist --silent --pack-destination "$project")
+archive=$(npm pack "./agents/$AGENT/dist" --silent --pack-destination "$project")
 cd "$project"
 npm init -y
 npm install "./$archive"
 ```
 
-**After npm publication**, run `npm install @melon/ad-destination-audit` in your own project instead.
+**For a published package**, run `npm install "@melon/$AGENT"` in your own project instead.
 
-**Offline check** — run `npx ad-destination-audit --demo`. You should see a saved JSON report. This checks installation without credentials or network calls to providers.
+## CLI and model access
 
-## Run an audit
+Run `npx "$AGENT" --help` for supported commands. Where available, `--demo` prints a saved example offline. The `--example` command runs the agent and may incur provider charges.
 
-Set `AI_GATEWAY_API_KEY` in the shell that will run the agent, or use the [OpenAI-compatible settings](agents/ad-destination-audit/docs/standalone.md#run-the-example). The following example makes billable model calls using three synthetic pages. It needs no ad library or crawler credentials.
+For model calls, export `AI_GATEWAY_API_KEY` or set all three OpenAI-compatible variables in the same shell.
 
 ```sh
-npx ad-destination-audit --example > report.json
+export OPENAI_COMPATIBLE_BASE_URL="https://your-provider.example/v1"
+export OPENAI_COMPATIBLE_MODEL="your-tool-calling-model"
+export OPENAI_COMPATIBLE_API_KEY="your-local-key"
 ```
 
-Check the findings for a working catalog, a retired page and a restricted page. For real ads, [configure discovery and page access](agents/ad-destination-audit/docs/standalone.md#audit-live-ads) and supply advertiser domains in a JSON file.
+Follow the agent README for live inputs and additional credentials.
 
 ## Connect an MCP client
 
-From the installed project, keep the model settings in your shell and generate a private token once. Start the server in the foreground.
+For agents offering `serve`, set the token variable listed in the agent README. Generate a private value with `openssl rand -hex 32`. Give your client the same value through its secret settings.
 
-```sh
-export AUDIT_MCP_TOKEN="$(openssl rand -hex 32)"
-npx ad-destination-audit serve
-```
+Run `npx "$AGENT" serve` in the installed project. Keep the terminal open. Configure Streamable HTTP at `http://127.0.0.1:3000/eve/v1/mcp` with bearer authentication. Verify that [Eve's tools](https://eve.dev/docs/channels/mcp) include `agent_start` and `agent_get`. Stop with Ctrl+C.
 
-Add a **Streamable HTTP** server to your client at `http://127.0.0.1:3000/eve/v1/mcp`. Use the same token for bearer authentication. A client launched from a different shell needs its own copy of the value. Generating a second token will cause a 401. If port 3000 is busy, set `PORT` before starting and update the URL.
+A 401 usually means the tokens differ. If port 3000 is busy, set `PORT` before starting and update the client URL. Keep the single-user server local. Anyone with its token can use your provider accounts.
 
-Ask your client to **list the available tools**. Expect [Eve’s native MCP tools](https://eve.dev/docs/channels/mcp) including `agent_start` and `agent_get`. To test a real model call, ask **Run the synthetic audit for example.invalid and summarize all three findings.** Stop the server with Ctrl+C. See [report locations and access](agents/ad-destination-audit/docs/standalone.md#serve-over-mcp).
+## Dashboard
 
-Prefer a visual run history? The repository README covers running the dashboard with npm or Docker Compose. Standalone runs have separate storage.
+From the repository root, copy missing settings from [.env.example](https://github.com/Patrick3131/melon-agents/blob/main/.env.example) into a private `.env`. Run `docker compose up --build` and open [localhost:3000](http://localhost:3000). Choose **New run → Load example → Start run**.
+
+Stop with `docker compose down`. Preserve the data volume for run history. The dashboard has separate history from standalone agents. Require authentication before sharing it.
+
+For external PostgreSQL, set `WORKFLOW_POSTGRES_URL` to a database reachable from the backend with permission to create tables. Run `docker compose -f compose.yaml -f compose.postgres.yaml up --build`. This starts a separate history. Back up the database or the stopped local volume before switching storage.
+
+For development, run `npm ci` and `npm run dev` from the root, then open [localhost:3210](http://localhost:3210).
 
 ## Hosting on Vercel
 
-Melon agents are built with Eve. Follow [Eve’s official Vercel deployment guide](https://eve.dev/docs/guides/deployment/vercel) for hosting and configuration.
-
-We’ve verified the standalone audit locally. Vercel deployment is untested. Before deploying, review [persistent storage for reports](https://vercel.com/docs/vercel-blob/private-storage) and [function duration limits](https://vercel.com/docs/functions/configuring-functions/duration) for long audits.
+See [Eve's Vercel deployment guide](https://eve.dev/docs/guides/deployment/vercel). We verify agents locally. Before deploying, check [persistent storage](https://vercel.com/docs/vercel-blob/private-storage) for local files and [function duration limits](https://vercel.com/docs/functions/configuring-functions/duration) for long steps.

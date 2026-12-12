@@ -102,18 +102,11 @@ const executable = "./bin/" + name + ".js";
 await chmod(join(out, executable), 0o755);
 await cp("../../LICENSE", join(out, "LICENSE"));
 for (const file of ["agent/instructions.md", "examples/input.json", ...(source.agentAssets ?? [])]) {
-  if (file.startsWith("docs/") && file.endsWith(".md")) {
-    await mkdir(join(out, "docs"), { recursive: true });
-    const doc = await readFile(join(root, file), "utf8");
-    await writeFile(join(out, file), doc.replaceAll("../../GETTING_STARTED.md", "GETTING_STARTED.md"));
-  } else {
-    await cp(join(root, file), join(out, file), { recursive: true });
-  }
+  await cp(join(root, file), join(out, file), { recursive: true });
 }
-const guide = await readFile("../../GETTING_STARTED.md", "utf8");
-await writeFile(join(out, "GETTING_STARTED.md"), guide.replaceAll("(agents/" + name + "/", "("));
-const readme = (await readFile(join(root, "README.md"), "utf8")).replaceAll("../../GETTING_STARTED.md", "GETTING_STARTED.md");
-await writeFile(join(out, "README.md"), readme.split("## Run with the dashboard")[0]);
+await cp("../../GETTING_STARTED.md", join(out, "GETTING_STARTED.md"));
+const readme = await readFile(join(root, "README.md"), "utf8");
+await writeFile(join(out, "README.md"), readme.replaceAll("../../GETTING_STARTED.md", "GETTING_STARTED.md"));
 await writeFile(
   join(out, "package.json"),
   JSON.stringify(
@@ -121,6 +114,11 @@ await writeFile(
       name: source.name,
       version: source.version,
       description: source.description,
+      repository: {
+        type: "git",
+        url: "git+https://github.com/Patrick3131/melon-agents.git",
+        directory: "agents/" + name,
+      },
       license: source.license ?? repository.license,
       type: "module",
       engines: repository.engines,

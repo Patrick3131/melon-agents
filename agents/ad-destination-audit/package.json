@@ -38,7 +38,6 @@
     "agent/tools/run_audit.ts",
     "contracts/input.ts",
     "examples/output.json",
-    "assets",
-    "docs/standalone.md"
+    "assets"
   ]
 }

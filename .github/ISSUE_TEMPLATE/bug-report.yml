@@ -1,0 +1,44 @@
+name: Report a bug
+description: Help us reproduce a problem in an agent, the CLI, MCP or the dashboard.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Remove tokens, client data, private URLs and identifying screenshots. Do not post security vulnerabilities here.
+  - type: input
+    id: component
+    attributes:
+      label: Which agent or component is affected?
+      placeholder: Ad destination audit via MCP
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this?
+      description: Include commands or clicks and a small synthetic input if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: What environment are you using?
+      description: Include the package version or commit, operating system, Node version and client where relevant.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs with sensitive details removed
+      render: text
