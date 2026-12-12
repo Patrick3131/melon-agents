@@ -1,0 +1,15 @@
+.audit-outcome > p { margin: 4px 0 12px; }
+.audit-coverage { padding: 10px 12px; background: var(--soft); border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.audit-coverage > button { margin-top: 4px; }
+.audit-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
+.audit-filters button { padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.audit-filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--tint); }
+.audit-finding { border-top: 1px solid var(--border); padding: 12px 0; }
+.audit-finding-toggle { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; width: 100%; text-align: left; }
+.audit-finding-toggle > span { min-width: 0; overflow-wrap: anywhere; }
+.audit-finding-toggle strong { display: block; font-weight: 600; }
+.audit-finding-toggle small { display: block; color: var(--muted); }
+.audit-finding-toggle .audit-chevron { font-size: 19px; line-height: 1; flex: none; margin-top: 3px; }
+.audit-finding-toggle[aria-expanded="true"] .audit-chevron { transform: rotate(90deg); }
+.audit-url { font-family: var(--font-geist-mono), monospace; font-size: 11px; }
+.audit-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin: 5px 0 0; font-size: 13px; }

@@ -1,0 +1,45 @@
+{
+  "advertisers": [
+    {
+      "advertiser": "Field Supply",
+      "findings": [
+        {
+          "advertiser": "Field Supply",
+          "ad": "Spring collection",
+          "url": "https://example.invalid/catalog",
+          "offer": "Spring collection includes the Trail bag at $28.",
+          "status": "healthy",
+          "evidence": "Synthetic demo. Trail bag is listed for $28.",
+          "attempts": 1,
+          "finalUrl": "https://example.invalid/catalog",
+          "checkedAt": "2026-12-01T00:00:00Z"
+        },
+        {
+          "advertiser": "Field Supply",
+          "ad": "Retired collection",
+          "url": "https://example.invalid/retired",
+          "status": "confirmed broken",
+          "evidence": "Synthetic demo. The retired collection returns HTTP 410.",
+          "attempts": 1,
+          "finalUrl": "https://example.invalid/retired",
+          "checkedAt": "2026-12-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "advertiser": "North Studio",
+      "findings": [
+        {
+          "advertiser": "North Studio",
+          "ad": "Members preview",
+          "url": "https://example.invalid/restricted",
+          "status": "unverified",
+          "evidence": "Synthetic demo. Sign-in is required to see the offer.",
+          "attempts": 1,
+          "finalUrl": "https://example.invalid/restricted",
+          "checkedAt": "2026-12-01T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,153 @@
+import { defineChannel, GET, POST } from "eve/channels";
+import { getRun, start } from "eve/workflow/api";
+import { z } from "zod";
+import { catalog } from "../../src/catalog";
+import { execute } from "../../src/execute";
+import { progressFor, completedItemOutputs, eventDetail, events, isRunning, failLaunch, listRuns, readRun, readScreenshot, reserve, settle } from "../../src/store";
+import { type Json, redact } from "@melon/agent-contract";
+
+const json = (value: unknown, status = 200) =>
+  Response.json(value, { status, headers: { "cache-control": "no-store" } });
+const missing = () => json({ error: "Run not found" }, 404);
+export default defineChannel({
+  routes: [
+    GET("/api/catalog", async () =>
+      json(Array.from(catalog.values(), (a) => a.definition)),
+    ),
+    GET("/api/catalog/:id/tools", async (req, { params }) => {
+      const agent = catalog.get(params.id!);
+      if (!agent) return json({ error: "Definition unavailable" }, 404);
+      const providers = await agent.providerTools?.(AbortSignal.any([req.signal, AbortSignal.timeout(15000)]));
+      return json({ tools: [...(agent.definition.capabilities ?? []), ...(providers?.tools ?? [])],
+        notices: providers?.notices ?? [] });
+    }),
+    GET("/api/runs", async () => json(await listRuns())),
+    GET("/api/runs/:id", async (req, { params }) => {
+      const run = await readRun(params.id!);
+      if (!run) return missing();
+      const agent = catalog.get(run.agentId);
+      if (run.result === undefined && (run.status === "cancelled" || run.status === "failed") &&
+          agent?.failedItem && agent.definition.version === run.version) {
+        const completed = await completedItemOutputs(run.id);
+        if (completed.length) run.result = agent.finish(completed);
+      }
+      const query = new URL(req.url).searchParams;
+      if (run.result !== undefined && query.has("path")) {
+        let detail: Json = run.result;
+        for (const key of query.get("path")!.split("/")) {
+          if (!detail || typeof detail !== "object" || !Object.hasOwn(detail, key)) return missing();
+          detail = (detail as Record<string, Json>)[key];
+        }
+        return json(detail);
+      }
+      if (query.has("summary") && run.result && agent?.summarize && agent.definition.version === run.version) {
+        run.result = agent.summarize(run.result);
+      }
+      if (query.has("summary") && agent?.progress && agent.definition.version === run.version)
+        run.progress = await progressFor(run, agent.progress(run.input));
+      return json(run);
+    }),
+    GET("/api/runs/:id/event", async (req, { params }) =>
+      json(await eventDetail(params.id!, new URL(req.url).searchParams.get("id") ?? ""))),
+    GET("/api/runs/:id/stream", async (req, { params }) => {
+      const id = params.id!;
+      const run = await readRun(id);
+      if (!run) return missing();
+      const sent = new Set<string>();
+      let since = "";
+      let cancelled = false;
+      const body = new ReadableStream({
+        cancel() { cancelled = true; },
+        async pull(controller) {
+          if (cancelled || req.signal.aborted) return controller.close();
+          const active = await isRunning(id) || (run.status === "queued" && (await readRun(id))?.status === "queued");
+          // Reconcile on completion so late commits with earlier timestamps are included.
+          const rows = await events(id, active ? since : "");
+          const batch = [];
+          for (const event of rows) {
+            if (sent.has(event.id)) continue;
+            sent.add(event.id);
+            const data = event.data;
+            if (data && typeof data === "object" && !Array.isArray(data)) {
+              if (event.parent === "run") delete data.input;
+              for (const key of ["output", "addedMessages", "instructions", "submitted", "resultPreview"]) delete data[key];
+            }
+            batch.push(event);
+          }
+          if (rows.length) since = rows.at(-1)!.time;
+          if (cancelled) return;
+          controller.enqueue(new TextEncoder().encode("data: " + JSON.stringify({ batch, done: !active }) + "\n\n"));
+          if (!active) controller.close();
+          else await new Promise(resolve => setTimeout(resolve, 1000));
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+    }),
+    GET("/api/runs/:id/activity", async (_req, { params }) =>
+      (await readRun(params.id!)) ? json(await events(params.id!)) : missing(),
+    ),
+    GET("/api/runs/:id/evidence/:key", async (_req, { params }) => {
+      const screenshot = await readScreenshot(params.id!, params.key!);
+      if (!screenshot) return json({ error: "Screenshot not found" }, 404);
+      return new Response(new Uint8Array(screenshot.bytes), { headers: {
+        "content-type": screenshot.type,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+      } });
+    }),
+    POST("/api/runs", async (req) => {
+      const body = z
+        .object({ id: z.uuid(), agent: z.string(), input: z.unknown() })
+        .safeParse(await req.json().catch(() => null));
+      if (!body.success)
+        return json({ error: "Expected launch ID, agent and input" }, 400);
+      const agent = catalog.get(body.data.agent);
+      if (!agent) return json({ error: "Unknown agent" }, 404);
+      let input;
+      try {
+        input = agent.validate(body.data.input);
+      } catch {
+        return json({ error: "Input does not match the agent schema" }, 422);
+      }
+      if (JSON.stringify(redact(input)) !== JSON.stringify(input))
+        return json({ error: "Remove credentials from run inputs" }, 422);
+      const items = agent.prepare(input);
+      if (!items.length)
+        return json({ error: "At least one step is required" }, 422);
+      const def = agent.definition;
+      let run;
+      try {
+        run = await reserve(
+          body.data.id,
+          def.id,
+          def.name,
+          def.version,
+          input,
+          items.length,
+        );
+      } catch (e) {
+        if (e instanceof Error && e.message.startsWith("Launch ID"))
+          return json({ error: e.message }, 409);
+        throw e;
+      }
+      if (run.status === "queued") {
+        try {
+          await start(execute, [run.id]);
+        } catch (error) {
+          if (error instanceof Error && error.message.includes("invalid workflow function")) await failLaunch(run.id);
+          console.error("Workflow launch failed", run.id, error);
+          return json({ error: "Eve could not start the run. Check the backend log and retry." }, 503);
+        }
+      }
+      return json({ id: run.id }, 202);
+    }),
+    POST("/api/runs/:id/cancel", async (_req, { params }) => {
+      const run = await readRun(params.id!);
+      if (!run) return missing();
+      await settle(run.id, "cancelled");
+      if (run.workflowId && ["running", "queued"].includes(run.status))
+        await getRun(run.workflowId).cancel();
+      return json(await readRun(run.id));
+    }),
+  ],
+});

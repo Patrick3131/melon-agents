@@ -1,0 +1,19 @@
+{
+  "name": "@melon/agent-runtime",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./model.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.93",
+    "@melon/agent-contract": "*",
+    "zod": "4.6.7",
+    "ai": "7.0.183",
+    "eve": "1.9.0"
+  }
+}

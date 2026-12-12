@@ -1,0 +1,46 @@
+name: Release changed agents
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Git commit or tag of the previous release
+        required: true
+      publish:
+        type: boolean
+        default: false
+        description: Publish verified packages to npm
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - name: Verify changed agents
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          base=$(git rev-parse --verify --end-of-options "$BASE^{commit}")
+          for dir in agents/*; do
+            test -f "$dir/package.json" || continue
+            changes=$(git diff --name-only "$base" HEAD -- "$dir" packages/agent-runtime packages/agent-contract packages/tool-providers scripts/package-agent.mjs GETTING_STARTED.md LICENSE package-lock.json)
+            if [ -z "$changes" ]; then continue; fi
+            npm test --if-present -w "$dir"
+            npm run verify:agent -- "${dir##*/}"
+            echo "$dir/dist" >> "$RUNNER_TEMP/agents"
+          done
+      - name: Publish verified packages
+        if: inputs.publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if test -f "$RUNNER_TEMP/agents"; then
+            while read -r dir; do npm publish "./$dir" --access public; done < "$RUNNER_TEMP/agents"
+          fi

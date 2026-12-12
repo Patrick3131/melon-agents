@@ -1,0 +1,60 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, renameSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const name = process.argv[2];
+if (!/^[a-z]+(?:-[a-z0-9]+)*$/.test(name ?? "")) throw new Error("Expected an agent ID");
+const dir = mkdtempSync(join(tmpdir(), "melon-install-"));
+const workspace = "agents/" + name;
+try {
+  execFileSync("npm", ["run", "build", "-w", workspace], { stdio: "inherit" });
+  const file = execFileSync(
+    "npm",
+    ["pack", "./" + workspace + "/dist", "--silent", "--pack-destination", dir],
+    { encoding: "utf8" },
+  ).trim();
+  execFileSync("npm", ["install", "./" + file, "--no-fund", "--no-audit"], {
+    cwd: dir,
+    stdio: "inherit",
+  });
+  const pkg = "@melon/" + name;
+  const cli = join(dir, "node_modules/.bin", name);
+  const installed = join(dir, "node_modules", pkg);
+  const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
+  if (
+    manifest.license !== "Apache-2.0" ||
+    !readFileSync(join(installed, "LICENSE"), "utf8").includes("Apache License")
+  )
+    throw new Error("Missing package license");
+  const check = join(dir, "consumer.mts");
+  writeFileSync(
+    check,
+    [
+      'import agent from "' + pkg + '";',
+      "const id: string = agent.definition.id;",
+      'if (id !== "' + name + '") throw new Error("Unexpected agent ID");',
+      "agent.validate(agent.definition.example);",
+    ].join("\n"),
+  );
+  execFileSync(
+    "tsc",
+    ["--noEmit", "--esModuleInterop", "--module", "NodeNext", "--strict", "--target", "ES2023", check],
+    { cwd: dir, stdio: "inherit" },
+  );
+  execFileSync("node", [check], { cwd: dir, stdio: "inherit" });
+  const usage = execFileSync(cli, ["--help"], { cwd: dir, encoding: "utf8" });
+  if (!usage.includes(name)) throw new Error("CLI help does not identify this agent");
+  if (usage.includes("--demo")) JSON.parse(execFileSync(cli, ["--demo"], { cwd: dir, encoding: "utf8" }));
+  const eve = join(dir, "node_modules/.bin/eve");
+  if (usage.includes("serve")) {
+    // Eve skips workflow transforms inside node_modules. Compile outside it, as serve does.
+    const app = join(dir, "app");
+    renameSync(installed, app);
+    execFileSync(eve, ["build", "--skip-sandbox-prewarm"], { cwd: app, stdio: ["ignore", "ignore", "inherit"] });
+  } else {
+    execFileSync(eve, ["info"], { cwd: installed, stdio: "inherit" });
+  }
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

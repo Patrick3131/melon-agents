@@ -1,0 +1,60 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [
+    "agents.config.ts",
+    "tsconfig.base.json",
+    "agent-views.config.ts",
+    "package.json",
+    "scripts/package-agent.mjs",
+    "GETTING_STARTED.md",
+    "LICENSE"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build",
+        "^typecheck"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "typecheck": {
+      "dependsOn": [
+        "^typecheck"
+      ]
+    },
+    "lint": {},
+    "test": {
+      "dependsOn": [
+        "^test"
+      ]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "@melon/backend#build": {
+      "dependsOn": [
+        "^build",
+        "^typecheck"
+      ],
+      "env": [
+        "MELON_WORLD"
+      ],
+      "outputs": [
+        ".output/**"
+      ]
+    },
+    "@melon/dashboard-host#build": {
+      "dependsOn": [
+        "^build",
+        "^typecheck"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**"
+      ]
+    }
+  }
+}

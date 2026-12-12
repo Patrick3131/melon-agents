@@ -1,0 +1,53 @@
+{
+  "name": "@melon/dashboard",
+  "license": "Apache-2.0",
+  "version": "0.1.17",
+  "type": "module",
+  "exports": {
+    "./workbench": "./components/workbench.tsx",
+    "./views": "./views.ts",
+    "./styles.css": "./styles.css",
+    "./proxy": "./proxy.ts",
+    "./chat": "./components/chat.tsx",
+    "./chat.css": "./chat.css",
+    "./session-proxy": "./session-proxy.ts",
+    "./definitions": "./components/definition-detail.tsx",
+    "./eve-catalog": "./eve-catalog.ts",
+    "./eve-runs": "./eve-runs.ts",
+    "./header": "./components/workspace-header.tsx"
+  },
+  "dependencies": {
+    "@melon/agent-contract": "*",
+    "@radix-ui/react-dialog": "^1",
+    "@radix-ui/react-slot": "^1.5.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "eve": "1.9.0",
+    "lucide-react": "^0.577.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.7.1",
+    "tailwindcss": "^4.3.5",
+    "zod": "4.6.7"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "lint": "eslint ."
+  },
+  "files": [
+    "components",
+    "lib",
+    "proxy.ts",
+    "session-proxy.ts",
+    "views.ts",
+    "chat.css",
+    "styles.css",
+    "README.md",
+    "eve-catalog.ts",
+    "eve-runs.ts"
+  ]
+}

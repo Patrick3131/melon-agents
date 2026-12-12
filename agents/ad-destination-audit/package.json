@@ -1,0 +1,44 @@
+{
+  "name": "@melon/ad-destination-audit",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "build": "node ../../scripts/package-agent.mjs",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    ".": "./definition.ts",
+    "./dashboard": "./dashboard/index.tsx"
+  },
+  "dependencies": {
+    "@melon/agent-contract": "*",
+    "@melon/agent-runtime": "*",
+    "@melon/tool-providers": "*",
+    "eve": "1.9.0",
+    "zod": "4.6.7"
+  },
+  "description": "Audit ad landing pages and advertised offers with a standalone Eve agent.",
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "agentEntries": ["agent/lib/run.ts", "agent/channels/mcp.ts"],
+  "agentAssets": [
+    "agent/tools/run_audit.ts",
+    "contracts/input.ts",
+    "examples/output.json",
+    "assets",
+    "docs/standalone.md"
+  ]
+}

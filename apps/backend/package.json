@@ -1,0 +1,28 @@
+{
+  "name": "@melon/backend",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "build": "eve build --skip-sandbox-prewarm",
+    "dev": "tsx watch --clear-screen=false --include \"agent/**/*\" --include \"src/**/*.ts\" --include \"../../agents/*/{agent,contracts,workflows,examples}/**/*\" --include \"../../agents/*/definition.ts\" --include \"../../packages/*/**/*.ts\" --exclude \"**/node_modules/**\" --include \"../../agents.config.ts\" --env-file-if-exists=../../.env scripts/dev.mjs",
+    "start": "node --env-file-if-exists=../../.env ../../node_modules/eve/bin/eve.js start --host 0.0.0.0 --port 3211",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@melon/ad-destination-audit": "*",
+    "@melon/agent-contract": "*",
+    "@melon/agent-runtime": "*",
+    "@melon/tool-providers": "*",
+    "@workflow/world-postgres": "5.3.0",
+    "eve": "1.9.0",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8"
+  }
+}

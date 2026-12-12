@@ -1,0 +1,61 @@
+"use client";
+import { useEffect, useState } from "react";
+import { FileText, ArrowLeft, Download } from "lucide-react";
+import { Markdown } from "./markdown";
+
+type FileEntry = { name: string; href: string };
+type Revision = { revision: string; files: FileEntry[] };
+
+function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {
+  const [text, setText] = useState<string>();
+  const [error, setError] = useState(false);
+  const isText = /\.(md|txt|json)$/i.test(file.name);
+  useEffect(() => {
+    if (!isText) return;
+    const controller = new AbortController();
+    fetch(file.href, { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error();
+      const value = await response.text();
+      if (!controller.signal.aborted) setText(value);
+    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [file.href, isText]);
+  return <section className="file-preview">
+    <button className="back" onClick={back}><ArrowLeft size={14}/>All files</button>
+    <div className="title"><h2>{file.name}</h2><a className="button" download={file.name} href={file.href}><Download size={14}/>Download</a></div>
+    {error ? <p role="alert">Couldn’t load the preview.</p> :
+      /\.png$/i.test(file.name) ? <img src={file.href} alt={file.name} onError={() => setError(true)}/> :
+      !isText ? <p>Download this file to open it.</p> :
+      text === undefined ? <p role="status">Loading preview…</p> :
+      /\.md$/i.test(file.name) ? <Markdown text={text}/> : <pre>{text}</pre>}
+  </section>;
+}
+
+export function ProjectFiles({ url, visible, settled }: { url: string; visible: boolean; settled: boolean }) {
+  const [revisions, setRevisions] = useState<Revision[]>();
+  const [selected, setSelected] = useState<FileEntry>();
+  const [error, setError] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    setError(false);
+    fetch(url, { signal: controller.signal, cache: "no-store" }).then(async response => {
+      if (!response.ok) throw new Error();
+      const data: Revision[] = await response.json();
+      if (!controller.signal.aborted) setRevisions(data);
+    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [url, visible, settled, attempt]);
+  if (selected) return <FilePreview key={selected.href} file={selected} back={() => setSelected(undefined)}/>;
+  return <section aria-label="Project files" className="file-panel">
+    <h2>Project files</h2>
+    {error && <p role="alert">Couldn’t load files. <button onClick={() => retry(attempt + 1)}>Retry</button></p>}
+    {!error && !revisions && <p role="status">Loading files…</p>}
+    {revisions?.length === 0 && <p>No files saved in this conversation yet.</p>}
+    {revisions?.map(group => <section key={group.revision}>
+      <h3>Revision {group.revision}</h3>
+      <ul>{group.files.map(file => <li key={file.href}><button onClick={() => setSelected(file)}><FileText size={15}/>{file.name}</button></li>)}</ul>
+    </section>)}
+  </section>;
+}
