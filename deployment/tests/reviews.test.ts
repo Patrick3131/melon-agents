@@ -4,13 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ReviewError, type Json } from "@melon/agent-contract";
-import audit from "@melon/ad-destination-audit";
+import audit from "@melon/ad-destination-audit/definition";
 
 const dir = mkdtempSync(join(tmpdir(), "melon-reviews-"));
 process.env.WORKFLOW_LOCAL_DATA_DIR = dir;
 after(() => rmSync(dir, { recursive: true, force: true }));
-const { claim, reserve, saveEvent, events, readRun, progressFor } = await import("../src/store");
-const { itemId, noteAttemptError, reconcileReviews } = await import("../src/reviews");
+const { claim, reserve, saveEvent, events, readRun, progressFor } = await import("../../apps/backend/src/store");
+const { itemId, noteAttemptError, reconcileReviews } = await import("../../apps/backend/src/runs/reviews");
 
 const domain = "example.invalid";
 function destination(variant: number) {
@@ -70,8 +70,8 @@ test("provider exception text never enters failure output or activity", async ()
 });
 
 test("rebuild a historical report by URL without changing its stored activity or result", async () => {
-  const { recoverReport } = await import("../src/reviews");
-  const { settle } = await import("../src/store");
+  const { recoverReport } = await import("../../apps/backend/src/runs/reviews");
+  const { settle } = await import("../../apps/backend/src/store");
   const id = "legacy";
   const queue = [1, 2, 3].map(destination);
   await start(id, queue.length);

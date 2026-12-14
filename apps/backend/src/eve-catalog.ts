@@ -1,0 +1,52 @@
+import { Client, type AgentInfoResult } from "eve/client";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Agent, Definition } from "@melon/agent-contract";
+import { projectEve as project } from "@melon/agent-contract/eve";
+import { workspaceTools } from "./workspace/tools";
+import { localEve } from "./config";
+
+function inspectionKey() {
+  const { key } = localEve();
+  if (!key || key.length < 32) throw Error("Missing backend session key");
+  return createHmac("sha256", key).update("workbench/eve-info").digest("hex");
+}
+
+// Only the workbench server may use this credential, and only for inspection.
+export function isInspection(request: Request) {
+  if (request.method !== "GET" || new URL(request.url).pathname !== "/eve/v1/info") return false;
+  const token = request.headers
+    .get("authorization")
+    ?.match(/^Bearer catalog\.([a-f0-9]{64})$/)?.[1];
+  return !!token && timingSafeEqual(Buffer.from(token), Buffer.from(inspectionKey()));
+}
+
+let pending: Promise<AgentInfoResult> | undefined;
+function inspect() {
+  // A new server process is started on each Eve build. Retry transient failures.
+  return (pending ??= new Client({
+    baseUrl: localEve().origin,
+    auth: { bearer: "catalog." + inspectionKey() },
+  })
+    .info({ signal: AbortSignal.timeout(3000) })
+    .catch((error) => {
+      pending = undefined;
+      throw error;
+    }));
+}
+
+export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult) {
+  return project(def, options, info, workspaceTools);
+}
+
+export async function publicDefinition(agent: Agent): Promise<Definition> {
+  if (!agent.eve) return agent.definition;
+  try {
+    return projectEve(agent.definition, agent.eve, await inspect());
+  } catch {
+    console.warn("Eve catalog inspection unavailable for", agent.definition.id);
+    return {
+      ...agent.definition,
+      catalogNotice: "Live role and tool information is unavailable. Reload to retry.",
+    };
+  }
+}

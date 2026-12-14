@@ -5,24 +5,31 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint .",
-    "build": "eve build --skip-sandbox-prewarm",
-    "dev": "tsx watch --clear-screen=false --include \"agent/**/*\" --include \"src/**/*.ts\" --include \"../../agents/*/{agent,contracts,workflows,examples}/**/*\" --include \"../../agents/*/definition.ts\" --include \"../../packages/{agent-contract,agent-runtime,tool-providers}/**/*.ts\" --exclude \"**/node_modules/**\" --exclude \"**/tests/**\" --exclude \"**/examples/output.json\" --include \"../../deployment/agents.config.ts\" --env-file-if-exists=../../.env scripts/dev.mjs",
-    "start": "node --env-file-if-exists=../../.env ../../node_modules/eve/bin/eve.js start --host 0.0.0.0 --port 3211",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "build": "tsx scripts/compose.ts build",
+    "dev": "tsx watch --clear-screen=false --include \"agent/**/*\" --include \"src/**/*.ts\" --include \"../../agents/*/{agent,host,contracts,workflows,examples}/**/*\" --include \"../../agents/*/definition.ts\" --include \"../../packages/{agent-contract,agent-runtime,tool-providers}/**/*.ts\" --exclude \"**/node_modules/**\" --exclude \"**/tests/**\" --exclude \"**/examples/output.json\" --include \"../../deployment/agents.config.ts\" --env-file-if-exists=../../.env scripts/dev.mjs",
+    "start": "node --env-file-if-exists=../../.env --import ./scripts/internal-key.mjs ../../node_modules/eve/bin/eve.js start --host 0.0.0.0 --port 3211",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "eval": "node --env-file-if-exists=../../.env --import tsx scripts/compose.ts eval"
   },
   "dependencies": {
-    "@melon/ad-destination-audit": "*",
     "@melon/agent-contract": "*",
     "@melon/agent-runtime": "*",
     "@melon/tool-providers": "*",
-    "@workflow/world-postgres": "5.3.0",
-    "eve": "1.9.0",
+    "@workflow/world-postgres": "5.6.3",
+    "eve": "1.11.0",
+    "just-bash": "3.6.4",
     "pg": "8.23.1",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@melon/installation": "*"
   },
   "devDependencies": {
-    "@types/pg": "^8"
+    "@types/pg": "^8.23.1"
+  },
+  "exports": {
+    "./workspace-access": "./src/workspace/access.ts",
+    "./store": "./src/store.ts",
+    "./workspace-host": "./src/workspace/host.ts"
   }
 }

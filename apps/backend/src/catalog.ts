@@ -1,4 +1,4 @@
-import entries from "../../../deployment/agents.config";
+import { installations } from "./installation";
 import type { Agent } from "@melon/agent-contract";
 
 export function makeCatalog(agents: Agent[]) {
@@ -11,7 +11,7 @@ export function makeCatalog(agents: Agent[]) {
   }
   return map;
 }
-export const catalog = makeCatalog(entries);
+export const catalog = makeCatalog(installations.map(entry => entry.agent));
 
 export function recordedAgent(id: string, version: string) {
   const agent = catalog.get(id);

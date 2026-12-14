@@ -1,8 +1,8 @@
-import { assessWithTools } from "@melon/agent-runtime";
+import { eveAssessment } from "@melon/agent-runtime";
 import { FatalError } from "eve/workflow";
 import { expandedItems, itemId } from "./reviews";
-import { recordedAgent } from "./catalog";
-import { storage } from "./config";
+import { recordedAgent } from "../catalog";
+import { storage } from "../config";
 import {
   inspectPage,
   isRunning,
@@ -15,7 +15,7 @@ import {
   settle,
   sql,
   type Owner,
-} from "./store";
+} from "../store";
 import { PermanentError, type Item, type Json } from "@melon/agent-contract";
 
 // Eve may redeliver a step while an old process is draining. Only the newest
@@ -78,7 +78,7 @@ export async function expandWork(
       items = await agent.expand(item, {
         report,
         isActive,
-        assessWithTools: assessWithTools(id, report, isActive),
+        assessWithTools: eveAssessment(report, isActive, id),
       });
     } catch (error) {
       if (!(error instanceof PermanentError)) throw error;
@@ -109,7 +109,7 @@ export async function coordinateWork(id: string, agentId: string, version: strin
     return {
       report,
       isActive,
-      assessWithTools: assessWithTools(id, report, isActive),
+      assessWithTools: eveAssessment(report, isActive, id),
       inspectPage: (key: string, fetch: () => Promise<Json>) => inspectPage(id, key, fetch, owner),
       saveScreenshot: (name: string, image: string) => saveScreenshot(id, key + "-" + name, image, owner),
     };

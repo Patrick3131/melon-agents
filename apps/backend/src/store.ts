@@ -4,13 +4,11 @@ import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Pool } from "pg";
 import { reviewReasons, type ReviewFailure, redact, type Activity, type Run, type RunContext, type Json, type Status } from "@melon/agent-contract";
+import type { Query } from "@melon/agent-runtime/host";
 import { storage } from "./config";
 
 type Param = string | number;
-type Query = (
-  sql: string,
-  args?: Param[],
-) => Promise<Record<string, unknown>[]>;
+
 let connection: Promise<Query> | undefined;
 async function connect(): Promise<Query> {
   let query: Query;
@@ -50,6 +48,28 @@ async function connect(): Promise<Query> {
     await query("ALTER TABLE melon_coordination ADD COLUMN workflow TEXT");
   }
   await query("CREATE INDEX IF NOT EXISTS melon_activity_time ON melon_activity(run_id,time,id)");
+  // One successor per revision is the compare-and-swap boundary, including first creation.
+  await query(`CREATE TABLE IF NOT EXISTS melon_documents (
+    agent TEXT NOT NULL, audience TEXT NOT NULL, path TEXT NOT NULL,
+    revision TEXT NOT NULL, parent TEXT NOT NULL, version INTEGER NOT NULL,
+    author TEXT NOT NULL, saved TEXT NOT NULL, session_id TEXT, run_id TEXT, body TEXT NOT NULL,
+    PRIMARY KEY (agent, audience, path, revision),
+    UNIQUE (agent, audience, path, parent),
+    UNIQUE (agent, audience, path, version)
+  )`);
+  await query("CREATE INDEX IF NOT EXISTS melon_documents_run ON melon_documents(agent,audience,run_id)");
+  await query(`CREATE TABLE IF NOT EXISTS melon_document_reads (
+    agent TEXT NOT NULL, audience TEXT NOT NULL, path TEXT NOT NULL,
+    revision TEXT NOT NULL, author TEXT NOT NULL, observed TEXT NOT NULL,
+    session_id TEXT NOT NULL, call_id TEXT NOT NULL, run_id TEXT,
+    PRIMARY KEY (agent, audience, session_id, call_id)
+  )`);
+  await query("CREATE INDEX IF NOT EXISTS melon_reads_history ON melon_document_reads(agent,audience,path,revision)");
+  await query(`CREATE TABLE IF NOT EXISTS melon_turns (
+    run_id TEXT PRIMARY KEY, conversation TEXT NOT NULL, predecessor TEXT UNIQUE,
+    agent TEXT NOT NULL, subject TEXT NOT NULL, delivery TEXT, turn TEXT,
+    UNIQUE(conversation,turn)
+  )`);
   return query;
 }
 export async function sql(stmt: string, args: Param[] = []) {
@@ -61,11 +81,12 @@ export async function sql(stmt: string, args: Param[] = []) {
 }
 const now = () => new Date().toISOString();
 const base =
-  "SELECT r.*, (SELECT count(*) FROM melon_activity a WHERE a.run_id=r.id AND a.parent IN ('run','audit')) AS done FROM melon_runs r";
+  "SELECT r.*, t.conversation, t.subject, t.turn, (SELECT count(*) FROM melon_activity a WHERE a.run_id=r.id AND a.parent='run') AS done FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id";
 function map(row: Record<string, unknown>): Run {
   return {
     id: String(row.id),
     agentId: String(row.agent),
+    ...(row.conversation && typeof row.conversation === "string" ? {conversationId: row.conversation, subject: String(row.subject), turnId: row.turn ? String(row.turn) : undefined} : {}),
     agentName: String(row.name),
     version: String(row.version),
     input: JSON.parse(String(row.input)),
@@ -82,7 +103,7 @@ function map(row: Record<string, unknown>): Run {
 export async function progressFor(run: Run, spec: {unit: string; help: string; setupLabels: string[]}) {
   const rows = await sql(`SELECT id,parent,title FROM melon_activity WHERE run_id=$1 AND
     (parent='run' OR id=parent || '/start' OR (parent='' AND id LIKE 'discovery-%'))
-    UNION ALL SELECT DISTINCT parent, parent, '' FROM melon_activity WHERE run_id=$1 AND parent NOT IN ('','run','audit') AND parent NOT LIKE 'discovery-%' AND parent NOT LIKE 'actor-%' AND parent != 'checkpoint'
+    UNION ALL SELECT DISTINCT parent, parent, '' FROM melon_activity WHERE run_id=$1 AND parent NOT IN ('','run') AND parent NOT LIKE 'discovery-%' AND parent NOT LIKE 'actor-%' AND parent != 'checkpoint'
       AND time >= COALESCE((SELECT MAX(time) FROM melon_activity WHERE run_id=$1 AND id LIKE 'resume-%'),'')`, [run.id]);
   const { unit, help, setupLabels } = spec;
   const setup = new Set(setupLabels);
@@ -98,13 +119,36 @@ export async function progressFor(run: Run, spec: {unit: string; help: string; s
   const running = run.status === "running" ? Math.min(Math.max(0, total - finished.length), active.size) : 0;
   return { unit, help, discovering, total, completed: finished.length - failed, failed, running };
 }
-export async function listRuns() {
+export async function readConversation(id: string) {
+  return (await sql(base+" WHERE t.conversation=$1 AND t.agent=r.agent ORDER BY r.created ASC", [id])).map(map);
+}
+// Summarize one row per chat, including reports saved before session binding.
+// Only return the title of the initial request, never the full input or result.
+export async function listConversations(agent: string, field: string) {
+  const rows = await sql(`SELECT r.id,r.name,r.status,r.created,t.conversation,t.subject,
+      CASE WHEN t.run_id IS NULL THEN r.input END AS legacy
+    FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id AND t.agent=r.agent
+    WHERE r.agent=$1 AND NOT EXISTS (
+      SELECT 1 FROM melon_turns n JOIN melon_runs next_run ON next_run.id=n.run_id
+      WHERE n.predecessor=r.id AND n.agent=r.agent
+    ) ORDER BY r.created DESC LIMIT 200`,[agent]);
+  return rows.map(row=>{
+    const prompt = row.legacy ? JSON.parse(String(row.legacy))?.[field] : undefined;
+    return {
+      id:row.id, agentId:agent, agentName:row.name, status:row.status, createdAt:row.created,
+      conversationId:row.conversation,
+      subject: row.subject || (typeof prompt==="string" && prompt.trim().slice(0,100)) || row.name,
+    };
+  });
+}
+export async function listRuns(conversation?: string) {
   const rows = await sql(
-    `SELECT r.id,r.agent AS "agentId",r.name AS "agentName",COALESCE(c.status,r.status) AS status,r.created AS "createdAt"
-     FROM melon_runs r LEFT JOIN melon_resumptions m ON m.source=r.id
+    `SELECT t.conversation AS "conversationId",t.subject,t.turn AS "turnId",r.id,r.agent AS "agentId",r.name AS "agentName",COALESCE(c.status,r.status) AS status,r.created AS "createdAt"
+     FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id LEFT JOIN melon_resumptions m ON m.source=r.id
      LEFT JOIN melon_runs c ON c.id=m.continuation
      WHERE NOT EXISTS (SELECT 1 FROM melon_resumptions x WHERE x.continuation=r.id)
-     ORDER BY r.created DESC LIMIT 200`,
+     ${conversation ? "AND t.conversation=$1 ORDER BY r.created ASC" : "ORDER BY r.created DESC LIMIT 200"}`,
+    conversation ? [conversation] : [],
   );
   return rows;
 }
@@ -317,4 +361,23 @@ async function loadPage(run: string, input: string, fetch: () => Promise<Json>, 
       WHERE ${activeRun(params, owner)} ON CONFLICT DO NOTHING`, params);
   }
   return result;
+}
+
+// Each private installation has one dashboard operator. A successor can only
+// claim the latest turn. Concurrent retries reuse the same binding.
+export async function bindTurn(id: string, agent: string, title: string, after?: string) {
+  if (after) {
+    await sql(`INSERT INTO melon_turns(run_id,conversation,agent,subject,predecessor)
+      SELECT $1,t.conversation,t.agent,t.subject,t.run_id FROM melon_turns t
+      JOIN melon_runs r ON r.id=t.run_id
+      WHERE t.run_id=$2 AND t.agent=$3 AND r.agent=$3 AND (r.status IN ('running','queued') OR (r.status='completed' AND t.turn IS NOT NULL))
+      AND NOT EXISTS (SELECT 1 FROM melon_runs WHERE id=$1)
+      ON CONFLICT DO NOTHING`, [id,after,agent]);
+  } else {
+    await sql(`INSERT INTO melon_turns(run_id,conversation,agent,subject)
+      SELECT $1,$1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM melon_runs WHERE id=$1)
+      ON CONFLICT DO NOTHING`, [id,agent,title.slice(0,100)]);
+  }
+  const [row] = await sql("SELECT * FROM melon_turns WHERE run_id=$1", [id]);
+  return row?.agent === agent && (row.predecessor ?? undefined) === after;
 }

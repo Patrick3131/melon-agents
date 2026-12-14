@@ -1,11 +1,14 @@
 import { defineChannel, GET, POST } from "eve/channels";
 import { getRun, start } from "eve/workflow/api";
 import { z } from "zod";
+import { workspaceRequest } from "../../src/workspace/api";
+import { mountedName } from "@melon/agent-contract/eve";
+import { publicDefinition } from "../../src/eve-catalog";
 import { catalog, recordedAgent } from "../../src/catalog";
-import { recoverReport } from "../../src/reviews";
-import { canResume, historyEvents, resolveRun } from "../../src/resume";
+import { recoverReport } from "../../src/runs/reviews";
+import { canResume, historyEvents, resolveRun } from "../../src/runs/resume";
 import { execute } from "../../src/execute";
-import { progressFor, completedItemOutputs, eventDetail, isRunning, failLaunch, listRuns, readRun, readScreenshot, reserve, settle } from "../../src/store";
+import { listConversations, readConversation, bindTurn, progressFor, completedItemOutputs, eventDetail, isRunning, failLaunch, listRuns, readRun, readScreenshot, reserve, settle } from "../../src/store";
 import { type Json, type Run, redact } from "@melon/agent-contract";
 
 const json = (value: unknown, status = 200) =>
@@ -26,17 +29,35 @@ async function launch(run: Run) {
 
 export default defineChannel({
   routes: [
+    GET("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
+    POST("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     GET("/api/catalog", async () =>
-      json(Array.from(catalog.values(), (a) => a.definition)),
+      json(await Promise.all(Array.from(catalog.values(), publicDefinition))),
     ),
     GET("/api/catalog/:id/tools", async (req, { params }) => {
       const agent = catalog.get(params.id!);
       if (!agent) return json({ error: "Definition unavailable" }, 404);
       const providers = await agent.providerTools?.(AbortSignal.any([req.signal, AbortSignal.timeout(15000)]));
-      return json({ tools: [...(agent.definition.capabilities ?? []), ...(providers?.tools ?? [])],
-        notices: providers?.notices ?? [] });
+      const definition = await publicDefinition(agent);
+      return json({
+        tools: [...(definition.capabilities ?? []), ...(providers?.tools ?? []).map(tool => ({
+          ...tool, name: mountedName(agent.eve?.mount, tool.name),
+        }))],
+        notices: [...(definition.catalogNotice ? [definition.catalogNotice] : []), ...(providers?.notices ?? [])],
+      });
     }),
-    GET("/api/runs", async () => json(await listRuns())),
+    GET("/api/runs", async req => json(await listRuns(new URL(req.url).searchParams.get("conversation") ?? undefined))),
+    GET("/api/conversations", async req=>{
+      const agent=catalog.get(new URL(req.url).searchParams.get("agent") ?? "")?.definition;
+      return agent?.conversation ? json(await listConversations(agent.id,agent.conversation.field)) : missing();
+    }),
+    GET("/api/conversations/:id", async (_req,{params})=>{
+      const rows = await readConversation(params.id!);
+      if (rows.length) return json(rows);
+      const old = await readRun(params.id!);
+      if (!old || old.conversationId || !catalog.get(old.agentId)?.definition.conversation) return missing();
+      return json([old]);
+    }),
     GET("/api/runs/:id", async (req, { params }) => {
       const history = await resolveRun(params.id!);
       if (!history) return missing();
@@ -129,7 +150,7 @@ export default defineChannel({
     }),
     POST("/api/runs", async (req) => {
       const body = z
-        .object({ id: z.uuid(), agent: z.string(), input: z.unknown() })
+        .object({ id: z.uuid(), agent: z.string(), input: z.unknown(), after: z.uuid().optional() })
         .safeParse(await req.json().catch(() => null));
       if (!body.success)
         return json({ error: "Expected launch ID, agent and input" }, 400);
@@ -147,6 +168,12 @@ export default defineChannel({
       if (!items.length)
         return json({ error: "At least one step is required" }, 422);
       const def = agent.definition;
+      if (body.data.after && !def.conversation) return missing();
+      if (def.conversation) {
+        const title = String((input as Record<string,Json>)[def.conversation.field]);
+        if (!await bindTurn(body.data.id, def.id, title, body.data.after))
+          return json({error:"Conversation changed or unavailable. Reopen it before sending."},409);
+      }
       let run;
       try {
         run = await reserve(

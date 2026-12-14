@@ -1,0 +1,18 @@
+{
+  "name": "@melon/installation",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
+    "typecheck": "node ../node_modules/typescript-compiler/bin/tsc --noEmit",
+    "lint": "eslint tests *.ts"
+  },
+  "dependencies": {
+    "@melon/brand-partner": "*",
+    "@melon/ad-destination-audit": "*",
+    "@melon/agent-runtime": "*",
+    "@melon/agent-contract": "*",
+    "@melon/dashboard": "0.1.24"
+  }
+}

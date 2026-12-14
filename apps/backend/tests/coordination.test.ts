@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { PermanentError, type Agent, type WorkHost } from "@melon/agent-contract";
-import { catalog } from "../src/catalog";
 
 const dir = mkdtempSync(join(tmpdir(), "melon-coordination-"));
 process.env.WORKFLOW_LOCAL_DATA_DIR = dir;
+process.env.MELON_WORLD = "local";
+const { catalog } = await import("../src/catalog");
 after(() => rmSync(dir, { recursive: true, force: true }));
 // Simulate the original owner table in an existing local installation.
 const legacy = new DatabaseSync(join(dir, "workbench.sqlite"));
@@ -16,7 +17,7 @@ legacy.exec(`CREATE TABLE melon_coordination (run_id TEXT PRIMARY KEY, cycle INT
   attempt INTEGER NOT NULL, state TEXT NOT NULL);
   INSERT INTO melon_coordination VALUES ('replacement', 2, 4, 'failed')`);
 legacy.close();
-const { coordinateWork, recoverInterrupted } = await import("../src/coordinate");
+const { coordinateWork, recoverInterrupted } = await import("../src/runs/coordinate");
 const { reserve, claim, claimResume, events, readRun, saveEvent, setRunTotal, settle, sql } = await import("../src/store");
 
 const seeds = [{ label: "Index", input: {}, expand: true }];

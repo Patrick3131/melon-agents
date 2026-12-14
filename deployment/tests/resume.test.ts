@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import audit from "@melon/ad-destination-audit";
+import audit from "@melon/ad-destination-audit/definition";
 
 const dir = mkdtempSync(join(tmpdir(), "resume-"));
 process.env.WORKFLOW_LOCAL_DATA_DIR = dir;
 after(() => rmSync(dir, { recursive: true, force: true }));
-const { claim, claimResume, events, listRuns, readRun, reserve, saveEvent, settle, sql } = await import("../src/store");
-const { canResume, historyEvents, resolveRun } = await import("../src/resume");
+const { claim, claimResume, events, listRuns, readRun, reserve, saveEvent, settle, sql } = await import("../../apps/backend/src/store");
+const { canResume, historyEvents, resolveRun } = await import("../../apps/backend/src/runs/resume");
 
 async function fixture(id: string) {
   const agent = audit.definition;
@@ -71,4 +71,16 @@ test("old bookmarks and their continuation share one history without duplicating
   assert.equal(history.filter(e => e.id.startsWith("resume-")).length, 1);
   assert.ok(history.some(e => e.id === "error"));
   assert.deepEqual(history.filter(e => e.parent === "page").map(e => e.id), ["page/receipt", "continued/page/receipt"]);
+});
+
+test("a legacy activity root is translated only for the registered version without changing history", async () => {
+  const id = "legacy-report";
+  await reserve(id, audit.definition.id, "Audit", "1.0.0", {}, 1);
+  await claim(id, "worker");
+  await saveEvent(id, { id: "result", title: "Result", parent: "audit" });
+  await settle(id, "completed", {});
+  const history = (await resolveRun(id))!;
+  assert.equal(history.run.done, 1);
+  assert.equal((await historyEvents(history)).find(e => e.id === "result")?.parent, "run");
+  assert.equal((await events(id)).find(e => e.id === "result")?.parent, "audit");
 });

@@ -1,4 +1,7 @@
-import audit from "@melon/ad-destination-audit";
-import type { Agent } from "@melon/agent-contract";
+import { installation as audit } from "../agents/ad-destination-audit/host";
+import { install as partner } from "../agents/brand-partner/host";
+import type { Installation, Query } from "@melon/agent-runtime/host";
 
-export default [audit] satisfies Agent[];
+export function install(query: Query): Installation[] {
+  return [audit, partner(query)];
+}

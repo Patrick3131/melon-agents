@@ -1,7 +1,8 @@
+// Eve uses this path in durable workflow and step IDs. Keep this entry point stable.
 import { pipeline } from "@melon/agent-contract/pipeline";
-import { assessWithTools } from "@melon/agent-runtime";
-import { FatalError, getStepMetadata, getWorkflowMetadata } from "eve/workflow";
-import { itemId, noteAttemptError, reconcileReviews } from "./reviews";
+import { eveAssessment } from "@melon/agent-runtime";
+import { sleep, FatalError, getStepMetadata, getWorkflowMetadata } from "eve/workflow";
+import { itemId, noteAttemptError, reconcileReviews } from "./runs/reviews";
 import { recordedAgent } from "./catalog";
 import {
   claim,
@@ -16,6 +17,22 @@ import {
   settle,
 } from "./store";
 import { PermanentError, redact, type Item, type Json } from "@melon/agent-contract";
+
+async function waitingForPrevious(id: string) {
+  "use step";
+  const { sql } = await import("./store");
+  const [row] = await sql(`SELECT prior.status,t.turn FROM melon_turns next_turn
+    JOIN melon_runs current_run ON current_run.id=next_turn.run_id
+    JOIN melon_runs prior ON prior.id=next_turn.predecessor
+    JOIN melon_turns t ON t.run_id=prior.id
+    WHERE next_turn.run_id=$1 AND current_run.status='queued'`,[id]);
+  if (!row) return false;
+  if (row.status==="running" || row.status==="queued") return true;
+  if (row.status!=="completed" || !row.turn) {
+    await sql("UPDATE melon_runs SET status='failed',error=$2 WHERE id=$1 AND status='queued'",[id,"Previous turn did not finish. Start a new chat."]);
+  }
+  return false;
+}
 
 async function begin(id: string, wid: string, previousWorkflowId?: string) {
   "use step";
@@ -60,7 +77,7 @@ async function expandItem(
   total: number,
 ) {
   "use step";
-  const { expandWork } = await import("./coordinate");
+  const { expandWork } = await import("./runs/coordinate");
   return expandWork(id, agentId, version, index, item, total);
 }
 
@@ -103,9 +120,10 @@ async function runItem(
   if (inspection === undefined) await report("start", "Processing " + item.label, taskInfo(item));
   try {
     const result = redact(await agent.run(item.input, {
+      runId: id, isActive: () => isRunning(id),
       report,
       inspection,
-      assessWithTools: assessWithTools(id, report, () => isRunning(id)),
+      assessWithTools: eveAssessment(report, () => isRunning(id), id),
       inspectPage: (key, fetch) => inspectPage(id, key, fetch),
       saveScreenshot: (name, image) => saveScreenshot(id, key + "-" + name, image),
     }));
@@ -123,14 +141,14 @@ async function runItem(
 }
 async function coordinate(id: string, agentId: string, version: string, seeds: Item[], cycle = 0) {
   "use step";
-  const { coordinateWork } = await import("./coordinate");
+  const { coordinateWork } = await import("./runs/coordinate");
   return coordinateWork(id, agentId, version, seeds, {
     workflowId: getWorkflowMetadata().workflowRunId, cycle, attempt: getStepMetadata().attempt,
   });
 }
 async function recover(id: string, cycle: number, done: number) {
   "use step";
-  const { recoverInterrupted } = await import("./coordinate");
+  const { recoverInterrupted } = await import("./runs/coordinate");
   return recoverInterrupted(id, cycle, done, getWorkflowMetadata().workflowRunId);
 }
 async function finish(id: string, agentId: string, version: string, queue: Item[], resumed = false) {
@@ -156,6 +174,8 @@ async function fail(id: string, label: string, resumed = false) {
 export async function execute(id: string, previousWorkflowId?: string) {
   "use workflow";
   const wid = getWorkflowMetadata().workflowRunId;
+  // Serial report validation prevents queued inputs sharing one evidence ledger.
+  while (await waitingForPrevious(id)) await sleep("2s");
   const plan = previousWorkflowId === undefined ? await begin(id, wid) : await begin(id, wid, previousWorkflowId);
   if (!plan) return;
   let label = "Aggregate results";

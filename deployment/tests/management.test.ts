@@ -3,10 +3,15 @@ import { test, after } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import audit from "@melon/ad-destination-audit";
-import { makeCatalog } from "../src/catalog";
+import audit from "@melon/ad-destination-audit/definition";
 import { z } from "zod";
 import { defineAgent, redact } from "@melon/agent-contract";
+
+const dir = mkdtempSync(join(tmpdir(), "melon-run-"));
+process.env.WORKFLOW_LOCAL_DATA_DIR = dir;
+process.env.MELON_WORLD = "local";
+const { makeCatalog } = await import("../../apps/backend/src/catalog");
+after(() => rmSync(dir, { recursive: true, force: true }));
 
 test("catalog follows enabled definitions and rejects duplicate IDs", () => {
   assert.equal(makeCatalog([audit]).get(audit.definition.id), audit);
@@ -24,12 +29,17 @@ test("nested credentials and signed URLs are redacted", () => {
     },
   );
 });
-const dir = mkdtempSync(join(tmpdir(), "melon-run-"));
-process.env.WORKFLOW_LOCAL_DATA_DIR = dir;
-after(() => rmSync(dir, { recursive: true, force: true }));
+test("chat launch checks catch private links inside a message without rewriting public links", () => {
+  const clean = "Review https://example.com/product?id=1 and https://example.com/creator";
+  assert.equal(redact(clean), clean);
+  const question = clean + "\nOffer https://user:pass@brand.example/brief?token=private&signature=signed";
+  assert.deepEqual(redact({ question }), {
+    question: clean + "\nOffer https://brand.example/brief?token=%5Bredacted%5D&signature=%5Bredacted%5D",
+  });
+});
 test("repeated launches, step replay and late completion preserve one run and terminal state", async () => {
   const { reserve, readRun, claim, settle, saveEvent, savedOutput, events } =
-    await import("../src/store");
+    await import("../../apps/backend/src/store");
   const launch = () => reserve("fixture", "audit", "Audit", "1", { x: 1 }, 1);
   await Promise.all([launch(), launch()]);
   await assert.rejects(reserve("fixture", "audit", "Audit", "1", { x: 2 }, 1));
@@ -38,7 +48,7 @@ test("repeated launches, step replay and late completion preserve one run and te
   const event = {
     id: "item",
     title: "Step",
-    parent: "audit",
+    parent: "run",
     data: { token: "private", output: "first observation" },
   };
   await saveEvent("fixture", event);
@@ -56,7 +66,7 @@ test("repeated launches, step replay and late completion preserve one run and te
 
 test("a discovered run retains its expanded total and image evidence across completion", async () => {
   const { reserve, claim, setRunTotal, readRun, saveScreenshot, readScreenshot, settle } =
-    await import("../src/store");
+    await import("../../apps/backend/src/store");
   const id = "evidence-fixture";
   await reserve(id, "ad-destination-audit", "Ad audit", "1", { domains: ["example.org"] }, 1);
   await claim(id, "workflow-evidence");
@@ -79,7 +89,7 @@ test("a discovered run retains its expanded total and image evidence across comp
 });
 
 test("a rejected launch fails only an unclaimed reservation", async () => {
-  const { reserve, claim, failLaunch, readRun } = await import("../src/store");
+  const { reserve, claim, failLaunch, readRun } = await import("../../apps/backend/src/store");
   await reserve("rejected-launch", "audit", "Audit", "1", {}, 1);
   await failLaunch("rejected-launch");
   assert.equal((await readRun("rejected-launch"))?.status, "failed");
@@ -90,7 +100,7 @@ test("a rejected launch fails only an unclaimed reservation", async () => {
 });
 
 test("page evidence is reused within a running audit and released on completion", async () => {
-  const { reserve, claim, inspectPage, settle } = await import("../src/store");
+  const { reserve, claim, inspectPage, settle } = await import("../../apps/backend/src/store");
   const id = "page-cache";
   await reserve(id, "audit", "Audit", "1", {}, 1);
   await claim(id, "workflow");
@@ -106,7 +116,7 @@ test("page evidence is reused within a running audit and released on completion"
 });
 
 test("concurrent page requests share one fetch and recover after errors", async () => {
-  const { inspectPage } = await import("../src/store");
+  const { inspectPage } = await import("../../apps/backend/src/store");
   let reads = 0;
   const fetch = async () => { reads++; throw new Error("offline"); };
   const failed = await Promise.allSettled([inspectPage("shared", "url", fetch), inspectPage("shared", "url", fetch)]);
@@ -116,7 +126,7 @@ test("concurrent page requests share one fetch and recover after errors", async 
 });
 
 test("progress excludes setup and separates completed, failed and running work", async () => {
-  const { reserve, claim, saveEvent, readRun, progressFor } = await import("../src/store");
+  const { reserve, claim, saveEvent, readRun, progressFor } = await import("../../apps/backend/src/store");
   const id = "progress";
   await reserve(id, "audit", "Audit", "1", {}, 5);
   await claim(id, "workflow");
@@ -147,7 +157,7 @@ test("single agents accept instructions or custom execution without batch hooks"
 });
 
 test("the historical version stays on its original execution path", async () => {
-  const {recordedAgent} = await import("../src/catalog");
+  const {recordedAgent} = await import("../../apps/backend/src/catalog");
   const current = recordedAgent("ad-destination-audit","3.0.0");
   const prior = recordedAgent("ad-destination-audit","2.1.0");
   assert.ok(current?.coordinate);
@@ -158,7 +168,7 @@ test("the historical version stays on its original execution path", async () => 
 });
 
 test("actor traces and private checkpoints never count as completed tasks",async()=>{
-  const {reserve,claim,saveEvent,readRun,events,progressFor}=await import("../src/store");
+  const {reserve,claim,saveEvent,readRun,events,progressFor}=await import("../../apps/backend/src/store");
   const run="actor-count";
   await reserve(run,"minutes","Minutes","1",{},1);
   await claim(run,"fixture");

@@ -1,3 +1,4 @@
+import "./internal-key.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -5,8 +6,11 @@ import { fileURLToPath } from "node:url";
 // routes and the queue worker must use the same compiled workflow bundle.
 const cli = new URL("../../../node_modules/eve/bin/eve.js", import.meta.url);
 const cliPath = fileURLToPath(cli);
-execFileSync(process.execPath, [cliPath, "build", "--skip-sandbox-prewarm"], { stdio: "inherit" });
+execFileSync(process.execPath, ["--import", "tsx", "scripts/compose.ts", "build"], { stdio: "inherit" });
+process.env.MELON_WORKBENCH = "local";
 const port = process.env.PORT || "3211";
 process.env.WORKFLOW_LOCAL_BASE_URL ??= "http://127.0.0.1:" + port;
+const { installations } = await import("../src/installation.ts");
+for (const entry of installations) void entry.dev?.(port);
 process.argv = [process.execPath, cliPath, "start", "--host", "127.0.0.1", "--port", port];
 await import(cli.href);

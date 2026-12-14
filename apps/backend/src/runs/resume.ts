@@ -1,5 +1,6 @@
 import type { Activity, Agent, Run } from "@melon/agent-contract";
-import { events, readRun, sql } from "./store";
+import { installations } from "../installation";
+import { events, readRun, sql } from "../store";
 
 export function canResume(run: Run, agent?: Agent) {
   return (run.status === "failed" || run.status === "cancelled") &&
@@ -15,15 +16,27 @@ export async function resolveRun(id: string) {
     JOIN melon_runs r ON r.id=source WHERE source=$1 OR continuation=$1`, [id]);
   const run = await readRun(link ? String(link.continuation) : id);
   if (!run) return;
-  return { run, originalId: link ? String(link.source) : id, createdAt: link ? String(link.created) : run.createdAt };
+  const roots = installations.find(entry => entry.agent.definition.id === run.agentId)?.legacyActivityRoots;
+  const legacyRoot = roots && Object.hasOwn(roots, run.version) ? roots[run.version] : undefined;
+  if (legacyRoot) {
+    const [row] = await sql("SELECT COUNT(*) AS n FROM melon_activity WHERE run_id=$1 AND parent=$2",
+      [run.id, legacyRoot]);
+    run.done += Number(row.n);
+  }
+  return { run, legacyRoot, originalId: link ? String(link.source) : id, createdAt: link ? String(link.created) : run.createdAt };
 }
 
 type History = NonNullable<Awaited<ReturnType<typeof resolveRun>>>;
 
-export async function historyEvents({ run, originalId }: History, since = "") {
-  const latest = await events(run.id, since);
+export async function historyEvents({ run, originalId, legacyRoot }: History, since = "") {
+  const read = async (id: string) => {
+    const rows = await events(id, since);
+    if (legacyRoot) for (const row of rows) if (row.parent === legacyRoot) row.parent = "run";
+    return rows;
+  };
+  const latest = await read(run.id);
   if (run.id === originalId || since > run.createdAt) return latest;
-  const earlier = await events(originalId, since);
+  const earlier = await read(originalId);
   const known = new Set(earlier.map(e => e.id));
   const resumed: Activity = { id: "resume-" + run.id, title: "Run resumed",
     time: run.createdAt, data: { kind: "resume" } };
