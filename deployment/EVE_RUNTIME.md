@@ -26,22 +26,36 @@ Finish active audits before deploying the extension migration. In-flight workflo
 | Agent definitions | Register product IDs, inputs, reports and access rules. Publish reviewed dynamic tool schemas without calling privileged resolvers. | `eve-catalog.test.ts`, dashboard role tests |
 | Turns, structured output and compaction | Configure endpoints and validate evidence. | Audit assessment tests |
 | Investigator sessions and cancellation | Reserve each target until evidence is accepted. Callbacks live in one backend process. After restart, resume from committed targets. | `coordination.test.ts`, `resume.test.ts` |
-| Research tasks and Code Mode | Scope child handles to caller, audience, role, target and provider. Reuse a task ID for follow-ups. After retirement, start with permitted notes. Enforce exclusions and citations. | `test:eve-partner` |
+| Declared researchers and tasks | Continue with Eve’s task ID. Resolve instructions and tools from the same turn scope using [dynamic capabilities](https://eve.dev/docs/guides/dynamic-capabilities). Read evidence from recorded provider calls. | `test:eve-partner`, `test:eve-conversation` |
+| Dashboard cancellation | Melon owns run status outside Eve. Check it once at a time and use Eve cancellation for the affected turn or dedicated assessment session. | `run-cancellation.test.ts`, audit fixture |
 | Workflows, streams and selectors | `eve-delivery` supplies retry keys missing from the JS client via HTTP. Persist client state, reports, approvals, ownership, paid calls and redacted events. | Management and resume tests |
-| Slack webhook and thread context | Bridge local Socket Mode, filter history and enforce channel, editor and delivery grants. | `reviews.test.ts`, `test:eve-partner` |
+| Channel inspection | Eve 1.11 reads known sessions without listing them. Index root references on `delivery.consumed` locally. Recheck access, then project a read-only snapshot with `sessions.attach` and `conversationOf`. | `conversations.test.ts`, signed Slack fixture |
+| Slack webhook and thread context | Bridge local Socket Mode, filter history and enforce team, user and channel access. | `reviews.test.ts`, `test:eve-partner` |
 | Sandbox, file tools and hooks | Reconcile working copies under `documents`. Keep SQL revisions, attribution, conflicts and audience checks. Verify write origin at the proxy. | `documents.test.ts`, proxy tests |
 | Research tools | [Providers](../packages/tool-providers/README.md) normalize sources and protect credentials. Enforce approvals outside prompts. | Provider and Brand Partner tests |
 | CLI and MCP | The standalone audit shares hosted execution code but has no dashboard or hosted document access. | `verify:agent`, `test:eve-audit` |
 
+Dynamic Eve 1.11 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible ID with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
+
+## Conversation activity
+
+The trusted local dashboard reads an authorized root session when Activity opens. It checks the parent of each linked specialist before projecting assignments, findings and tool previews. Only the first 32 direct specialists are inspected. Shell, workspace and restricted tools expose limited metadata. Studio uses its existing Eve observations with the same inspector.
+
+Use [Eve selectors](https://eve.dev/docs/concepts/session-views-and-selectors) for live activity, failures and calls by turn. The [React hook](https://eve.dev/docs/guides/frontend/use-eve-agent) owns the session store. Remount it when the session or endpoint changes. Gate Stop and Steer with `activeTurn`, since a busy store can have background work alone.
+
+Use Eve’s session total once. It includes reported child usage and cache reads already count toward input. For role shares, sum the visible model requests from `runs(view)` per session. These can differ from the root total. Never add the two totals. The context indicator compares the last measured input with the configured window for a matching model. Compaction can change the next request.
+
 ## Storage and recovery
 
-Use one trusted customer per deployment. Restrict dashboard access to trusted operators and keep commercial records in the approval flow. JustBash runs a virtual filesystem inside the server process. Never mount secrets. Arbitrary binaries, complete shell read tracking and cloud sync are unsupported.
+Eve 1.11 starts local recovery before registering the direct queue handler. [Local development](../apps/backend/scripts/local-recovery.mjs) delays only initial loopback workflow deliveries until the server listens. The guard removes itself at listen or after 15 seconds. Keep native retries and recovery enabled. Remove this workaround when the signed Slack restart test passes without it.
+
+Use one trusted customer per deployment. Restrict dashboard access to trusted operators and keep confidential terms out of shared notes. JustBash runs a virtual filesystem inside the server process. Never mount secrets. Arbitrary binaries, complete shell read tracking and cloud sync are unsupported.
 
 Confirm persistence in revision history. Interruptions can lose scratch work. Deleting a working copy preserves durable history. Before rollback, stop both services and back up the workflow volume and database together. Preserve revisions when replacing images.
 
 ## Test an installation
 
-1. In [local development](GETTING_STARTED.md#workspace-access), confirm an approved channel cannot see a DM-only note.
+1. In [local development](GETTING_STARTED.md#workspace-access), save a team note from a DM and verify it in an approved channel. Keep DM transcripts and legacy personal files out of shared notes. The local operator can inspect DMs only in a single-user setup.
 2. Mention Brand Partner with a brand domain and creator link. Request a sourced note, follow up in-thread, edit the note in Workspace and reopen it in a new channel thread.
 3. Check author, Markdown and source. Restore a revision and verify a new revision appears. A stale save should preserve the draft.
 4. Open **Files** on a dashboard run. Restart with the same volume and verify persistence. Access through another agent must fail.

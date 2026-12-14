@@ -44,7 +44,7 @@ export OPENAI_COMPATIBLE_MODEL="your-tool-calling-model"
 export OPENAI_COMPATIBLE_API_KEY="your-local-key"
 ```
 
-Check the agent README for additional credentials. Set `OPENAI_COMPATIBLE_CONTEXT_WINDOW` to the verified token limit (default 64000).
+Check the agent README for additional credentials. For DeepSeek V4.1 Flash on OpenCode Go set `OPENAI_COMPATIBLE_CONTEXT_WINDOW=256000`. Each coordinator and specialist, including the audit investigator, gets its own window. Use a value supported by your endpoint. Compatible endpoints default to 64,000 when unset. Gateway models use Eve’s own metadata. Eve handles compaction.
 
 ## Connect an MCP client
 
@@ -61,7 +61,7 @@ cd deployment
 docker compose up --build
 ```
 
-With a root `.env`, use `docker compose --env-file ../.env up --build` instead. Open [localhost:3000](http://localhost:3000). Choose **Conversations** for Brand Partnerships or **New run → Load example → Start run** for an audit.
+With a root `.env`, use `docker compose --env-file ../.env up --build` instead. Open [localhost:3000](http://localhost:3000). Choose **Chats** for Brand Partnerships or **New run → Load example → Start run** for an audit.
 
 Check **Overview** for results, **Execution** for agents and **Activity** for calls. **Resume** keeps saved results. **Start over** creates a run. Both may incur charges.
 
@@ -75,14 +75,14 @@ See [Eve's Vercel deployment guide](https://eve.dev/docs/guides/deployment/verce
 
 ## Workspace access
 
-Open **Conversations → Files** for shared notes, **Runs → Files** for one turn’s activity or **Agents → Workspace** for all authorized collections. Anyone reaching the trusted dashboard can read and edit exposed documents.
+Open **Chats → Workspace** for shared notes, **Runs → Files** for one turn’s activity or **Agents → Workspace** for all authorized collections. Anyone reaching the trusted dashboard can read and edit exposed documents.
 
 When a collection opens, missing starter files are added if space permits. Edit `AGENTS.md` for suggested paths and `CONTEXT.md` for a short index of public notes and open questions. Neither file grants permissions.
 
-- **Development** includes separate DM and approved channel collections only when one approved Slack user is the sole editor.
+- **Development** shows one **Shared Slack files** collection on a trusted local machine with one approved Slack member. DMs and approved channels can read and write the same team notes.
 - **Compose** exposes dashboard chats and runs only, binds to loopback and keeps the backend private. Authenticate the entire dashboard before remote access. Never expose the backend. Other deployments require trusted workbench mode for document access.
 
-Search saved text, inspect **Source** or restore from **History** as a new revision. Direct reads appear when content matches a revision. Shell reads can go unrecorded. On conflicts, preserve your draft and merge against the latest version. Agent conflicts go under `conflicts/`.
+Search opens matching folders. Toggle Markdown source with the code icon or edit with the pencil. Select the version number to compare or restore an earlier revision. Direct reads appear when content matches a revision. Shell reads can go unrecorded. On conflicts, preserve your draft and merge against the latest version. Agent conflicts go under `conflicts/`.
 
 Limit each collection to 250 files and 8 MiB total, with up to 1 MiB per UTF-8 file.
 
