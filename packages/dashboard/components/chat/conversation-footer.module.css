@@ -33,3 +33,16 @@
 @keyframes rotate {
   to { transform: rotate(360deg); }
 }
+.turn {
+  margin-left:auto;
+  display:flex;
+  align-items:center;
+  gap:var(--control-gap);
+  font-size:13px;
+}
+.turn:empty { display:none; }
+.turn [role=alert] { color:var(--danger); }
+.turn button { min-height:32px; white-space:nowrap; }
+@media (max-width:600px) {
+  .turn { margin-left:0; }
+}

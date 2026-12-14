@@ -13,6 +13,8 @@ import {
   ExternalLink,
   LockKeyhole,
   RefreshCw,
+  Play,
+  Square,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import styles from "./conversation-footer.module.css";
@@ -42,7 +44,12 @@ export function Conversation({
   const [inspection, inspect] = useState<InspectedConversation>();
   const [turns, setTurns] = useState<Run[]>([]);
   const [failure, fail] = useState("");
+  const [pending, setPending] = useState(false);
+  const [controlError, setControlError] = useState("");
+  const [disconnected, disconnect] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [activityRevision, bumpActivity] = useState(0);
+  const [changed, markChanged] = useState(false);
   const [revision, refresh] = useState(0);
   const retry = useRef<
     { text: string; after?: string; id: string } | undefined
@@ -129,13 +136,39 @@ export function Conversation({
   }, [active]);
   const inspecting = !!inspection;
   useEffect(() => {
-    if (!inspecting) return;
-    const reload = () => refresh((n) => n + 1);
-    window.addEventListener("focus", reload);
-    return () => window.removeEventListener("focus", reload);
-  }, [inspecting]);
+    if (!id || (!inspecting && !active?.conversationId)) return;
+    const stream = new EventSource("/api/conversations/" + encodeURIComponent(id) +
+      (inspecting ? "?events=1" : "?activity=1&events=1"));
+    stream.onerror = () => disconnect(true);
+    stream.onopen = () => disconnect(false);
+    stream.onmessage = () => inspecting ? markChanged(true) : bumpActivity(n => n + 1);
+    return () => stream.close();
+  }, [id, inspecting, active?.conversationId]);
+  useEffect(() => {
+    if (!changed || refreshing) return;
+    markChanged(false);
+    refresh(n => n + 1);
+  }, [changed, refreshing]);
   if (agent?.conversation && inspection && id) {
-    const { source, label, messages, externalUrl, metrics, busy } = inspection;
+    const { source, label, messages, externalUrl, metrics, busy, control } = inspection;
+    const stopping = control?.action === "stop";
+    async function changeTurn() {
+      if (!control || pending) return;
+      setPending(true);
+      setControlError("");
+      try {
+        const query = new URLSearchParams({ action: control.action, turn: control.turnId });
+        await api("conversations/" + encodeURIComponent(id!) + "?" + query, {
+          method: "POST", headers: { "x-melon-workbench": "dashboard" },
+        });
+        refresh(n => n + 1);
+      } catch (error) {
+        if ((error as {status?: number}).status === 409) refresh(n => n + 1);
+        else setControlError("Couldn’t " + control.action + ". Refresh and try again.");
+      } finally {
+        setPending(false);
+      }
+    }
     return (
       <ChatSurface
         title={title}
@@ -149,17 +182,29 @@ export function Conversation({
           messages.find((m) => m.author === "participant")?.text || label
         }
         status={busy ? "busy" : "idle"}
+        turnControl={
+          <div className={styles.turn}>
+            {controlError && <span role="alert">{controlError}</span>}
+            {control && (
+              <Button disabled={pending} onClick={changeTurn}
+                title={stopping ? "Stop this turn and its active tasks" : "Continue in this thread. The response will appear in " + source}>
+                {stopping ? <Square size={14} aria-hidden /> : <Play size={14} aria-hidden />}
+                {stopping ? "Stop" : "Resume"}
+              </Button>
+            )}
+          </div>
+        }
         composer={
           <footer className={styles.footer}>
             <div className={styles.context}>
               <LockKeyhole size={16} aria-hidden />
               <div>
                 <strong>{label}</strong>
-                <span role="status">Read-only{busy && " · Working"}</span>
+                <span role="status">{disconnected ? "Reconnecting…" : busy ? "Working" : control ? "Stopped" : "Reply in " + source}</span>
               </div>
             </div>
             <div className={styles.actions}>
-              <Button
+              {disconnected && <Button
                 className={styles.refresh}
                 aria-label="Refresh chat"
                 title="Refresh chat"
@@ -168,7 +213,7 @@ export function Conversation({
               >
                 <RefreshCw size={15} aria-hidden />
                 <span>Refresh</span>
-              </Button>
+              </Button>}
               {externalUrl && (
                 <Button asChild variant="primary">
                   <a href={externalUrl} target="_blank" rel="noreferrer">
@@ -255,7 +300,7 @@ export function Conversation({
         last && (
           <>
             {id && last.conversationId && (
-              <ChannelActivity id={id} revision={revision} optional />
+              <ChannelActivity id={id} revision={revision + activityRevision} optional />
             )}
             <section className="chat-recents">
               <h2>Execution history</h2>

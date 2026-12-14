@@ -269,6 +269,7 @@ export function ChatSurface({
   changes,
   activity,
   activityLabel,
+  turnControl,
   agentId,
 }: Options & {
   status: string;
@@ -280,6 +281,7 @@ export function ChatSurface({
   changes?: ReactNode;
   activity?: ReactNode;
   activityLabel?: ReactNode;
+  turnControl?: ReactNode;
   agentId?: string;
 }) {
   const [recent, setRecent] = useState<RunSummary[]>([]);
@@ -447,6 +449,7 @@ export function ChatSurface({
                 {subject && <small>{agentName}</small>}
               </div>
             </div>
+            {turnControl}
             {accessHref && <a href={accessHref}>View access</a>}
             <a href={newSessionHref}>
               <Plus size={16} />

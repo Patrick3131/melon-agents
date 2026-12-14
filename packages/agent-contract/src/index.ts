@@ -319,6 +319,7 @@ export type ChannelConversation = {
   externalUrl?: string;
 };
 export type InspectedConversation = ChannelConversation & {
+  control?: { action: "stop" | "resume"; turnId: string };
   workspaceView?: string;
   agentId: string;
   messages: { author: "participant" | "agent"; text: string }[];

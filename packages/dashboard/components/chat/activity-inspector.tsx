@@ -542,6 +542,7 @@ export function ActivityInspector({
             const title = agent.assignments[0]?.title;
             const role = name(agent.name);
             const failed = rows[i].failures.length;
+            const working = ["running", "thinking", "calling", "compacting", "waiting on tasks"].includes(agent.status);
             const active = i === selection?.index && !showSummary;
             return (
               <div className={styles.agent} key={i}>
@@ -576,6 +577,7 @@ export function ActivityInspector({
                       ]
                         .filter(Boolean)
                         .join(" · ")}
+                      {failed > 0 && <span data-state="failed"> · {count(failed, "failed call")}</span>}
                     </small>
                   </span>
                   <span className={styles.rowUsage}>
@@ -590,8 +592,8 @@ export function ActivityInspector({
                         {compact.format(agent.metrics.ownTokens)} tokens
                       </span>
                     )}
-                    <small data-state={failed ? "failed" : agent.status}>
-                      {failed ? count(failed, "failed call") : agent.status}
+                    <small data-state={agent.status} className={working ? styles.working : undefined}>
+                      {agent.status}
                     </small>
                   </span>
                   {active && calls.length ? (
@@ -742,6 +744,11 @@ export function ChannelActivity({
   const [attempt, retry] = useState(0);
   const [error, fail] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Coalesce live changes instead of aborting slow reads of long research sessions.
+  const [requested, request] = useState(revision);
+  useEffect(() => {
+    if (!loading) request(revision);
+  }, [loading, revision]);
   useEffect(() => {
     const controller = new AbortController();
     fail(false);
@@ -764,7 +771,7 @@ export function ChannelActivity({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [id, revision, attempt]);
+  }, [id, requested, attempt]);
   const refresh = () => retry((n) => n + 1);
   if (error && optional) return null;
   if (error)

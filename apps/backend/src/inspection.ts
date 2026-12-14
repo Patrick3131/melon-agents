@@ -72,9 +72,17 @@ export function toolDetails(
   input: unknown,
   output: unknown,
   channel: Channel,
+  kind = "tool",
 ) {
   const args = (input ?? {}) as Record<string, unknown>;
   const data = (output ?? {}) as Record<string, unknown>;
+  if (kind === "agent") {
+    // Use the same assignment policy as the specialist panel. Never dump a
+    // raw task envelope, which can include routing and session identifiers.
+    if (typeof args.message !== "string") return;
+    const task = channel.assignment?.(name, args.message, output);
+    return { request: task?.question, result: task?.answer };
+  }
   if (name === "bash") return shellPreview(args, data);
   if (["read_file", "write_file", "edit_file", "grep", "glob"].includes(name)) {
     const safePath = filePath(
@@ -102,7 +110,7 @@ function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
   const visible = calls(view).filter(visibleTool);
   const tools = visible.map((c) => {
     const name = c.name.split("__").at(-1)!;
-    const details = toolDetails(name, c.input, c.output, channel);
+    const details = toolDetails(name, c.input, c.output, channel, c.kind);
     return {
       name,
       status: c.state,

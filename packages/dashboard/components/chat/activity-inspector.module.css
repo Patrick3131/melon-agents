@@ -175,3 +175,17 @@
   .share .track { display:none; }
 
 }
+.inspector .working { color:var(--accent); }
+.working::before {
+  content:"";
+  display:inline-block;
+  width:6px;
+  height:6px;
+  margin:0 6px 2px 0;
+  border-radius:50%;
+  background:currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .working::before { animation:pulse 1.6s ease-in-out infinite; }
+}
+@keyframes pulse { 50% { opacity:.35; } }

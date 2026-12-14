@@ -98,6 +98,7 @@
 @media (max-width: 600px) {
   .chat-toolbar { flex-wrap: wrap; }
   .chat-session-title { flex: 1 1 52%; }
+  .chat-toolbar:has(> div:not(.chat-session-title):not(:empty)) .chat-session-title { flex-basis:100%; }
   .chat-shell .appbar .brand { font-size: 0; gap: 0; }
   .chat-sendline { flex-wrap: wrap; }
 }

@@ -2,7 +2,7 @@ import { defineChannel, GET, POST } from "eve/channels";
 import { getRun, start } from "eve/workflow/api";
 import { z } from "zod";
 import { historyQuery, runHistory } from "../../src/runs/history";
-import { channelList, inspectChannel } from "../../src/conversations";
+import { channelList, inspectChannel, controlChannel } from "../../src/conversations";
 import { workspaceRequest } from "../../src/workspace/api";
 import { mountedName } from "@melon/agent-contract/eve";
 import { publicDefinition } from "../../src/eve-catalog";
@@ -63,6 +63,7 @@ export default defineChannel({
       const channels = await channelList(req, agent.id);
       return json([...rows, ...channels].sort((a,b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,200));
     }),
+    POST("/api/conversations/:id", (req, { params, attachSession }) => controlChannel(req, params.id!, attachSession)),
     GET("/api/conversations/:id", async (req,{params})=>{
       const rows = await readConversation(params.id!);
       if (rows.length) {

@@ -145,3 +145,22 @@ test("script references are distinct from recorded tool executions", async () =>
   assert.equal(preview.request, "Tools referenced in the script\nlookup");
   assert.equal(preview.result, undefined);
 });
+
+test("delegated calls show the authorized question while running and the reply once settled", () => {
+  const channel = {
+    identify: () => undefined,
+    describe: () => undefined,
+    participantText: () => undefined,
+    assignment: (_name: string, question: string, answer: unknown) => ({
+      question, answer: typeof answer === "string" ? answer : undefined,
+    }),
+  };
+  const input = { message: "Check prior campaigns", taskId: "internal-task" };
+  const pending = toolDetails("specialist", input, undefined, channel, "agent");
+  assert.deepEqual(pending, { request: input.message, result: undefined });
+  const done = toolDetails("specialist", input, "Found one", channel, "agent");
+  assert.deepEqual(done, { request: input.message, result: "Found one" });
+  assert.equal(toolDetails("specialist", input, "reply", channel), undefined);
+  const restricted = { ...channel, assignment: undefined };
+  assert.equal(toolDetails("specialist", input, "reply", restricted, "agent")?.request, undefined);
+});

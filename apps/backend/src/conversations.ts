@@ -1,6 +1,8 @@
+import { conversationEvents } from "./conversation-events";
+import type { Session } from "eve/sessions";
 import { sessions } from "eve/server";
 import { readSession, metrics, inspectActivity } from "./inspection";
-import { activeTurn } from "eve/events";
+import { activeTurn, turns } from "eve/events";
 import { redact, type InspectedConversation } from "@melon/agent-contract";
 import { installations } from "./installation";
 import { sql } from "./store";
@@ -109,6 +111,8 @@ export async function inspectChannel(
         { error: "History unavailable" },
         { status: 410, headers },
       );
+    if (new URL(request.url).searchParams.has("events"))
+      return conversationEvents(sessionId, snapshot.view, request);
     if (activity) {
       const report = await inspectActivity(
         sessionId,
@@ -128,6 +132,7 @@ export async function inspectChannel(
       workspaceView,
       agentId: String(row.agent),
       busy: !!activeTurn(view),
+      control: turnControl(view),
       messages: [],
       metrics: metrics(snapshot),
     };
@@ -162,4 +167,40 @@ export async function inspectChannel(
       { status: expired ? 410 : 500, headers },
     );
   }
+}
+
+function turnControl(view: Parameters<typeof activeTurn>[0]) {
+  const active = activeTurn(view);
+  if (active) return { action: "stop" as const, turnId: active.turnId };
+  const last = turns(view).at(-1);
+  if (last?.outcome === "cancelled")
+    return { action: "resume" as const, turnId: last.turnId };
+}
+
+export async function controlChannel(request: Request, id: string, attach: (id: string) => Session) {
+  const missing = () => new Response(null, { status: 404 });
+  if (operator(request) !== "local") return missing();
+  const [row] = await sql("SELECT * FROM melon_channel_sessions WHERE id=$1", [id]);
+  const entry = row && resolve(row);
+  if (!row || !entry || typeof row.session_id !== "string") return missing();
+  const url = new URL(request.url);
+  const snapshot = await readSession(row.session_id, request.signal);
+  if (!snapshot) return missing();
+  const control = turnControl(snapshot.view);
+  if (!control || url.searchParams.get("action") !== control.action ||
+      url.searchParams.get("turn") !== control.turnId)
+    return Response.json({ error: "This turn has changed." }, { status: 409 });
+  const session = attach(row.session_id);
+  const { turnId } = control;
+  if (control.action === "stop") await session.cancel({ turnId });
+  else {
+    await session.send("The dashboard operator resumed this turn. Continue the interrupted request using the work already completed.", {
+      auth: {
+        authenticator: "workbench-resume", principalId: "local-operator",
+        principalType: "service", attributes: { address: String(row.address) },
+      },
+      idempotencyKey: "resume-" + turnId,
+    });
+  }
+  return Response.json({ accepted: true }, { status: 202 });
 }

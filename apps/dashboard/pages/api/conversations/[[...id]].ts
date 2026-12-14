@@ -9,7 +9,7 @@ export default async function conversations(
   res.setHeader("Cache-Control", "private, no-store");
   const { id } = req.query;
   if (
-    req.method !== "GET" ||
+    (req.method !== "GET" && !(id && req.method === "POST")) ||
     (id &&
       (!Array.isArray(id) ||
         id.length !== 1 ||
@@ -22,8 +22,13 @@ export default async function conversations(
   );
   url.search = new URL(req.url!, "http://localhost").search;
   const { local, sameSite } = operatorAccess(req);
+  if (req.method === "POST" && !(local && sameSite && req.headers.origin &&
+      req.headers["x-melon-workbench"] === "dashboard")) return res.status(403).end();
+  const abort = new AbortController();
+  res.once("close", () => abort.abort());
   try {
     const response = await fetch(url, {
+      method: req.method, signal: abort.signal,
       redirect: "error",
       cache: "no-store",
       headers:
@@ -31,8 +36,21 @@ export default async function conversations(
           ? { origin: url.origin, "x-melon-workbench": "dashboard" }
           : {},
     });
-    res.status(response.status).json(await response.json());
+    if (response.body && response.headers.get("content-type")?.startsWith("text/event-stream")) {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "private, no-store, no-transform");
+      res.flushHeaders();
+      const reader = response.body.getReader();
+      while (!abort.signal.aborted) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(value);
+      }
+      return res.end();
+    }
+    res.status(response.status).json(await response.json().catch(() => ({})));
   } catch {
+    if (res.headersSent || abort.signal.aborted) return res.end();
     res.status(503).json({ error: "Conversations unavailable" });
   }
 }
