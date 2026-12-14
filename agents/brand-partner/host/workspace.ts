@@ -1,3 +1,4 @@
+import { slackConversations } from "@melon/agent-runtime/slack";
 import { slackMember } from "./roster";
 import { partnershipConfig } from "./config";
 import type { Access } from "@melon/agent-runtime/host";
@@ -15,6 +16,11 @@ export function views(mode: string) {
 export const access: Access = session => {
   const caller = session.auth.current;
   if (!caller) return null;
+  if (caller.authenticator === "workbench-resume") {
+    const address = String(caller.attributes.address);
+    if (!slackConversations(partnershipConfig).describe(address)) return null;
+    return { audience: research(address.split("/")[0]!), author: "local-operator", writable: true };
+  }
   if (caller.authenticator === "slack-webhook") {
     const { user, dm, team } = slackMember(caller);
     const thread = String(caller.attributes.thread_ts ?? "");

@@ -112,3 +112,30 @@ test("parallel specialist calls retain distinct IDs and discard unsafe evidence"
     ["ad_library"],
   );
 });
+
+test("research preserves full safe results while report evidence stays compact", async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({
+    url: "https://example.org/" + i, title: "Page " + i,
+    excerpt: "é".repeat(13000) + "\nlast line https://example.org/?token=hidden",
+  }));
+  const result = await research("creator", {
+    ...toolsFor("creator", ["web"])[0], name: "crawl_read",
+    run: async () => ({ rows, next: '{"charOffset":13001}' }),
+  }, {}, AbortSignal.timeout(1000));
+  assert.equal(result.sources.length, 10);
+  assert.ok(result.sources[9].excerpt.includes("\nlast line"));
+  assert.ok(!JSON.stringify(result).includes("hidden"));
+  assert.equal(result.next, '{"charOffset":13001}');
+  const report = mergePackets({ role: "creator", target: "x", sources: [], gaps: [] }, [result]);
+  assert.ok(report.sources.every(s => s.excerpt.length <= 700));
+  assert.ok(result.sources[0].excerpt.length > 12000);
+});
+
+test("oversized tool output gives a recovery option instead of an unbounded inline response", async () => {
+  const result = await research("creator", {
+    ...toolsFor("creator", ["web"])[0],
+    run: async () => ({ rows: [], content: "ü".repeat(5_250_000) }),
+  }, {}, AbortSignal.timeout(3000));
+  assert.equal(result.content, undefined);
+  assert.match(result.gaps[0], /smaller page/);
+});

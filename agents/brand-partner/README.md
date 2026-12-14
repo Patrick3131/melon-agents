@@ -14,7 +14,11 @@ The coordinator can ask a creator, brand or contact researcher for help. Follow 
 
 The shared roster links to creator profiles. Ask in a channel or DM to add or remove a creator. Removing someone keeps their research. A profile review alone leaves membership unchanged.
 
-A disclosed collaboration could lead to a renewal. A flour brand advertising a new product could be a new prospect. Ask for the strongest pitch for each, what evidence supports it and which terms still need checking.
+A previous sponsor may be ready for a renewal. A flour brand promoting starter kits could be a new prospect if viewers often ask Tess why their dough won’t rise. Start with the shortlist, then ask for contact research on the brands you choose.
+
+> Find the right contact at the second brand and draft an introduction around Tess’s starter series.
+
+Open **Workspace** to see saved findings and source material. In a later thread, try “What changed since we looked at the flour brand? Check its current ads against our notes.”
 
 ## From a creator to a meeting
 

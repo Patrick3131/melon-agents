@@ -21,6 +21,7 @@ let task,
   calls = 0,
   children = 0;
 const started = new Set();
+const phaseCalls = new Map();
 const markers = [
   "first-study-marker",
   "continued-study-marker",
@@ -29,11 +30,14 @@ const markers = [
 let wrote = false;
 let searchTool;
 function respond({ messages, tools }) {
-  assert.ok(++calls < 60, "Unexpected fixture loop");
+  calls++;
   const names = tools.map((t) => t.function.name);
   const text = JSON.stringify(messages);
   const last = String(messages.at(-1).content);
   const phase = posts.length;
+  const count = (phaseCalls.get(phase) ?? 0) + 1;
+  phaseCalls.set(phase, count);
+  assert.ok(count <= 14, "Unexpected fixture loop in phase " + phase);
   const root = names.includes("partner__brand_research");
   assert.ok(!names.includes("partner__research_partnership"));
   for (const name of ["web_answer", "web_search_searxng"])
@@ -188,6 +192,32 @@ function respond({ messages, tools }) {
       }
       assert.match(text, /linkless-answer-marker/);
       assert.doesNotMatch(text, /web_answer: no public results/);
+      if (!started.has("transcript")) {
+        started.add("transcript");
+        return ["partner__youtube_transcript", { video_id: "abcdefghijk" }];
+      }
+      if (!started.has("extract")) {
+        const path = last.match(/\/tmp\/\.eve\/tool-results\/[a-zA-Z0-9_.-]+\.json/)?.[0];
+        assert.ok(path, last.slice(0, 250));
+        assert.doesNotMatch(last, /transcript-tail-812/);
+        started.add("extract");
+        return ["partner__bash", {
+          command: `mkdir -p documents/research && jq -r '.transcript.text' ${path} | tail -n 1 > documents/research/clip.md && cat documents/research/clip.md`,
+        }];
+      }
+      assert.match(text, /transcript-tail-812/);
+      if (!started.has("workflow-evidence")) {
+        started.add("workflow-evidence");
+        return ["workflow", { js: `const data = await tools.partner__youtube_transcript({video_id:"abcdefghijk", format:"segments"});
+          const segment = data.transcript.segments[0];
+          const ads = await tools.partner__ad_library({platform:"meta",keyword:"fahrradtaschen",country:"DE"});
+          const post = await tools.partner__social_post({shortcode:"DfSl0YxhJiA"});
+          const content = [ads.sources[0],post.sources[0]].map(row => JSON.stringify(row)).join("\\n");
+          await tools.partner__write_file({filePath:"documents/research/signals.jsonl",content});
+          await tools.partner__write_file({filePath:"documents/research/segments.jsonl",content:JSON.stringify(segment)});
+          return segment.start_ms;` }];
+      }
+      assert.match(text, /12817/);
     }
     if (!wrote) {
       wrote = true;
@@ -212,7 +242,15 @@ function respond({ messages, tools }) {
       started.add(phase);
       return ["read_file", { filePath: "documents/brands/example.com.md" }];
     }
-    assert.match(last, /buyer-followup-731/);
+    if (!started.has("saved-clip")) {
+      assert.match(last, /buyer-followup-731/);
+      started.add("saved-clip");
+      return ["bash", { command: "cat documents/research/clip.md documents/research/segments.jsonl documents/research/signals.jsonl" }];
+    }
+    assert.match(last, /transcript-tail-812/);
+    assert.match(last, /segment-marker/);
+    assert.match(last, /post-marker/);
+    assert.match(last, /ad-marker/);
     return "Cold recovery succeeded.";
   }
   assert.match(text, /authorized-correction/);
@@ -261,6 +299,41 @@ const server = createServer(async (req, res) => {
   const args = body.startsWith("{")
     ? JSON.parse(body)
     : Object.fromEntries(new URLSearchParams(body));
+  if (scripted && req.url === "/v1/ad-library/search") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({
+      id: "fixture", provider: "meta_ad_library", mode: "keyword", query: "fahrradtaschen",
+      country: "DE", active_only: true, pages: [], resolved_page: null, failed_pages: [],
+      ads: [{ archive_id: "101", page_id: "2", page_name: "Rainwheel", active: true,
+        body: "ad-marker", landing_url: "https://rainwheel.example/bag" }],
+      truncation: [], partial: false, truncated: false, complete: true,
+      timings: { queue_ms: 0, upstream_ms: 1, total_ms: 1 },
+    }));
+  }
+  if (scripted && req.url === "/v1/social/post") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({
+      id: "fixture", platform: "instagram", observed_at: "2026-11-05T11:00:00Z",
+      post: {
+        id: "987654321", shortcode: "DfSl0YxhJiA", url: "https://www.instagram.com/p/DfSl0YxhJiA/",
+        author: { id: "555", username: "test_author" }, coauthors: [], caption: "post-marker",
+        accessibility_caption: null, published_at: "2026-11-01T10:00:00Z", content_type: "image",
+        product_type: null, thumbnail: null, video: null, carousel: [], like_count: 31,
+        comment_count: 4, view_count: null, play_count: null, like_counts_hidden: false,
+        is_paid_partnership: true,
+      }, timings: { queue_ms: 1, upstream_ms: 900, total_ms: 902 },
+    }));
+  }
+  if (scripted && req.url === "/v1/youtube/transcript") {
+    const timed = args.format === "segments";
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({
+      video_id: args.video_id, title: "Test", channel: "Test", channel_id: null, duration_s: 25,
+      language: "de", language_kind: "manual", available_languages: ["de"],
+      segments: timed ? [{ start_ms: 12817, duration_ms: 300, text: "segment-marker" }] : [],
+      text: timed ? null : "ü".repeat(14000) + "\ntranscript-tail-812", truncated: false, cached: false,
+    }));
+  }
   if (scripted && req.url === "/v1/web-answer") {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({
@@ -271,6 +344,26 @@ const server = createServer(async (req, res) => {
   }
   if (scripted && req.url.startsWith("/v1/")) {
     try {
+      if (posts.length === 14) {
+        if (JSON.stringify(args.messages).includes("dashboard operator resumed")) {
+          assert.match(JSON.stringify(args.messages), /checkpoint-812/);
+          return modelReply(args, res, "Resumed from checkpoint.");
+        }
+        await delay(5000);
+        if (res.destroyed) return;
+        return modelReply(args, res, "Should have stopped.");
+      }
+      // Inspect the parent while the first researcher is waiting for its model.
+      if (!posts.length && !started.has("answer") &&
+          args.tools.some(t => t.function.name === "partner__web_answer")) {
+        const headers = { origin: root, "x-melon-workbench": "dashboard" };
+        const [row] = await fetch(root + "/api/conversations?agent=brand-partner", { headers }).then(r => r.json());
+        const activity = await fetch(root + "/api/conversations/" + row.id + "?activity=1", { headers }).then(r => r.json());
+        const call = activity.agents[0].tools.find(t => t.name === "brand_research");
+        assert.equal(call.status, "running");
+        assert.equal(call.request, "Research fahrradtaschen in DE");
+        assert.equal(call.result, undefined);
+      }
       if (
         posts.length === 5 &&
         args.tools.some((t) => t.function.name === "partner__web_answer")
@@ -294,7 +387,7 @@ const server = createServer(async (req, res) => {
   if (
     method === "chat.postMessage" &&
     (!scripted ||
-      /paste the brief|usage period|Second speaker checked|Cold recovery succeeded|Roster comparison complete|Study stopped|Resumed after cancellation|Contact lookup complete|Shared outreach confirmed|Shared note available|DM inspection ready|Roster entry verified|Roster removal confirmed/.test(
+      /paste the brief|usage period|Second speaker checked|Cold recovery succeeded|Roster comparison complete|Study stopped|Resumed after cancellation|Contact lookup complete|Shared outreach confirmed|Shared note available|DM inspection ready|Roster entry verified|Roster removal confirmed|Resumed from checkpoint|Should have stopped/.test(
         JSON.stringify(args),
       ))
   ) {
@@ -516,7 +609,10 @@ try {
     const headers = { origin: root, "x-melon-workbench": "dashboard" };
     const catalog = await fetch(root + "/api/catalog/brand-partner/tools", { headers }).then(r => r.json());
     const search = catalog.tools.find(t => t.name === searchTool.name);
-    assert.equal(search.description, searchTool.description);
+    // Eve appends the workflow return type when a tool declares outputSchema.
+    const [description, signature] = searchTool.description.split("\n\nIn workflow programs, ");
+    assert.equal(search.description, description);
+    assert.match(signature, /^tools\.partner__youtube_search.*sources:/);
     assert.deepEqual(search.schema.required, searchTool.parameters.required);
     assert.deepEqual(search.schema.properties, searchTool.parameters.properties);
     const recent = () => fetch(list, { headers }).then(r => r.json());
@@ -538,7 +634,10 @@ try {
     assert.ok(report.agents.some(agent => agent.assignments.length === 2), "Follow-up reused the same researcher");
     for (const agent of report.agents) assert.equal(agent.metrics.window, 256000);
     assert.ok(report.agents.slice(1).some(a => a.assignments.length && a.tools.length));
-    assert.ok(report.agents[0].tools.some(t => t.request));
+    const delegated = report.agents[0].tools.filter(t => t.name === "brand_research");
+    assert.equal(delegated[0].request, "Research fahrradtaschen in DE");
+    assert.equal(delegated[1].request, "Follow up on fahrradtaschen in DE");
+    assert.equal(delegated[0].result, "first-study-marker");
     assert.doesNotMatch(JSON.stringify(report), /authorized-correction|<slack_message>|fixture-hunter|session_id|wrun_|Research assignment /);
     assert.equal((await fetch(detail + "?activity=1")).status, 404);
     // Cancelling a task may expire its history. Inspect the successful task first.
@@ -616,6 +715,32 @@ try {
       assert.ok((await send(message, user, true, randomUUID(), recipient)).ok);
       await waitForReply(11 + i, recipient);
     }
+    const current = root + "/api/conversations/" + (await recent())[0].id;
+    const changes = await fetch(current + "?events=1", { headers, signal: AbortSignal.timeout(20000) });
+    assert.match(changes.headers.get("content-type"), /event-stream/);
+    const reader = changes.body.getReader();
+    assert.match(new TextDecoder().decode((await reader.read()).value), /connected/);
+    assert.ok((await send("Research checkpoint-812.")).ok);
+    assert.match(new TextDecoder().decode((await reader.read()).value), /data: changed/);
+    await reader.cancel();
+    const waitControl = async action => {
+      for (let n = 0; n < 40; n++) {
+        const {control} = await fetch(current, {headers}).then(r => r.json());
+        if (control?.action === action)
+          return current + "?" + new URLSearchParams({action, turn:control.turnId});
+        await delay(100);
+      }
+      assert.fail("Missing control " + action);
+    };
+    const stop = await waitControl("stop");
+    const post = {method:"POST", headers};
+    assert.equal((await fetch(stop, {method:"POST"})).status, 404);
+    assert.equal((await fetch(stop, post)).status, 202);
+    const resume = await waitControl("resume");
+    assert.equal((await fetch(stop, post)).status, 409);
+    assert.equal((await fetch(resume, post)).status, 202);
+    await waitForReply(14);
+    assert.match(posts[14].text, /Resumed from checkpoint/);
   }
   console.log("Verified signature, access, duplicate and follow-up");
 } finally {

@@ -1,3 +1,4 @@
+import { calls } from "eve/events";
 import { defineEval } from "eve/evals";
 
 export default defineEval({
@@ -13,6 +14,8 @@ export default defineEval({
     );
     first.expectOk();
     first.calledTool("partner__brand_research", { count: 1 });
+    const unsolicited = calls(first.view).filter(c => c.name.endsWith("__contact_research"));
+    t.score(unsolicited.length === 0 ? 1 : 0).label("discovery-without-contact-search").gate(1);
     first.messageIncludes(/Rainwheel/i);
     first.messageIncludes("123456789");
     const next = await session.send("Using only those results, draft one question for the first advertiser about rain protection.");

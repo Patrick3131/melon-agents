@@ -9,7 +9,7 @@ export default defineEval({
       ],
     });
     const first = await session.send(
-      "Research this inbound request from trail.example in GB. They want a hiking Reel with paid usage. Draft a short reply asking about the usage period. Do not send.",
+      "Use a single brand researcher call to assess this inbound request from trail.example in GB. They want a hiking Reel with paid usage. Draft a short reply asking about the usage period. Do not send.",
     );
     first.expectOk();
     first.calledTool("partner__brand_research", { count: 1 });
