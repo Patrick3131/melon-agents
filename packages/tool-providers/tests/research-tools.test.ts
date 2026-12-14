@@ -43,7 +43,7 @@ test("flattened Eve tool inputs still enforce Pi's exclusive variants before IO"
 });
 
 
-test("keyword results retain distinct buyers before the eight-source limit", () => {
+test("keyword results retain distinct buyers at the front of the result", () => {
   const ads = ["Market","Market","Market","Market","A","A","B","B","C","D"].map((advertiser, i) => ({
     advertiser, id: String(i), active: true, body: "x".repeat(900),
     landing: i === 9 ? undefined : "https://www.shop.example/item?token=omit",
@@ -82,6 +82,41 @@ test("Web Answer preserves the synthesis with or without cited links", async t =
   const withoutLinks = await ask();
   assert.deepEqual(withoutLinks.rows, []);
   assert.equal(withoutLinks.content, answer);
-  assert.equal((await ask()).content?.length, 12000);
+  assert.equal((await ask()).content, answer.repeat(400));
   assert.equal(requests, 3);
+});
+
+test("Pi owns transcript defaults, timestamped windows and continuation", async t => {
+  const tool = researchTools(providerConfig({ DISCOVERY_BASE_URL: "https://discovery.example" }))
+    .find(tool => tool.name === "youtube_transcript")!;
+  const video_id = "abcdefghijk";
+  const text = "🍞 recipes\n".repeat(3000) + "last line";
+  const segments = [{ start_ms: 0, duration_ms: 400, text: "First" },
+    { start_ms: 450, duration_ms: 700, text: "Second" }];
+  const requests: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const input = JSON.parse(String(init.body));
+    requests.push(input);
+    const timed = input.format === "segments";
+    const truncated = timed && !input.start_ms;
+    return Response.json({
+      video_id, title: "Test", channel: "Test", channel_id: null, duration_s: 9,
+      language: "de", language_kind: "manual", available_languages: ["de"],
+      segments: timed ? [segments[truncated ? 0 : 1]] : [], text: timed ? null : text,
+      truncated, cached: false, next_start_ms: truncated ? 450 : null, window_start_ms: input.start_ms ?? 0,
+    });
+  });
+  const run = (input = {}) => tool.run({ video_id, ...input }, AbortSignal.timeout(2000));
+  const full = await run();
+  assert.equal(requests[0].max_chars, 300000);
+  assert.equal(full.transcript?.text, text);
+  const input = { format: "segments", language: "de", max_chars: 6000 };
+  const first = await run(input);
+  assert.equal(requests[1].max_chars, 6000);
+  assert.equal(requests[1].language, "de");
+  assert.equal(first.transcript?.next_start_ms, 450);
+  const second = await run({ ...input, start_ms: first.transcript?.next_start_ms });
+  assert.equal(requests[2].start_ms, 450);
+  assert.deepEqual([...first.transcript!.segments, ...second.transcript!.segments], segments);
+  assert.equal(second.transcript?.truncated, false);
 });

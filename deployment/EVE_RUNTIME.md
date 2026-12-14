@@ -37,6 +37,12 @@ Finish active audits before deploying the extension migration. In-flight workflo
 
 Dynamic Eve 1.11 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible ID with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
 
+## Large tool results
+
+Eve’s `offloadContent()` saves large tool returns in the session sandbox. Keep only selected findings in shared documents. Strip sensitive fields before returning from `execute` because Code Mode sees the structured output directly.
+
+The [JustBash adapter](../packages/agent-runtime/offload.ts) changes only the internal file listing. JustBash 3.6.4 prints a literal `%Y` for Eve 1.11’s `stat` command, which triggers inline fallback. Remove the adapter when the [offload test](tests/offload.test.ts) and signed Slack fixture pass with plain `offloadContent()`.
+
 ## Conversation activity
 
 The trusted local dashboard reads an authorized root session when Activity opens. It checks the parent of each linked specialist before projecting assignments, findings and tool previews. Only the first 32 direct specialists are inspected. Shell, workspace and restricted tools expose limited metadata. Studio uses its existing Eve observations with the same inspector.

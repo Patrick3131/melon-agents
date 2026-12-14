@@ -37,7 +37,7 @@ test("saved pages survive tool resolution but remain private to one specialist s
   t.after(() => rm(root, { recursive: true, force: true }));
   const fetcher = t.mock.method(globalThis, "fetch", async () => Response.json({
     success: true, results: [{ url, success: true, status_code: 200, metadata: { title: "Team" },
-      markdown: "Contact creator marketing at team@example.com. ".repeat(120) }],
+      markdown: "Contact creator marketing at team@example.com. ".repeat(360) + "tail-marker-812" }],
   }));
   function run(name: string, input: Record<string, unknown>, scope = "one") {
     const tool = researchTools({ ...config, crawlRoot: root }).find(t => t.name === name)!;
@@ -46,6 +46,8 @@ test("saved pages survive tool resolution but remain private to one specialist s
   const first = await run("crawl", { urls: [url] });
   const path = first.rows[0].excerpt.match(/^Saved page: (.+)/)?.[1];
   assert.ok(path);
+  const full = await run("crawl_read", { path, mode: "full", maxChars: 30000 });
+  assert.ok(full.rows[0].excerpt.indexOf("tail-marker-812") > 12000);
   const read = await run("crawl_read", { path, maxChars: 1500 });
   assert.equal(read.rows[0].url, url);
   assert.match(read.rows[0].excerpt, /team@example.com/);
@@ -85,6 +87,12 @@ test("multi-page previews keep saved evidence available without repeating full p
   const batch = await tools.find(t => t.name === "crawl")!.run({ urls }, AbortSignal.timeout(6000), undefined, "batch");
   assert.equal(batch.rows.length, 2);
   assert.ok(batch.content && batch.content.length <= 1200);
+  const inline = await tools.find(t => t.name === "crawl")!.run(
+    { urls, save: false, returnMode: "inline" }, AbortSignal.timeout(6000), undefined, "unsaved",
+  );
+  assert.ok(inline.content && inline.content.length > 1200);
+  assert.match(inline.content, /Marketing office 1/);
+  assert.ok(inline.rows.every(row => !row.excerpt.includes("Saved page:")));
   for (const [i, row] of batch.rows.entries()) {
     const path = row.excerpt.match(/^Saved page: (.+)/)?.[1];
     assert.ok(path);

@@ -220,9 +220,9 @@ test("social tools bind only inspected fields and preserve public citations", as
       { video_id: "abcdefghijk" },
       "/free/youtube/transcript",
       "videoId",
-      { segments: [{ text: "Hello" }, { text: "world" }] },
+      { segments: [{ text: "Hello".repeat(900) }, { text: "world" }] },
       "https://www.youtube.com/watch?v=abcdefghijk",
-      "Hello world",
+      "Hello".repeat(900) + " world",
     ],
   ] as const;
   let index = 0;

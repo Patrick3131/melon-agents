@@ -30,6 +30,7 @@ export function advertiserSample(ads: Ad[], country: string, activeOnly = true):
       excerpt: [
         ad.active == null ? "Status unknown" : ad.active ? "Active" : "Inactive",
         country, host, name, ad.headline, ad.body,
+        url && host && !url.username && !url.password ? url.origin + url.pathname : null,
       ].filter(Boolean).join(" · "),
       published: ad.published ?? null,
     });

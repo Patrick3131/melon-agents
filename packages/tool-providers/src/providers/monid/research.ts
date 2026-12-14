@@ -41,7 +41,6 @@ function items(output: unknown) {
         : (nested ?? payload),
     ]
   )
-    .slice(0, 8)
     .map(record);
 }
 
@@ -250,7 +249,6 @@ export function monidResearch(config: ProviderConfig) {
                   ? r.segments
                       .map((v) => text(record(v).text))
                       .join(" ")
-                      .slice(0, 3500)
                   : "",
                 excerpt(r),
               ),

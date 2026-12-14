@@ -12,6 +12,7 @@
     "./assessment-instrumentation": "./assessment/instrumentation.ts",
     "./assessment-tools": "./assessment/tools.ts",
     "./workspace": "./workspace.ts",
+    "./offload": "./offload.ts",
     "./workflow": "./workflow.ts",
     "./sandbox": "./sandbox.ts",
     "./eve-delivery": "./eve-delivery.ts",

@@ -52,7 +52,7 @@ export function melonResearch(config: ProviderConfig) {
     tool("web", pi.webAnswerToolDefinition, async (p, o) => {
       const r = await pi.askWeb(p, o);
       return {
-        content: r.answer.trim().slice(0, 12000),
+        content: r.answer.trim(),
         rows: r.sources.map((s) => ({
           url: s.url,
           title: s.title || s.url,
@@ -127,19 +127,22 @@ export function melonResearch(config: ProviderConfig) {
       };
     }),
     tool("youtube", pi.youtubeTranscriptDefinition, async (p, o) => {
-      const v = await pi.getYoutubeTranscript(
-        { ...p, format: "text", max_chars: Math.min(p.max_chars ?? 3500, 3500) },
-        o,
-      );
+      const v = await pi.getYoutubeTranscript(p, o);
+      const { video_id, language, language_kind, truncated, window_start_ms, next_start_ms, text } = v;
       return {
+        transcript: {
+          video_id, language, language_kind, truncated, window_start_ms, next_start_ms, text,
+          segments: v.segments.map(({ start_ms, duration_ms, text }) => ({ start_ms, duration_ms, text })),
+        },
         rows: [
           {
             url: "https://www.youtube.com/watch?v=" + v.video_id,
             title: v.title,
-            excerpt: join(v.channel, v.language_kind, v.text),
+            excerpt: join(v.channel, language, language_kind, (text ?? v.segments[0]?.text)?.slice(0, 240)),
           },
         ],
-        note: v.truncated ? "Transcript excerpt only. Use start_ms for later segments." : undefined,
+        note: truncated ? (next_start_ms == null ? "Partial transcript. No continuation supplied."
+          : "Partial transcript. Continue with start_ms set to transcript.next_start_ms.") : undefined,
       };
     }),
   ];
@@ -150,6 +153,9 @@ export function melonResearch(config: ProviderConfig) {
       excerpt: join(
         p.is_paid_partnership ? "Paid partnership" : null,
         p.caption || p.accessibility_caption,
+        p.view_count == null ? null : p.view_count + " views",
+        p.like_count == null ? null : p.like_count + " likes",
+        p.comment_count == null ? null : p.comment_count + " comments",
       ),
       published: p.published_at,
     };
@@ -206,8 +212,8 @@ export function melonResearch(config: ProviderConfig) {
     }
     const request = {
       ...p,
-      timeout_ms: Math.min(p.timeout_ms ?? 45000, 75000),
-      max_ads: Math.min(p.max_ads ?? 10, 40),
+      timeout_ms: p.timeout_ms ?? 45000,
+      max_ads: p.max_ads ?? 10,
     };
     const note = "Ad library sample only. Verify advertiser identity, market and dates.";
     if (platform === "google") {

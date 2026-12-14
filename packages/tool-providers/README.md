@@ -13,7 +13,9 @@ Keep the [Monid key](https://app.monid.ai/access/api-keys) out of Slack and the 
 
 ## Research specialists
 
-The [research registry](src/research/index.ts) supplies Eve and the dashboard. Brand and creator researchers use web, YouTube, social, Reddit and ads. Contact research uses public web search plus optional Hunter enrichment. The coordinator uses the same web and YouTube selection for identity lookup.
+The [research registry](src/research/index.ts) supplies Eve and the dashboard. Brand and creator researchers use web, YouTube, social, Reddit and ads. Contact research uses public web search plus optional Hunter enrichment. The coordinator delegates public lookups to these specialists.
+
+Melon Data forwards Pi transcript options, including text or timed segments, language and window size. For partial results pass `transcript.next_start_ms` as `start_ms` with the same options. For saved pages use `crawl_read` with the desired mode and follow the returned continuation when present.
 
 With Melon Data and `MELON_CRAWL_URL`, all three researchers can use `crawl`, `crawl_read` and `crawl_interact` under the web source. Saved pages belong to the specialist’s Eve session. Dynamic page interaction requires the crawler’s `/execute_js` endpoint. Never replay unconfirmed actions.
 
