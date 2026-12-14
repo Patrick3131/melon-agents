@@ -22,12 +22,15 @@ const server = createServer(async (req, res) => {
   for await (const c of req) body += c;
   const { messages, tools, stream } = JSON.parse(body);
   const names = tools.map((t) => t.function.name);
+  const instructions = messages.filter(m => ["system", "developer"].includes(m.role));
+  assert.equal(JSON.stringify(instructions).includes("/workspace/documents"), hosted);
   const prefix = hosted ? "audit__" : "";
   const root = names.includes(prefix + "discover_ads");
-  // The audit delegates through a workflow tool. No serve tasks are open.
+  // Eve adds task controls to the shared host. No partnership agents may appear.
   assert.deepEqual(
     names.sort(),
     [
+      ...(hosted && root ? ["eve__task_cancel", "eve__task_wait"] : []),
       ...(hosted
         ? [
             "read_file",
@@ -241,8 +244,9 @@ async function dashboard() {
     assert.deepEqual(audit.roles.map(role => role.id), ["lead", "delegate"]);
     const byName = new Map(audit.capabilities.map(tool => [tool.name, tool.roleIds]));
     assert.deepEqual(byName.get("audit__delegate"), ["lead"]);
-    assert.deepEqual(byName.get("audit__bash"), ["delegate"]);
-    assert.deepEqual(byName.get("bash"), ["lead"]);
+    assert.ok(!byName.has("audit__bash"));
+    assert.deepEqual(byName.get("bash"), ["lead", "delegate"]);
+    assert.equal(audit.capabilities.find(t => t.name === "bash").byRole.delegate.name, "audit__bash");
     assert.ok(!audit.capabilities.some(tool => tool.name.startsWith("partner__")));
     const id = await launch();
     let status;

@@ -1,5 +1,6 @@
 import type { AgentInfoResult } from "eve/client";
 import type { Agent, AgentRole, Capability, Definition } from "./index";
+import agentTool from "eve/tools/agent";
 import { z } from "zod";
 
 const label = (name: string) =>
@@ -53,8 +54,8 @@ export function projectEve(
         id: child.name,
         name: label(child.name),
         activation: "When delegated",
-        description: child.description || label(child.name),
         ...extra,
+        description: child.description || extra?.description || label(child.name),
       };
     }),
   ];
@@ -70,7 +71,7 @@ export function projectEve(
     const variants = { ...current.byRole };
     for (const id of tool.roleIds ?? []) {
       if (!current.roleIds?.includes(id))
-        variants[id] = { description: tool.description, schema: tool.schema };
+        variants[id] = { description: tool.description, schema: tool.schema, ...tool.byRole?.[id] };
     }
     tools.set(tool.name, { ...current, roleIds: callers, byRole: variants });
   }
@@ -84,6 +85,26 @@ export function projectEve(
       ...(schema && typeof schema === "object" && !Array.isArray(schema)
         ? { schema: schema as Record<string, unknown> }
         : {}),
+    });
+  }
+  // Eve lists dynamic subagents separately and adds taskId only at model-call time.
+  for (const child of children) {
+    if (!child.configResolver) continue;
+    const description = child.description || options.subagents?.[child.name]?.description;
+    if (!description) continue;
+    const schema = agentTool.inputSchema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
+    add({
+      name: prefix + child.name,
+      description,
+      roleIds: [lead.id],
+      conditional: true,
+      schema: {
+        ...schema,
+        properties: {
+          ...schema.properties as object,
+          taskId: { type: "string", description: "Continue an existing agent task. Omit to start a new one." },
+        },
+      },
     });
   }
   // Never run an authorization-dependent resolver on behalf of a catalog visitor.
@@ -102,15 +123,20 @@ export function projectEve(
         const schema = input["~standard"].jsonSchema.input({
           target: "draft-2020-12",
         });
-        for (const id of workspaceRoles) {
-          add({
-            name: id === lead.id ? name : prefix + name,
-            description: tool.description ?? name,
-            schema,
-            roleIds: [id],
-            conditional: true,
-          });
-        }
+        // A shared resolver exposes one capability. Only the extension's
+        // runtime ID differs for delegates. Unrelated mounts stay distinct.
+        add({
+          name,
+          description: tool.description ?? name,
+          schema,
+          roleIds: workspaceRoles,
+          conditional: true,
+          ...(prefix && roles.length > 1 && {
+            byRole: Object.fromEntries(
+              roles.slice(1).map(role => [role.id, { name: prefix + name }]),
+            ),
+          }),
+        });
       }
     }
     if (!slug.startsWith(prefix)) continue;

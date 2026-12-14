@@ -111,7 +111,6 @@ test("local workbench validates audience, mode and origin without a second sign-
     PARTNER_SLACK_TEAM: "T123",
     PARTNER_SLACK_USERS: "U123",
     PARTNER_SLACK_CHANNELS: "C123",
-    PARTNER_SLACK_EDITORS: "U123",
     MELON_WORKBENCH: "local",
   });
   const call = (
@@ -136,74 +135,59 @@ test("local workbench validates audience, mode and origin without a second sign-
   const run = randomUUID();
   await reserve(run, audit, "Audit", "0.1.0", {}, 1);
   assert.equal((await call("", undefined, brand, "")).status, 403);
-  assert.equal((await call("view=dm", undefined, audit)).status, 403);
+  assert.equal((await call("view=slack", undefined, audit)).status, 403);
   assert.equal((await call("view=" + run)).status, 403);
-  assert.equal((await call("view=C456")).status, 403);
-  const file = { path: "notes.md", body: "Private draft", parent: null };
+  const file = { path: "notes.md", body: "Research draft", parent: null };
   assert.equal(
-    (await call("view=dm", file, brand, "dashboard", "https://outside.invalid"))
-      .status,
+    (await call("view=slack", file, brand, "dashboard", "https://outside.invalid")).status,
     403,
   );
+  for (const old of ["dm/U123", "channel/C123"])
+    await bind(brand, "slack/T123/" + old).save({ ...file, body: "Legacy private note" });
   const thread = "thread/1797204100.123456";
   const channel = documents(async () => ({
     ...grant,
     agent: brand,
-    audience: "slack/T123/channel/C123",
+    audience: "slack/T123/research",
     runId: thread,
   }));
   await channel.save({ path: "public.md", body: "Shared", parent: null });
   const views = (await (await call("")).json()).views;
-  assert.ok(views.some((v: { id: string }) => v.id === "C123/" + thread));
-  assert.equal((await (await call("view=C123/" + thread)).json()).length, 1);
-  assert.deepEqual(await (await call("view=dm/" + thread)).json(), []);
-  assert.equal((await call("view=C456/" + thread)).status, 403);
-  const listing = await (await call("view=C123&q=&offset=0")).json();
+  assert.deepEqual(views.map((v: { id: string }) => v.id), ["slack", "slack/" + thread]);
+  assert.equal((await (await call("view=slack/" + thread)).json()).length, 1);
+  assert.equal((await call("view=dm")).status, 403);
+  assert.equal((await call("view=C123/" + thread)).status, 403);
+  const listing = await (await call("view=slack&q=&offset=0")).json();
   assert.deepEqual(
     listing.map((r: { path: string }) => r.path),
     ["AGENTS.md", "CONTEXT.md", "public.md"],
   );
-  const guide = await (await call("view=C123&file=AGENTS.md")).json();
+  const guide = await (await call("view=slack&file=AGENTS.md")).json();
   assert.match(guide.body, /creators/);
-  const updated = await call("view=C123", {
+  const updated = await call("view=slack", {
     path: "AGENTS.md",
     parent: guide.revision,
     body: "Custom layout",
   });
   assert.equal(updated.status, 200);
   assert.equal(
-    (await (await call("view=C123&file=AGENTS.md")).json()).body,
-    "Custom layout",
-  );
-  assert.notEqual(
-    (await (await call("view=dm&file=AGENTS.md")).json()).body,
+    (await (await call("view=slack&file=AGENTS.md")).json()).body,
     "Custom layout",
   );
   assert.equal(
-    (await (await call("view=C123&history=AGENTS.md")).json()).length,
+    (await (await call("view=slack&history=AGENTS.md")).json()).length,
     2,
   );
-  assert.equal((await (await call("view=C123/" + thread)).json()).length, 1);
-  const saved = await call("view=dm", file);
+  const saved = await call("view=slack", file);
   assert.match(saved.headers.get("cache-control")!, /no-store/);
   const revision = await saved.json();
   assert.equal(revision.author, "dashboard");
-  assert.equal(
-    (await call("view=C123&file=notes.md&revision=" + revision.revision))
-      .status,
-    404,
-  );
-  assert.deepEqual(await (await call("view=C123&history=notes.md")).json(), []);
-  assert.equal(
-    (await call("view=dm", { ...file, body: "Overwritten" })).status,
-    409,
-  );
+  assert.equal((await call("view=slack", { ...file, body: "Overwritten" })).status, 409);
   process.env.PARTNER_SLACK_USERS = "U123,U456";
-  assert.equal((await call("view=dm&file=notes.md")).status, 403);
+  assert.equal((await call("view=slack&file=notes.md")).status, 403);
   process.env.PARTNER_SLACK_USERS = "U123";
   process.env.MELON_WORKBENCH = "private";
-  assert.equal((await call("view=dm&history=notes.md")).status, 403);
-  assert.equal((await call("view=C123")).status, 403);
+  assert.equal((await call("view=slack&history=notes.md")).status, 403);
   assert.equal((await call("view=" + run, file, audit)).status, 200);
   delete process.env.MELON_WORKBENCH;
   assert.equal((await call("view=" + run, undefined, audit)).status, 403);
@@ -285,21 +269,21 @@ test("JustBash scratch and symlinks never enter the document store", async () =>
   assert.equal((await db.list()).length, 0);
 });
 
-test("shared Slack access never acquires the editor DM audience", async () => {
+test("Slack DMs and channels share writable research without sharing private transcripts or roster grants", async () => {
   const { workspaceGrant } = await import("../../apps/backend/src/workspace/access");
+  const { workingScope } = await import("../../apps/backend/src/workspace/sync");
   const { rosterScope } = await import("../../agents/brand-partner/host/roster");
   Object.assign(process.env, {
     PARTNER_SLACK_TEAM: "T1",
-    PARTNER_SLACK_USERS: "U1,U2",
-    PARTNER_SLACK_EDITORS: "U1",
-    PARTNER_SLACK_CHANNELS: "C1",
-    PARTNER_ROSTERS: "{}",
+    PARTNER_SLACK_USERS: "U1",
+    PARTNER_SLACK_CHANNELS: "",
+    PARTNER_ROSTERS: JSON.stringify({ U1: ["private"], C1: ["team"] }),
   });
   const caller = (channel: string, user = "U1") => ({
     authenticator: "slack-webhook",
     principalType: "user" as const,
     principalId: "slack:T1:" + user,
-    attributes: { user_id: user, channel_id: channel },
+    attributes: { user_id: user, channel_id: channel, thread_ts: "1797204100.123456" },
   });
   const resolve = (channel: string, user?: string) =>
     workspaceGrant({
@@ -309,20 +293,45 @@ test("shared Slack access never acquires the editor DM audience", async () => {
         initiator: caller(channel, user),
       },
     });
-  assert.equal(rosterScope(caller("D1")).editor, true);
-  assert.equal(rosterScope(caller("C1")).editor, false);
-  assert.equal(
-    (await resolve("C1"))?.audience,
-    (await resolve("C1", "U2"))?.audience,
-  );
-  assert.notEqual(
-    (await resolve("D1"))?.audience,
-    (await resolve("D1", "U2"))?.audience,
-  );
-  assert.notEqual(
-    (await resolve("D1"))?.audience,
-    (await resolve("C1"))?.audience,
-  );
+  const solo = await resolve("D1");
+  assert.ok(solo?.writable);
+  const original = await documents(async () => solo).save({ path, parent: null, body: "Research" });
+  await documents(async () => ({ ...solo, audience: "slack/T1/dm/U1" }))
+    .save({ path, parent: null, body: "Legacy private note" });
+
+  process.env.PARTNER_SLACK_USERS = "U1,U2";
+  const teammate = await resolve("D2", "U2");
+  assert.ok(teammate?.writable);
+  assert.equal(teammate.audience, solo.audience);
+  const fromDm = documents(async () => teammate);
+  assert.equal((await fromDm.read(path)).body, "Research");
+  const update = await fromDm.save({ path, parent: original.revision, body: "Shared update" });
+
+  process.env.PARTNER_SLACK_CHANNELS = "C1,G2";
+  const channel = await resolve("C1");
+  const dm = await resolve("D1");
+  assert.ok(channel?.writable && dm?.writable);
+  assert.equal(dm.sessionId, undefined);
+  assert.equal(dm.runId, undefined);
+  assert.equal(workingScope(dm), workingScope(channel));
+  assert.equal(solo.audience, channel.audience);
+  assert.equal((await resolve("G2", "U2"))?.audience, channel.audience);
+  const shared = documents(async () => channel);
+  assert.equal((await shared.read(path)).body, "Shared update");
+  const note = await shared.save({ path, parent: update.revision, body: "Channel update" });
+  const reader = documents(async () => dm);
+  assert.equal((await reader.read(path)).body, "Channel update");
+  await reader.recordRead(path, note.revision, "dm-only");
+  const [history] = await shared.list({ path });
+  assert.ok("reads" in history);
+  assert.deepEqual(history.reads, []);
+  await reader.save({ path, parent: note.revision, body: "DM update" });
+  assert.equal((await shared.read(path)).body, "DM update");
+  assert.equal(rosterScope(caller("D1")).root, rosterScope(caller("C1")).root);
+  assert.deepEqual(rosterScope(caller("C1")).lists, ["team"]);
+  assert.deepEqual(rosterScope(caller("D1")).lists, ["private"]);
   await assert.rejects(resolve("C2"), /Unapproved/);
   await assert.rejects(resolve("C1", "U3"), /Unapproved/);
+  process.env.PARTNER_SLACK_TEAM = "T2";
+  await assert.rejects(resolve("C1"), /Unapproved/);
 });

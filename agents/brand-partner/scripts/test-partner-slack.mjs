@@ -1,4 +1,5 @@
 import { modelReply } from "../../../scripts/fixture-response.mjs";
+import { localRecoveryOptions } from "../../../apps/backend/scripts/local-recovery.mjs";
 import { fixtureApp } from "../../../apps/backend/scripts/fixture-app.mjs";
 import { createServer } from "node:http";
 import { createHmac, randomUUID } from "node:crypto";
@@ -15,6 +16,7 @@ import { join } from "node:path";
 const posts = [];
 const scripted = process.argv.includes("--scripted");
 let task,
+  cancelled,
   failure,
   calls = 0,
   children = 0;
@@ -25,13 +27,25 @@ const markers = [
   "new-speaker-marker",
 ];
 let wrote = false;
+let searchTool;
 function respond({ messages, tools }) {
-  assert.ok(++calls < 40);
+  assert.ok(++calls < 60, "Unexpected fixture loop");
   const names = tools.map((t) => t.function.name);
   const text = JSON.stringify(messages);
   const last = String(messages.at(-1).content);
   const phase = posts.length;
-  const root = names.includes("partner__research_partnership");
+  const root = names.includes("partner__brand_research");
+  assert.ok(!names.includes("partner__research_partnership"));
+  for (const name of ["web_answer", "web_search_searxng"])
+    assert.equal(names.includes("partner__" + name), !root, name);
+  if (root) {
+    for (const name of ["brand_research", "creator_research", "contact_research"])
+      assert.ok(names.includes("partner__" + name), name);
+    for (const name of ["youtube_search", "youtube_channel", "social_profile", "ad_library"])
+      assert.ok(!names.includes("partner__" + name), name);
+  } else {
+    searchTool ??= tools.find(t => t.function.name === "partner__youtube_search")?.function;
+  }
   console.log(
     phase,
     root ? "Coordinator" : "Specialist",
@@ -39,10 +53,64 @@ function respond({ messages, tools }) {
     last.slice(0, 120),
   );
   assert.doesNotMatch(text, /excluded-message/);
-  assert.ok(names.includes(root ? "bash" : "partner__bash") && names.includes("workflow"));
-  assert.ok(
-    !names.includes("partner__private_context") && !names.includes("partner__save_creator"),
-  );
+  assert.ok(!names.includes("partner__private_context") && !names.includes("partner__save_creator"));
+  if (phase >= 11) {
+    assert.ok(root);
+    assert.ok(!names.includes("partner__roster"));
+    assert.match(text, /roster\.md/);
+    const roster = "documents/roster.md";
+    const profile = "documents/creators/tinyloaves.md";
+    if (!started.has(phase)) {
+      started.add(phase);
+      if (phase === 11) return ["bash", { command:
+        `mkdir -p documents/creators && echo '# Tess' > ${profile} && echo '[Tess](creators/tinyloaves.md)' > ${roster} && cat ${roster}` }];
+      return ["read_file", { filePath: roster }];
+    }
+    if (phase === 13 && started.has("removed")) {
+      assert.match(last, /# Tess/);
+      assert.doesNotMatch(last, /tinyloaves.md/);
+      return "Roster removal confirmed.";
+    }
+    assert.equal(last.split("[Tess]").length, 2);
+    if (phase === 13) {
+      started.add("removed");
+      return ["bash", { command: `echo '# Roster' > ${roster} && cat ${roster} ${profile}` }];
+    }
+    return "Roster entry verified.";
+  }
+  if (phase === 10) return "DM inspection ready.";
+  if (phase === 9) {
+    if (!started.has(phase)) {
+      started.add(phase);
+      return ["read_file", { filePath: "documents/brands/example.com.md" }];
+    }
+    assert.match(last, /Sarah pitched Laura, buyer-followup-731/);
+    assert.match(last, /meeting-update-812/);
+    assert.doesNotMatch(text, /private-dm-marker/);
+    return "Shared outreach confirmed.";
+  }
+  if (phase === 8) {
+    assert.ok(root);
+    for (const tool of ["read_file", "bash", "write_file", "edit_file", "glob", "grep"])
+      assert.ok(names.includes(tool), tool);
+    assert.ok(!names.includes("partner__roster"));
+    assert.doesNotMatch(text, /first-study-marker|contact-marker/);
+    if (!started.has(phase)) {
+      started.add(phase);
+      return ["read_file", { filePath: "documents/brands/example.com.md" }];
+    }
+    if (!started.has("dm-update")) {
+      assert.match(last, /buyer-followup-731/);
+      started.add("dm-update");
+      return ["bash", { command: "echo meeting-update-812 >> documents/brands/example.com.md && tail -1 documents/brands/example.com.md" }];
+    }
+    assert.match(last, /meeting-update-812/);
+    return "Shared note available.";
+  }
+  assert.ok(names.includes("workflow"));
+  for (const name of ["bash", "read_file", "write_file", "edit_file", "glob", "grep"]) {
+    assert.deepEqual(names.filter(n => n.split("__").at(-1) === name), [root ? name : "partner__" + name]);
+  }
   for (const tool of ["partner__crawl", "partner__crawl_read", "partner__crawl_interact"])
     assert.equal(names.includes(tool), !root, tool);
   assert.equal(names.includes("partner__verify_email"), phase === 7 && !root);
@@ -50,45 +118,31 @@ function respond({ messages, tools }) {
   if (phase === 7 && root) {
     if (!started.has(phase)) {
       started.add(phase);
-      return ["partner__research_partnership", {
-        direction: "Outbound", brand: "example.com", market: "DE",
-        roles: ["contact"], focus: "Who manages creator partnerships?",
-      }];
+      return ["partner__contact_research", { message: "Who manages creator partnerships at example.com in Germany?" }];
     }
     if (!text.includes("contact-marker")) return ["eve__task_wait", {}];
     return "Contact lookup complete.";
   }
   if (phase >= 5 && root) {
-    const taskId = text.match(/partner__research_partnership-[a-z0-9]+/i)?.[0];
-    assert.ok(taskId);
+    if (phase === 6 && !started.has("expired")) {
+      started.add("expired");
+      assert.ok(cancelled);
+      return ["partner__brand_research", { message: "Continue the campaign check.", taskId: cancelled }];
+    }
+    if (phase === 6 && !started.has(phase)) assert.match(last, /unknown.task|not found|no longer|ended/i);
     if (!started.has(phase)) {
       started.add(phase);
-      return [
-        "partner__research_partnership",
-        {
-          taskId,
-          direction: "Inbound",
-          brand: "example.com",
-          roles: ["brand"],
-          market: "US",
-          sources: ["web"],
-          focus: "Campaign timeline",
-        },
-      ];
+      return ["partner__brand_research", { message: "Research the example.com campaign timeline in the US." }];
     }
     if (phase === 5) {
       if (!started.has("cancel")) {
-        assert.ok(
-          last.includes('id="' + taskId + '"') &&
-            last.includes('status="working"'),
-        );
+        const taskId = text.match(/partner__brand_research-[a-z0-9]+/i)?.[0];
+        assert.ok(taskId);
+        cancelled = taskId;
         started.add("cancel");
         return ["eve__task_cancel", { taskId }];
       }
-      assert.ok(
-        last.includes("<idle>") && last.includes('id="' + taskId + '"'),
-      );
-      assert.equal(children, 5);
+      assert.equal(children, 6);
       return "Study stopped.";
     }
     if (!text.includes("after-cancel-marker")) {
@@ -100,25 +154,19 @@ function respond({ messages, tools }) {
   if (phase === 4) {
     assert.doesNotMatch(text, /excluded-creator/);
     if (root) {
-      if (!started.has(phase)) {
-        started.add(phase);
-        return [
-          "partner__research_partnership",
-          {
-            direction: "Roster",
-            creator: "trail",
-            brand: "example.com",
-            market: "US",
-            roles: ["creator"],
-            sources: ["web"],
-            focus: "Compare trail demos",
-          },
-        ];
+      if (!started.has("roster")) {
+        started.add("roster");
+        return ["partner__roster", { list: "trail", brand: "example.com" }];
       }
-      if (!text.includes("roster-marker")) {
-        assert.doesNotMatch(last, /error|failed/i);
+      for (const creator of ["river-demo", "sky-demo"]) {
+        assert.ok(text.includes(creator));
+        if (!started.has(creator)) {
+          started.add(creator);
+          return ["partner__creator_research", { message: "Compare trail demos by " + creator }];
+        }
+      }
+      if (!text.includes("roster-marker-river-demo") || !text.includes("roster-marker-sky-demo"))
         return ["eve__task_wait", {}];
-      }
       assert.match(text, /river-demo/);
       assert.match(text, /sky-demo/);
       return "Roster comparison complete.";
@@ -133,65 +181,68 @@ function respond({ messages, tools }) {
       }
       assert.match(text, /Find the exact address in public research evidence first/);
     }
+    if (phase === 0) {
+      if (!started.has("answer")) {
+        started.add("answer");
+        return ["partner__web_answer", { query: "fahrradtaschen in DE" }];
+      }
+      assert.match(text, /linkless-answer-marker/);
+      assert.doesNotMatch(text, /web_answer: no public results/);
+    }
     if (!wrote) {
       wrote = true;
-      return ["partner__bash", { command: "echo public-note-731 > documents/slack.md" }];
+      return ["partner__bash", { command: "mkdir -p documents/brands && printf '# Example\\n' > documents/brands/example.com.md" }];
     }
+    if (phase < 3) assert.match(text, /fahrradtaschen/);
     ++children;
-    if (phase === 1) assert.match(text, /first-study-marker/);
+    const refreshed = phase === 1 && started.has("refresh");
+    if (refreshed) assert.doesNotMatch(text, /first-study-marker|continued-study-marker/);
+    else if (phase === 1) assert.match(text, /first-study-marker/);
     if (phase === 2)
       assert.doesNotMatch(text, /first-study-marker|continued-study-marker/);
-    const params = tools.find((t) => t.function.name === "eve__reply").function
-      .parameters;
-    console.log("Reply keys", Object.keys(params.properties));
-    const reply = {
-      findings: [],
-      concerns: [
-        phase === 4
-          ? "roster-marker"
-          : phase === 6
-            ? "after-cancel-marker"
-            : phase === 7 ? "contact-marker" : markers[phase],
-      ],
-    };
-    return [
-      "eve__reply",
-      params.properties.findings
-        ? reply
-        : { [Object.keys(params.properties)[0]]: reply },
-    ];
+    if (phase === 4) return "roster-marker-" + (text.includes("river-demo") ? "river-demo" : "sky-demo");
+    if (phase === 6) return "after-cancel-marker";
+    if (phase === 7) return "contact-marker";
+    return refreshed ? "fresh-market-marker" : markers[phase];
   }
   if (phase === 3) {
     assert.doesNotMatch(text, /first-study-marker|continued-study-marker/);
     assert.match(text, /Earlier Slack replies could not be loaded/);
     if (!started.has(phase)) {
       started.add(phase);
-      return ["read_file", { filePath: "documents/slack.md" }];
+      return ["read_file", { filePath: "documents/brands/example.com.md" }];
     }
-    assert.match(last, /public-note-731/);
+    assert.match(last, /buyer-followup-731/);
     return "Cold recovery succeeded.";
   }
   assert.match(text, /authorized-correction/);
+  if (phase === 2 && !started.has("probe")) {
+    started.add("probe");
+    return ["partner__brand_research", { message: "fahrradtaschen cross-speaker probe", taskId: task }];
+  }
   if (!started.has(phase)) {
     started.add(phase);
-    if (phase) assert.ok(task);
-    return [
-      "partner__research_partnership",
-      {
-        direction: "Inbound",
-        brand: "example.com",
-        roles: ["brand"],
-        market: "US",
-        sources: ["web"],
-        focus: phase ? "Follow up" : "Review",
-        ...(phase ? { taskId: task } : {}),
-      },
-    ];
+    if (phase === 1) assert.ok(task);
+    return ["partner__brand_research", {
+      message: phase === 1 ? "Follow up on fahrradtaschen in DE" : "Research fahrradtaschen in DE",
+      ...(phase === 1 ? { taskId: task } : {}),
+    }];
   }
-  task ??= text.match(/partner__research_partnership-[a-z0-9]+/i)?.[0];
+  task ??= text.match(/partner__brand_research-[a-z0-9]+/i)?.[0];
   if (!text.includes(markers[phase])) {
     assert.doesNotMatch(last, /error|failed/i);
     return ["eve__task_wait", {}];
+  }
+  if (phase === 0 && !started.has("record")) {
+    started.add("record");
+    return ["bash", { command: "printf '## Outreach\\n- Sarah pitched Laura, buyer-followup-731\\n' >> documents/brands/example.com.md" }];
+  }
+  if (phase === 1) {
+    if (!started.has("refresh")) {
+      started.add("refresh");
+      return ["partner__brand_research", { message: "Fresh check of fahrradtaschen in DE" }];
+    }
+    if (!text.includes("fresh-market-marker")) return ["eve__task_wait", {}];
   }
   return phase === 2
     ? "Second speaker checked."
@@ -201,6 +252,7 @@ function respond({ messages, tools }) {
 }
 const team = "T12345678",
   channel = "C12345678",
+  dm = "D12345678",
   user = "U12345678",
   bot = "UBOT12345";
 const server = createServer(async (req, res) => {
@@ -209,17 +261,26 @@ const server = createServer(async (req, res) => {
   const args = body.startsWith("{")
     ? JSON.parse(body)
     : Object.fromEntries(new URLSearchParams(body));
+  if (scripted && req.url === "/v1/web-answer") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({
+      id: "fixture", query: args.query, answer: "linkless-answer-marker",
+      provider: "codex_cli", source_type: "search_results", model: "fixture",
+      sources: [], searches: [], gaps: [], timings: { queue_ms: 0, agent_ms: 1, total_ms: 1 },
+    }));
+  }
   if (scripted && req.url.startsWith("/v1/")) {
     try {
       if (
         posts.length === 5 &&
-        args.tools.some((t) => t.function.name === "eve__reply")
+        args.tools.some((t) => t.function.name === "partner__web_answer")
       ) {
         await delay(4000);
         if (res.destroyed) return;
       }
       return modelReply(args, res, respond(args));
     } catch (error) {
+      console.error(error.message.slice(0,200), error.stack.split("\n").find(l=>l.includes("respond(")));
       failure ??= error;
       return modelReply(args, res, "Fixture error");
     }
@@ -233,7 +294,7 @@ const server = createServer(async (req, res) => {
   if (
     method === "chat.postMessage" &&
     (!scripted ||
-      /paste the brief|usage period|Second speaker checked|Cold recovery succeeded|Roster comparison complete|Study stopped|Resumed after cancellation|Contact lookup complete/.test(
+      /paste the brief|usage period|Second speaker checked|Cold recovery succeeded|Roster comparison complete|Study stopped|Resumed after cancellation|Contact lookup complete|Shared outreach confirmed|Shared note available|DM inspection ready|Roster entry verified|Roster removal confirmed/.test(
         JSON.stringify(args),
       ))
   ) {
@@ -256,7 +317,7 @@ const server = createServer(async (req, res) => {
         name: "manager",
         profile: { display_name: "Manager" },
       },
-      channel,
+      channel: args.channel || channel,
       messages:
         scripted && method === "conversations.replies"
           ? [
@@ -289,11 +350,14 @@ const root = "http://127.0.0.1:3334";
 const env = {
   ...process.env,
   MELON_WORLD: "local",
+  MELON_WORKBENCH: "local",
   WORKFLOW_POSTGRES_URL: "",
   ...(scripted
     ? {
+        DISCOVERY_BASE_URL: "http://127.0.0.1:" + port,
         OPENAI_COMPATIBLE_BASE_URL: "http://127.0.0.1:" + port + "/v1",
         OPENAI_COMPATIBLE_MODEL: "fixture",
+        OPENAI_COMPATIBLE_CONTEXT_WINDOW: "256000",
         OPENAI_COMPATIBLE_API_KEY: "fixture",
         MELON_CRAWL_URL: "https://crawler.example",
         HUNTER_API_KEY: "fixture-hunter",
@@ -302,15 +366,15 @@ const env = {
     : {}),
   PORT: "3334",
   WORKFLOW_LOCAL_BASE_URL: root,
+  NODE_OPTIONS: localRecoveryOptions(process.env),
   WORKFLOW_LOCAL_DATA_DIR: work,
   SLACK_APP_TOKEN: "",
   PARTNER_ROSTERS: scripted ? JSON.stringify({ [channel]: ["trail"] }) : "{}",
-  PARTNER_SLACK_EDITORS: "",
   SLACK_BOT_TOKEN: "xoxb-local-simulation",
   SLACK_SIGNING_SECRET: secret,
   PARTNER_SIMULATOR_PORT: port,
   PARTNER_SLACK_TEAM: team,
-  PARTNER_SLACK_CHANNELS: channel,
+  PARTNER_SLACK_CHANNELS: channel + ",C33333333",
   PARTNER_SLACK_USERS: scripted ? user + ",U22222222" : user,
 };
 let thread = String(Date.now() / 1000);
@@ -336,13 +400,23 @@ if (scripted) {
   );
 }
 const app = await fixtureApp(work);
-const child = spawn(process.execPath, [...app.args, "--port", "3334"], {
-  cwd: app.cwd,
-  env,
-  stdio: "inherit",
-});
+let transportFailure = false;
+const start = () => {
+  const server = spawn(process.execPath, [...app.args, "--port", "3334"], {
+    cwd: app.cwd,
+    env,
+    stdio: ["inherit", "inherit", "pipe"],
+  });
+  server.stderr.on("data", chunk => {
+    process.stderr.write(chunk);
+    if (chunk.includes("Queue delivery failed at the transport")) transportFailure = true;
+  });
+  return server;
+};
 
-async function send(text, author = user, valid = true, id = randomUUID()) {
+let child = start();
+
+async function send(text, author = user, valid = true, id = randomUUID(), recipient = channel) {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const body = JSON.stringify({
     type: "event_callback",
@@ -352,10 +426,11 @@ async function send(text, author = user, valid = true, id = randomUUID()) {
     event_time: Number(timestamp),
     authorizations: [{ team_id: team, user_id: bot, is_bot: true }],
     event: {
-      type: "app_mention",
-      text: "<@" + bot + "> " + text,
+      ...(recipient === dm
+        ? { type: "message", channel_type: "im", text }
+        : { type: "app_mention", text: "<@" + bot + "> " + text }),
       user: author,
-      channel,
+      channel: recipient,
       team,
       ts: String(Date.now() / 1000),
       thread_ts: thread,
@@ -376,16 +451,16 @@ async function send(text, author = user, valid = true, id = randomUUID()) {
     },
   });
 }
-async function waitForReply(n) {
+async function waitForReply(n, recipient = channel) {
   for (let i = 0; i < (scripted ? 60 : 180) && !failure && !posts[n]; i++)
     await delay(1000);
   if (failure) throw failure;
   assert.ok(posts[n], "Missing Slack reply " + n);
-  assert.equal(posts[n].channel, channel);
+  assert.equal(posts[n].channel, recipient);
   assert.equal(posts[n].thread_ts, thread);
   console.log("Slack reply", n, posts[n].text?.slice(0, 200));
 }
-try {
+async function ready() {
   for (let i = 0; i < 40; i++) {
     if (child.exitCode !== null) throw new Error("Local server failed");
     if (
@@ -397,6 +472,9 @@ try {
       break;
     await delay(500);
   }
+}
+try {
+  await ready();
   assert.equal((await send("invalid", user, false)).ok, false);
   assert.ok((await send("denied", "U99999999")).ok);
   const event = randomUUID();
@@ -434,9 +512,43 @@ try {
   await waitForReply(1);
   assert.match(posts[1].text, /long|duration|period|usage|time/i);
   if (scripted) {
+    const list = root + "/api/conversations?agent=brand-partner";
+    const headers = { origin: root, "x-melon-workbench": "dashboard" };
+    const catalog = await fetch(root + "/api/catalog/brand-partner/tools", { headers }).then(r => r.json());
+    const search = catalog.tools.find(t => t.name === searchTool.name);
+    assert.equal(search.description, searchTool.description);
+    assert.deepEqual(search.schema.required, searchTool.parameters.required);
+    assert.deepEqual(search.schema.properties, searchTool.parameters.properties);
+    const recent = () => fetch(list, { headers }).then(r => r.json());
+    const rows = await recent();
+    assert.deepEqual(await fetch(list).then(r => r.json()), []);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].subject, "They reached out about a partnership. What should I say?");
+    const detail = root + "/api/conversations/" + rows[0].id;
+    assert.equal((await fetch(detail)).status, 404);
+    const snapshot = await fetch(detail, { headers }).then(r => r.json());
+    assert.equal(snapshot.workspaceView, undefined);
+    assert.equal(snapshot.source, "Slack");
+    assert.equal(snapshot.messages.filter(m => m.author === "participant").length, 2);
+    assert.match(JSON.stringify(snapshot.messages), /boost our Reel/);
+    assert.doesNotMatch(JSON.stringify(snapshot), /authorized-correction|<slack_message>|fixture-hunter|session_id/);
+    assert.ok(snapshot.metrics.requests);
+    const report = await fetch(detail + "?activity=1", { headers }).then(r => r.json());
+    assert.ok(report.agents.some(a => a.tools.some(t => t.name === "web_answer" && t.result?.includes("linkless-answer-marker"))));
+    assert.ok(report.agents.some(agent => agent.assignments.length === 2), "Follow-up reused the same researcher");
+    for (const agent of report.agents) assert.equal(agent.metrics.window, 256000);
+    assert.ok(report.agents.slice(1).some(a => a.assignments.length && a.tools.length));
+    assert.ok(report.agents[0].tools.some(t => t.request));
+    assert.doesNotMatch(JSON.stringify(report), /authorized-correction|<slack_message>|fixture-hunter|session_id|wrun_|Research assignment /);
+    assert.equal((await fetch(detail + "?activity=1")).status, 404);
+    // Cancelling a task may expire its history. Inspect the successful task first.
     assert.ok((await send("Check my assignment too", "U22222222")).ok);
     await waitForReply(2);
-    assert.equal(children, 3);
+    assert.equal(children, 4);
+    const afterSpeaker = await fetch(detail, { headers }).then(r => r.json());
+    assert.equal(afterSpeaker.messages.filter(m => m.author === "participant").length, 3);
+    assert.match(snapshot.externalUrl, /app\.slack\.com\/client\/T12345678\/C12345678/);
+    assert.equal((await fetch(detail, { headers: {...headers, origin:"https://other.invalid"} })).status, 404);
     thread = String(Date.now() / 1000);
     await delay(50);
     assert.ok(
@@ -447,7 +559,7 @@ try {
     assert.ok((await send("Compare our trail roster for the meeting.")).ok);
     await waitForReply(4);
     assert.match(posts[4].text, /Roster comparison complete/);
-    assert.equal(children, 5);
+    assert.equal(children, 6);
     assert.ok(
       (await send("Start a brand review and immediately cancel it.")).ok,
     );
@@ -459,6 +571,51 @@ try {
     assert.ok((await send("Who handles creator partnerships in Germany?")).ok);
     await waitForReply(7);
     assert.match(posts[7].text, /Contact lookup complete/);
+    thread = String(Date.now() / 1000);
+    await delay(50);
+    assert.ok((await send("Read the team's outreach note and record meeting-update-812. Keep private-dm-marker in this DM.", user, true, randomUUID(), dm)).ok);
+    await waitForReply(8, dm);
+    assert.match(posts[8].text, /Shared note available/);
+    thread = String(Date.now() / 1000);
+    await delay(50);
+    assert.ok((await send("Who approached example.com before I pitch Max?", "U22222222", true, randomUUID(), "C33333333")).ok);
+    await waitForReply(9, "C33333333");
+    assert.match(posts[9].text, /Shared outreach confirmed/);
+    assert.ok((await recent()).every(row => row.label !== "Slack DM"));
+
+    // A restart preserves the bookmark and applies the new single-user grant.
+    child.kill("SIGTERM");
+    await once(child, "exit");
+    env.PARTNER_SLACK_USERS = user;
+    env.PARTNER_ROSTERS = "{}";
+    child = start();
+    await ready();
+    const before = calls;
+    const reopened = await fetch(detail, { headers }).then(r => r.json());
+    assert.equal(reopened.workspaceView, "slack");
+    assert.deepEqual(reopened.messages, afterSpeaker.messages);
+    assert.equal(calls, before);
+    thread = String(Date.now() / 1000);
+    await delay(50);
+    assert.ok((await send("Inspect this new DM", user, true, randomUUID(), dm)).ok);
+    await waitForReply(10, dm);
+    const direct = (await recent()).find(row => row.label === "Slack DM");
+    assert.ok(direct);
+    const result = await fetch(root + "/api/conversations/" + direct.id, { headers }).then(r => r.json());
+    assert.equal(result.workspaceView, "slack");
+    assert.equal(transportFailure, false, "local recovery should wait for the listener");
+    assert.deepEqual(result.messages.map(m => m.text), ["Inspect this new DM", "DM inspection ready."]);
+    for (const [i, message] of [
+      "We signed Tess @tinyloaves. Add her to the team roster.",
+      "Is Tess already on our roster? Avoid duplicates.",
+      "Remove Tess from the roster but keep her research.",
+    ].entries()) {
+      thread = String(Date.now() / 1000);
+      await delay(50);
+      const recipient = i === 1 ? dm : channel;
+      assert.ok((await send(message, user, true, randomUUID(), recipient)).ok);
+      await waitForReply(11 + i, recipient);
+    }
   }
   console.log("Verified signature, access, duplicate and follow-up");
 } finally {

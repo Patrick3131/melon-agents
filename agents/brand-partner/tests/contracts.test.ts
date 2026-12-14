@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { readStudy, studyMessage, example, input, validateResearch, type Packet } from "../contracts";
-import { roster, permission, updateProfile, loadProfile } from "../agent/lib/roster";
-import { publicTarget, toolsFor, research, mergePackets } from "../agent/lib/research";
+import { example, input, reply } from "../contracts";
+import { importedProfiles, roster, permission, loadProfile } from "../agent/lib/roster";
+import { toolsFor, research, mergePackets } from "../agent/lib/research";
 
 test("reject unsafe identifiers and private fields", () => {
   for (const unsafe of [
@@ -17,35 +17,10 @@ test("reject unsafe identifiers and private fields", () => {
   ])
     assert.equal(input.safeParse({ ...example, ...unsafe }).success, false);
 });
-test("findings are bound to their actual packet", () => {
-  const data: Packet = {
-    role: "brand",
-    target: "example.com",
-    sources: [
-      {
-        id: "brand-1",
-        url: "https://example.com",
-        title: "t",
-        excerpt: "content",
-        provider: "web",
-        observed: "today",
-        published: null,
-      },
-    ],
-    gaps: [],
-  };
-  const submit = (id: string) =>
-    validateResearch(data, {
-      findings: [{ claim: "brand", evidence: [id] }],
-      concerns: [],
-    });
-  assert.equal(submit("brand-1").findings.length, 1);
-  assert.throws(() => submit("brand-2"));
-  assert.throws(() => submit("brand-1 with invented note"));
+test("the model cannot supply its own evidence sections", () => {
+  assert.equal(reply.safeParse({ answer: "Example", sections: [{ sources: [] }] }).success, false);
 });
-test("brand search excludes the private brief and creator profile, with partial coverage on outage", async () => {
-  const target = publicTarget("brand", example);
-  assert.doesNotMatch(JSON.stringify(target), /Popsys|travel photography/);
+test("provider outages return partial coverage", async () => {
   const tool = toolsFor("brand", ["youtube"])[0];
   const result = await research(
     "brand",
@@ -64,13 +39,11 @@ test("brand search excludes the private brief and creator profile, with partial 
     1,
   );
 });
-test("roster grants, stale revisions, archive and fail-closed policy", (t) => {
+test("read-only roster imports respect grants, archival and exclusions", (t) => {
   const root = mkdtempSync(join(tmpdir(), "partner-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const scope = {
     root,
-    editor: true,
-    actor: "manager",
     lists: ["outdoor", "travel"],
   };
   const p = {
@@ -86,10 +59,14 @@ test("roster grants, stale revisions, archive and fail-closed policy", (t) => {
     notes: "reviewed",
     archived: false,
   };
-  const change = { previous: "new", profile: p };
-  assert.throws(() => updateProfile({ ...scope, editor: false }, change));
-  const saved = updateProfile(scope, change);
-  assert.throws(() => updateProfile(scope, change));
+  mkdirSync(join(root, "creators"));
+  const filePath = join(root, "creators/river.md");
+  const write = (archived: boolean) => {
+    const { notes, ...fields } = p;
+    writeFileSync(filePath, "---\n" + JSON.stringify({ ...fields, archived }) + "\n---\n" + notes);
+  };
+  write(false);
+  assert.equal(roster(scope)[0].profile.notes, "reviewed");
   assert.throws(() => loadProfile(scope, "../outside"));
   assert.deepEqual(roster({ ...scope, lists: ["other"] }), []);
   assert.deepEqual(roster({ ...scope, lists: ["travel"] })[0].profile.rosters, ["travel"]);
@@ -100,52 +77,11 @@ test("roster grants, stale revisions, archive and fail-closed policy", (t) => {
   assert.equal(permission(scope, "river", "example.com"), "hold");
   writeFileSync(file, JSON.stringify({ excluded: ["example.com"], holds: [] }));
   assert.equal(permission(scope, "river", "shop.example.com"), "blocked");
-  updateProfile(scope, {
-    previous: saved.revision,
-    profile: { ...p, archived: true },
-  });
+  assert.deepEqual(importedProfiles(scope, "travel", "example.com").profiles, []);
+  writeFileSync(file, JSON.stringify({ excluded: [], holds: ["example.com"] }));
+  assert.equal(importedProfiles(scope, "travel", "example.com").profiles[0].status, "hold");
+  write(true);
   assert.equal(roster(scope).length, 0);
-});
-
-import { creator, privateContext } from "../agent/lib/roster";
-test("minimal creator, reviewed imports, expiry and DM-only commercial context", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "partner-private-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const scope = { root, actor: "manager", editor: true, lists: ["main"] };
-  updateProfile(scope, {
-    previous: "new",
-    profile: creator.parse({
-      id: "ivy",
-      name: "Ivy",
-      rosters: ["main"],
-      notes: "A travel diary.",
-    }),
-  });
-  assert.equal(roster(scope)[0].profile.notes, "A travel diary.");
-  for (const d of ["policies", "private"]) mkdirSync(join(root, d));
-  writeFileSync(
-    join(root, "policies/ivy.json"),
-    JSON.stringify({ holds: [], excluded: ["blocked.example"] }),
-  );
-  const item = { asOf: "2026-01-01", notes: "internal", source: "manager" };
-  writeFileSync(
-    join(root, "private/ivy.json"),
-    JSON.stringify({
-      rates: { ...item, approvedUntil: "2026-12-01" },
-      insights: { ...item, consentUntil: "2026-12-01" },
-      relationships: [{ ...item, domain: "client.example", owner: "Alex" }],
-    }),
-  );
-  const read = (domain: string, date = "2026-09-01") =>
-    privateContext(scope, "ivy", domain, new Date(date));
-  assert.throws(() => privateContext({ ...scope, editor: false }, "ivy"));
-  assert.equal(read("client.example").insights?.stale, true);
-  assert.equal(read("client.example").rates?.notes, "internal");
-  assert.equal(read("client.example").checkWithOwner, true);
-  assert.equal(read("other.example").history?.length, 0);
-  assert.equal(read("blocked.example").rates, null);
-  assert.equal(read("client.example", "2026-12-02").insights, null);
-  assert.equal(read("client.example", "2026-12-02").rates, null);
 });
 
 test("parallel specialist calls retain distinct IDs and discard unsafe evidence", async () => {
@@ -175,15 +111,4 @@ test("parallel specialist calls retain distinct IDs and discard unsafe evidence"
     toolsFor("brand", ["ads"]).map((t) => t.name),
     ["ad_library"],
   );
-});
-
-test("study scope survives Eve context and rejects malformed groups", () => {
-  const id = crypto.randomUUID();
-  const text = studyMessage(
-    { assignment: id, groups: ["youtube"] },
-    { focus: "Check a channel", groups: ["web"] },
-  );
-  assert.deepEqual(readStudy("Eve subagent context\n" + text), { assignment: id, groups: ["youtube"] });
-  assert.equal(readStudy(text.replace("youtube", "unknown")), undefined);
-  assert.equal(readStudy("Research assignment invalid"), undefined);
 });

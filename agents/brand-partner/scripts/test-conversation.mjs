@@ -1,3 +1,4 @@
+import { localRecoveryOptions } from "../../../apps/backend/scripts/local-recovery.mjs";
 import { modelReply } from "../../../scripts/fixture-response.mjs";
 import { fixtureApp } from "../../../apps/backend/scripts/fixture-app.mjs";
 import { createServer } from "node:http";
@@ -26,7 +27,33 @@ const model = createServer(async (req, res) => {
     text.includes("first-note"),
     text.includes("saved-value"),
   );
+  if (phase >= 7 && calls < 26) {
+    // Simulate real provider usage close to the test window. Eve should
+    // summarize older turns and still receive the latest question.
+    if (!input.tools?.length)
+      return modelReply(input, res, "The project is called Alder. Continue the pitch.");
+    const answer = phase === 7 || (text.includes("Alder") && text.includes("latest question"))
+      ? "Continued" : "Missing history";
+    return modelReply(input, res, ["eve__reply", { answer }], phase === 7 ? 15500 : 1000);
+  }
   if (phase === 5 && calls === 7) await delay(800);
+  if (phase === 6 && calls <= 18) {
+    if (!input.tools.some(t => t.function.name === "partner__brand_research")) {
+      assert.match(text, /Fahrradtaschen/);
+      const instructions = input.messages.filter(m => ["system", "developer"].includes(m.role));
+      assert.match(JSON.stringify(instructions), /For discovery/);
+      assert.doesNotMatch(JSON.stringify(instructions), /crawl_read|Web Answer|contact_enrichment|verify_email/);
+      assert.ok(!input.tools.some(t => t.function.name === "partner__web_answer"));
+      if (!text.includes("One ad sample requested"))
+        return modelReply(input, res, ["partner__ad_library", { platform: "meta", keyword: "Fahrradtaschen", country: "DE" }]);
+      return modelReply(input, res, "bounded-sample");
+    }
+    if (calls === 9) return modelReply(input, res, ["partner__brand_research", {
+      message: "Use only one ad search for Fahrradtaschen in DE.",
+    }]);
+    if (!text.includes("bounded-sample")) return modelReply(input, res, ["eve__task_wait", {}]);
+    return modelReply(input, res, ["eve__reply", { answer: "Sample checked" }]);
+  }
   if (calls > 12) return res.writeHead(400).end();
   if (phase === 1 && calls === 1)
     return modelReply(input, res, [
@@ -66,6 +93,8 @@ async function start() {
     stdio: "inherit",
     env: {
       ...process.env,
+      DISCOVERY_BASE_URL: "",
+      AD_LIBRARY_PROVIDER: "melon-data",
       MELON_CRAWL_URL: "https://crawler.example",
       HUNTER_API_KEY: "fixture-hunter",
       CHEAP_VERIFIER_API_KEY: "fixture-verifier",
@@ -74,10 +103,12 @@ async function start() {
       WORKFLOW_POSTGRES_URL: "",
       PORT: port,
       WORKFLOW_LOCAL_BASE_URL: root,
+      NODE_OPTIONS: localRecoveryOptions(process.env),
       WORKFLOW_LOCAL_DATA_DIR: work,
       OPENAI_COMPATIBLE_BASE_URL:
         "http://127.0.0.1:" + model.address().port + "/v1",
       OPENAI_COMPATIBLE_MODEL: "fixture",
+      OPENAI_COMPATIBLE_CONTEXT_WINDOW: "16000",
       OPENAI_COMPATIBLE_API_KEY: "fixture",
       SLACK_BOT_TOKEN: "",
       SLACK_APP_TOKEN: "",
@@ -120,7 +151,7 @@ async function turn(question, after) {
       assert.ok(run.turnId);
       assert.equal(
         run.result.answer,
-        phase === 1 ? "First reply" : phase === 4 ? "Clean" : "Continued",
+        phase === 6 ? "Sample checked" : phase === 1 ? "First reply" : phase === 4 ? "Clean" : "Continued",
       );
       return run;
     }
@@ -137,7 +168,7 @@ try {
   const capabilities = partner.capabilities.map(tool => tool.name);
   assert.equal(roles.length, 4);
   for (const role of ["brand", "creator", "contact"]) assert.ok(roles.includes(role));
-  for (const name of ["partner__research_partnership", "partner__discover_identity", "partner__web_answer"])
+  for (const name of ["partner__creator_research", "partner__brand_research", "partner__contact_research", "partner__youtube_search", "partner__web_answer"])
     assert.ok(capabilities.includes(name), name);
   for (const name of ["partner__crawl", "partner__crawl_read", "partner__crawl_interact"])
     assert.deepEqual(partner.capabilities.find(t => t.name === name)?.roleIds?.toSorted(), ["brand", "contact", "creator"]);
@@ -185,6 +216,11 @@ try {
     await fetch(root + "/api/conversations/" + a.id)
   ).json();
   assert.equal(history.length, 5);
+  const activityUrl = root + "/api/conversations/" + a.id + "?activity=1";
+  assert.equal((await fetch(activityUrl)).status, 404);
+  const activity = await fetch(activityUrl, {headers: {origin:root, "x-melon-workbench":"dashboard"}});
+  assert.equal(activity.status, 200);
+  assert.ok((await activity.json()).agents[0].metrics.requests >= 5);
   assert.ok(
     history.every(
       (row) => row.status === "completed" && row.conversationId === a.id,
@@ -196,6 +232,23 @@ try {
     JSON.stringify(history),
     /partnerRun|session_id|systemInstructions|deliveryId/,
   );
+  const discovery = await turn("Find bike bag advertisers in Germany.");
+  assert.match(discovery.result.sections[0].target, /Fahrradtaschen/);
+  assert.ok(discovery.result.sections[0].gaps.some(gap => gap.includes("One ad sample requested")));
+  const trace = await fetch(root + "/api/conversations/" + discovery.conversationId + "?activity=1",
+    { headers: { origin: root, "x-melon-workbench": "dashboard" } });
+  const [lead, brand] = (await trace.json()).agents;
+  assert.equal(brand.name, "brand_research");
+  assert.ok(brand.assignments.some(a => a.question.includes("Fahrradtaschen") && a.answer.includes("bounded-sample")));
+  assert.ok(!lead.tools.some(t => t.name === "ad_library"));
+  const long = await turn("Project Alder. " + "A long brief. ".repeat(480), queued[1]);
+  await turn("The latest question is which project we are discussing.", long.id);
+  const updated = await fetch(activityUrl, {headers: {origin:root, "x-melon-workbench":"dashboard"}});
+  const metrics = (await updated.json()).agents[0].metrics;
+  assert.equal(metrics.window, 16000);
+  assert.ok(metrics.compactions > 0, "Expected Eve to compact this conversation");
+  console.log("Verified native compaction and follow-up.");
+  console.log("Verified topic research in a dashboard conversation.");
   console.log("Verified queued messages and report-only projection.");
   console.log(
     "Verified three turns, restart, duplicate submission and isolated chat.",

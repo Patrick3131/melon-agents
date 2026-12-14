@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { configureProvider, configuredWindow, selectModel } from "@melon/agent-runtime";
+
+test("the deployment window applies independently to each compatible model session", t => {
+  const saved = { ...process.env };
+  t.after(() => { process.env = saved; });
+  Object.assign(process.env, {
+    OPENAI_COMPATIBLE_BASE_URL: "https://opencode.ai/zen/go/v1",
+    OPENAI_COMPATIBLE_API_KEY: "fixture",
+    OPENAI_COMPATIBLE_MODEL: "deepseek-v4.1-flash",
+    OPENAI_COMPATIBLE_CONTEXT_WINDOW: "256000",
+  });
+  const id = "openai-compatible/deepseek-v4.1-flash";
+  for (const session of ["lead", "creator", "brand", "contact", "investigator"]) {
+    const selection = selectModel(session);
+    assert.ok(typeof selection === "object");
+    assert.equal(selection.modelContextWindowTokens, 256000);
+  }
+  assert.equal(configuredWindow(id), 256000);
+  assert.equal(configuredWindow("other"), undefined);
+  for (const invalid of ["0", "nan", "-20", "2.5", "1000001"]) {
+    process.env.OPENAI_COMPATIBLE_CONTEXT_WINDOW = invalid;
+    assert.throws(() => selectModel("lead"));
+  }
+  delete process.env.OPENAI_COMPATIBLE_CONTEXT_WINDOW;
+  assert.equal(configuredWindow(id), 64000);
+});
+
+test("only OpenCode receives hashed session headers on direct and delegated requests", async t => {
+  const saved = { ...process.env };
+  const sdk = globalThis as typeof globalThis & {
+    AI_SDK_DEFAULT_PROVIDER?: { languageModel(id: string): { doGenerate(args: object): Promise<unknown> } };
+  };
+  const previous = sdk.AI_SDK_DEFAULT_PROVIDER;
+  t.after(() => {
+    process.env = saved;
+    if (previous) sdk.AI_SDK_DEFAULT_PROVIDER = previous;
+    else delete sdk.AI_SDK_DEFAULT_PROVIDER;
+  });
+  const headers: (string | null)[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    headers.push(new Headers(init.headers).get("x-opencode-session"));
+    return Response.json({ choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] });
+  });
+  const options = { prompt: [], providerOptions: { gateway: { sessionId: "conversation" } } };
+  for (const host of ["opencode.ai", "other.example"]) {
+    Object.assign(process.env, {
+      OPENAI_COMPATIBLE_BASE_URL: "https://" + host + "/v1",
+      OPENAI_COMPATIBLE_API_KEY: "fixture",
+      OPENAI_COMPATIBLE_MODEL: "demo",
+      OPENAI_COMPATIBLE_CONTEXT_WINDOW: "256000",
+    });
+    configureProvider();
+    const direct = selectModel("lead");
+    assert.ok(typeof direct === "object");
+    await direct.model.doGenerate(options);
+    const child = sdk.AI_SDK_DEFAULT_PROVIDER!.languageModel("openai-compatible/demo");
+    await child.doGenerate(options);
+    await child.doGenerate(options);
+  }
+  assert.match(headers[0]!, /^[a-f0-9]{64}$/);
+  assert.match(headers[1]!, /^[a-f0-9]{64}$/);
+  assert.notEqual(headers[0], headers[1]);
+  assert.equal(headers[1], headers[2]);
+  assert.deepEqual(headers.slice(3), [null, null, null]);
+});

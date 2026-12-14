@@ -6,6 +6,32 @@ import {
 import { delivery, emptySessionView, foldEvents, reply } from "eve/events";
 import { z } from "zod";
 
+// A dashboard run can stop outside Eve. Check ownership without overlapping
+// database reads. The caller cancels its own Eve session or specific turn.
+export function watchRun(active: (() => Promise<boolean>) | undefined, interval: number) {
+  const controller = new AbortController();
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  async function check() {
+    try {
+      const running = await active?.();
+      if (stopped) return;
+      if (!running) controller.abort();
+      else timer = setTimeout(check, interval);
+    } catch (error) {
+      if (!stopped) controller.abort(error);
+    }
+  }
+  if (active) timer = setTimeout(check, interval);
+  return {
+    signal: controller.signal,
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}
+
 // Eve 1.11 exposes retry keys on its HTTP channel, but omits them from the
 // typed JS client. Keep receipt submission here and use Eve's stream and
 // selectors for all observation. Never retry by dispatching an unkeyed turn.
@@ -73,9 +99,10 @@ export function runSession(origin: string, bearer: string) {
         if (call?.status !== "settled") continue;
         if (call.outcome !== "handled" || !call.turnId)
           throw Error("Eve delivery did not finish");
-        return reply(view, call.turnId).findLast(
+        const result = reply(view, call.turnId).findLast(
           (part) => part.kind === "result",
         )?.value;
+        return { result, view, turnId: call.turnId };
       }
       throw Error("Session ended before reply");
     },

@@ -9,7 +9,8 @@ export interface Capability {
   /** Public attribution only. Missing means the caller was not published. */
   roleIds?: string[];
   conditional?: boolean;
-  byRole?: Record<string, { description: string; schema?: FieldSchema }>;
+  /** Only fields that differ for a caller, including Eve's mounted runtime ID. */
+  byRole?: Record<string, { name?: string; description?: string; schema?: FieldSchema }>;
 }
 export interface AgentRole {
   kind?: "lead" | "delegate" | "agent";
@@ -309,3 +310,18 @@ export function redact(value: Json): Json {
     return url.href;
   });
 }
+
+export * from "./inspection";
+
+export type ChannelConversation = {
+  source: string;
+  label: string;
+  externalUrl?: string;
+};
+export type InspectedConversation = ChannelConversation & {
+  workspaceView?: string;
+  agentId: string;
+  messages: { author: "participant" | "agent"; text: string }[];
+  metrics: import("./inspection").SessionMetrics;
+  busy: boolean;
+};

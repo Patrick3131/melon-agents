@@ -7,6 +7,7 @@
   "exports": {
     ".": "./index.ts",
     "./assessment": "./assessment/invoke.ts",
+    "./slack": "./slack.ts",
     "./host": "./host.ts",
     "./assessment-instrumentation": "./assessment/instrumentation.ts",
     "./assessment-tools": "./assessment/tools.ts",
@@ -22,6 +23,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.105",
+    "ai": "7.1.5",
     "@melon/agent-contract": "*",
     "eve": "1.11.0",
     "zod": "4.6.7",

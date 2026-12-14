@@ -9,7 +9,8 @@
     "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint ."
   },
-  "exports": { ".": "./src/index.ts", "./pipeline": "./src/pipeline.ts", "./eve": "./src/eve.ts" },
+  "exports": { ".": "./src/index.ts", "./pipeline": "./src/pipeline.ts", "./eve": "./src/eve.ts", "./eve-events": "./src/eve-events.ts" },
+  "peerDependencies": { "eve": "^1.11.0" },
   "dependencies": {
     "zod": "4.6.7"
   }

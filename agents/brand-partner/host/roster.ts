@@ -11,8 +11,9 @@ type Actor = {
   principalId: string;
   attributes: Record<string, unknown>;
 };
-export function rosterScope(caller?: Actor | null): RosterScope {
-  const { team, users, channels, editors, lists } = partnershipConfig();
+export function slackMember(caller?: Actor | null) {
+  const config = partnershipConfig();
+  const { team, users, channels } = config;
   const user = String(caller?.attributes.user_id ?? "");
   const channel = String(caller?.attributes.channel_id ?? "");
   const dm = channel.startsWith("D");
@@ -22,14 +23,19 @@ export function rosterScope(caller?: Actor | null): RosterScope {
     caller?.authenticator !== "slack-webhook" ||
     caller.principalId !== "slack:" + team + ":" + user ||
     !users.includes(user) ||
+    !/^[DCG][A-Z0-9]+$/.test(channel) ||
     (!dm && !channels.includes(channel))
   )
-    throw new Error("Unapproved roster context");
+    throw new Error("Unapproved Slack context");
+  return { user, dm, channel, team, config };
+}
+
+export function rosterScope(caller?: Actor | null): RosterScope {
+  const { user, dm, channel, team, config } = slackMember(caller);
+  const { lists, directory } = config;
   const grants = z.record(z.string(), z.array(slug)).parse(JSON.parse(lists));
   return {
-    actor: user,
-    editor: dm && editors.includes(user),
     lists: grants[dm ? user : channel] ?? [],
-    root: join(partnershipConfig().directory, "partner-workspace", team),
+    root: join(directory, "partner-workspace", team),
   };
 }

@@ -1,3 +1,3 @@
-import { defineInstructions } from "eve/instructions";
-import { specialistPrompt } from "../../lib/prompt";
-export default defineInstructions({ content: specialistPrompt("creator") });
+import { researcherInstructions } from "../../lib/researcher";
+
+export default researcherInstructions("creator");

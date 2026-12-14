@@ -5,37 +5,14 @@ export default defineEval({
   async test(t) {
     const session = await t.session({
       stubs: [
-        {
-          id: "identity",
-          tool: "partner__discover_identity",
-          outcome: { response: { channels: [], web: "No further matches" } },
-        },
-        {
-          id: "research",
-          tool: "partner__research_partnership",
-          outcome: {
-            response: {
-              candidates: null,
-              results: [
-                {
-                  role: "brand",
-                  target: "trail.example",
-                  sources: [],
-                  gaps: ["No source authenticated the sender"],
-                  findings: [],
-                  concerns: ["Paid usage period unspecified"],
-                },
-              ],
-            },
-          },
-        },
+        { id: "brand", tool: "partner__brand_research", outcome: { response: "Paid usage duration is unspecified. The sender is unconfirmed." } },
       ],
     });
     const first = await session.send(
       "Research this inbound request from trail.example in GB. They want a hiking Reel with paid usage. Draft a short reply asking about the usage period. Do not send.",
     );
     first.expectOk();
-    first.calledTool("partner__research_partnership", { count: 1 });
+    first.calledTool("partner__brand_research", { count: 1 });
     first.messageIncludes("usage");
     const second = await session.send(
       "Shorten that draft to one sentence. Keep the usage question.",

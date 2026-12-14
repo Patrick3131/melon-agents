@@ -70,6 +70,10 @@ async function connect(): Promise<Query> {
     agent TEXT NOT NULL, subject TEXT NOT NULL, delivery TEXT, turn TEXT,
     UNIQUE(conversation,turn)
   )`);
+  await query(`CREATE TABLE IF NOT EXISTS melon_channel_sessions (
+    id TEXT PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT NOT NULL,
+    address TEXT NOT NULL, updated TEXT NOT NULL, UNIQUE(agent, session_id)
+  )`);
   return query;
 }
 export async function sql(stmt: string, args: Param[] = []) {
@@ -141,16 +145,15 @@ export async function listConversations(agent: string, field: string) {
     };
   });
 }
-export async function listRuns(conversation?: string) {
-  const rows = await sql(
-    `SELECT t.conversation AS "conversationId",t.subject,t.turn AS "turnId",r.id,r.agent AS "agentId",r.name AS "agentName",COALESCE(c.status,r.status) AS status,r.created AS "createdAt"
+export const runSummaries = `SELECT t.conversation AS "conversationId",t.subject,t.turn AS "turnId",r.id,r.agent AS "agentId",r.name AS "agentName",COALESCE(c.status,r.status) AS status,r.created AS "createdAt"
      FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id LEFT JOIN melon_resumptions m ON m.source=r.id
      LEFT JOIN melon_runs c ON c.id=m.continuation
-     WHERE NOT EXISTS (SELECT 1 FROM melon_resumptions x WHERE x.continuation=r.id)
-     ${conversation ? "AND t.conversation=$1 ORDER BY r.created ASC" : "ORDER BY r.created DESC LIMIT 200"}`,
-    conversation ? [conversation] : [],
-  );
-  return rows;
+     WHERE NOT EXISTS (SELECT 1 FROM melon_resumptions x WHERE x.continuation=r.id)`;
+
+export async function listRuns(conversation?: string) {
+  return sql(runSummaries + (conversation
+    ? " AND t.conversation=$1 ORDER BY r.created ASC"
+    : " ORDER BY r.created DESC,r.id DESC LIMIT 200"), conversation ? [conversation] : []);
 }
 export async function readRun(id: string) {
   const [row] = await sql(base + " WHERE r.id=$1", [id]);

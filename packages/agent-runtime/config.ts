@@ -34,5 +34,9 @@ export function contextWindowTokens() {
   const value = Number(process.env.OPENAI_COMPATIBLE_CONTEXT_WINDOW ?? 64000);
   if (!Number.isSafeInteger(value) || value <= 0)
     throw Error("OPENAI_COMPATIBLE_CONTEXT_WINDOW must be a positive token count.");
+  const endpoint = openAICompatibleConfig();
+  if (value > 1_000_000 && endpoint?.modelId === "deepseek-v4.1-flash" &&
+      new URL(endpoint.baseURL).origin === "https://opencode.ai")
+    throw Error("The OpenCode Go DeepSeek V4.1 Flash window cannot exceed 1,000,000 tokens.");
   return value;
 }

@@ -1,3 +1,4 @@
+import { withWorkspace } from "@melon/agent-runtime/workspace";
 import { selectedModelId } from "@melon/agent-runtime";
 import { z } from "zod";
 import { auditProviderTools } from "./agent/lib/tool-catalog";
@@ -26,7 +27,7 @@ const [lead, investigator] = [
     description:
       "Finds ads and decides which destinations to check together. It can finish alone or call the delegate tool to assign a question and specific destinations.",
     scope: "Can see all destinations and saved evidence. Responsible for the final report.",
-    systemInstructions: auditInstructions + assessmentPolicy,
+    systemInstructions: withWorkspace(auditInstructions) + assessmentPolicy,
     runtimeContext: "The lead receives the requested domains or retry inventory. " + scenarioInstructions,
   },
   {
@@ -38,7 +39,7 @@ const [lead, investigator] = [
       "Eve starts an investigator session for each assignment. It saves findings and returns a summary to the lead.",
     scope:
       "Receives the question, assigned targets and access to their evidence. It cannot see the lead’s conversation, discover ads or delegate further.",
-    systemInstructions: childInstructions + assessmentPolicy,
+    systemInstructions: withWorkspace(childInstructions) + assessmentPolicy,
     runtimeContext:
       "The investigator receives only the objective and assigned inventory. " + scenarioInstructions,
   },

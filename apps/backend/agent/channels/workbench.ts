@@ -1,6 +1,8 @@
 import { defineChannel, GET, POST } from "eve/channels";
 import { getRun, start } from "eve/workflow/api";
 import { z } from "zod";
+import { historyQuery, runHistory } from "../../src/runs/history";
+import { channelList, inspectChannel } from "../../src/conversations";
 import { workspaceRequest } from "../../src/workspace/api";
 import { mountedName } from "@melon/agent-contract/eve";
 import { publicDefinition } from "../../src/eve-catalog";
@@ -46,16 +48,31 @@ export default defineChannel({
         notices: [...(definition.catalogNotice ? [definition.catalogNotice] : []), ...(providers?.notices ?? [])],
       });
     }),
-    GET("/api/runs", async req => json(await listRuns(new URL(req.url).searchParams.get("conversation") ?? undefined))),
+    GET("/api/runs", async req => {
+      const params = new URL(req.url).searchParams;
+      if (!params.has("page")) return json(await listRuns(params.get("conversation") ?? undefined));
+      const query = historyQuery.safeParse(Object.fromEntries(params));
+      if (!query.success) return json({ error: "Invalid run history filters" }, 400);
+      const chats = Array.from(catalog.values()).filter(a => a.definition.conversation).map(a => a.definition.id);
+      return json(await runHistory(query.data, chats));
+    }),
     GET("/api/conversations", async req=>{
       const agent=catalog.get(new URL(req.url).searchParams.get("agent") ?? "")?.definition;
-      return agent?.conversation ? json(await listConversations(agent.id,agent.conversation.field)) : missing();
+      if (!agent?.conversation) return missing();
+      const rows = await listConversations(agent.id,agent.conversation.field);
+      const channels = await channelList(req, agent.id);
+      return json([...rows, ...channels].sort((a,b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,200));
     }),
-    GET("/api/conversations/:id", async (_req,{params})=>{
+    GET("/api/conversations/:id", async (req,{params})=>{
       const rows = await readConversation(params.id!);
-      if (rows.length) return json(rows);
+      if (rows.length) {
+        if (new URL(req.url).searchParams.get("activity") === "1")
+          return await inspectChannel(req, params.id!, rows[0]!.agentId) ?? missing();
+        return json(rows);
+      }
       const old = await readRun(params.id!);
-      if (!old || old.conversationId || !catalog.get(old.agentId)?.definition.conversation) return missing();
+      if (!old) return await inspectChannel(req, params.id!) ?? missing();
+      if (old.conversationId || !catalog.get(old.agentId)?.definition.conversation) return missing();
       return json([old]);
     }),
     GET("/api/runs/:id", async (req, { params }) => {

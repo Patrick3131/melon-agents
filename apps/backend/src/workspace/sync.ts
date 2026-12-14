@@ -123,6 +123,14 @@ export async function reconcile(
 export type WorkspaceResolver = (
   session: Pick<HookContext["session"], "id" | "auth" | "parent">,
 ) => Promise<DocumentGrant | null>;
+// A read-only scratch file must never become a pending shared edit. Keep
+// existing writable session bindings stable across the upgrade.
+export function workingScope(grant: DocumentGrant | null) {
+  if (!grant) return "";
+  const key = JSON.stringify([grant.agent, grant.audience]);
+  return grant.writable ? key : "read-only:" + key;
+}
+
 export function workspaceHooks(
   resolve: WorkspaceResolver,
   delegates: string[] = [],
@@ -131,7 +139,7 @@ export function workspaceHooks(
   async function sync(ctx: HookContext, save: boolean) {
     const grant = await resolve(ctx.session);
     const previous = working.get();
-    const scope = grant ? JSON.stringify([grant.agent, grant.audience]) : "";
+    const scope = workingScope(grant);
     if (previous.scope && previous.scope !== scope) {
       ctx.end("Workspace access changed");
       throw new DocumentError(403);
@@ -139,10 +147,7 @@ export function workspaceHooks(
     if (!grant) return;
     const store = documents(async () => {
       const current = await resolve(ctx.session);
-      return current?.agent === grant.agent &&
-        current.audience === grant.audience
-        ? current
-        : null;
+      return workingScope(current) === scope ? current : null;
     });
     if (!previous.scope && grant.writable && guides)
       await store.initialize(guides(grant.agent));
@@ -150,7 +155,7 @@ export function workspaceHooks(
       await ctx.getSandbox(),
       store,
       previous.files,
-      save,
+      save && grant.writable,
     );
     working.update(() => ({ scope, files }));
     if (conflicts.length) ctx.emitData("workspace-conflict", { conflicts });
@@ -182,11 +187,7 @@ export function workspaceHooks(
             : null;
           if (!base) return;
           const current = await resolve(ctx.session);
-          if (
-            !current ||
-            snapshot.scope !== JSON.stringify([current.agent, current.audience])
-          )
-            return;
+          if (!current || snapshot.scope !== workingScope(current)) return;
           const live = await (await ctx.getSandbox()).readBinaryFile({ path });
           if (
             live &&

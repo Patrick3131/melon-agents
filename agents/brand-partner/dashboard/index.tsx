@@ -1,7 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import type { Json } from "@melon/agent-contract";
-import type { Result, Section } from "../contracts";
+import type { Result, Packet } from "../contracts";
 import "./partner.css";
 
 const titles = {
@@ -18,7 +18,7 @@ function providerName(name: string) {
     .replace("web search searxng", "Web search")
     .replace(/^./, (c) => c.toUpperCase());
 }
-function Sources({ section: s }: { section: Section }) {
+function Sources({ section: s }: { section: Packet }) {
   const [picked, pick] = useState("");
   const providers = [...new Set(s.sources.map((item) => item.provider))];
   return (
@@ -27,22 +27,6 @@ function Sources({ section: s }: { section: Section }) {
         <h4>{titles[s.role]}</h4>
         <span>{s.target}</span>
       </div>
-      {s.findings.map((item, i) => (
-        <div className="bp-finding" key={i}>
-          {item.claim}{" "}
-          {item.evidence.map((id) => {
-            const source = s.sources.find((v) => v.id === id);
-            return source ? (
-              <a key={id} href={source.url} target="_blank" rel="noreferrer" title={source.title}>
-                {providerName(source.provider)} ↗
-              </a>
-            ) : null;
-          })}
-        </div>
-      ))}
-      {s.concerns.map((c) => (
-        <p key={c}>{c}</p>
-      ))}
       {providers.length > 1 && (
         <div className="bp-filter">
           {["", ...providers].map((p) => (
@@ -52,7 +36,7 @@ function Sources({ section: s }: { section: Section }) {
           ))}
         </div>
       )}
-      {!s.sources.length && <p>No public matches returned. Confirm the profile or try another market.</p>}
+      {!s.sources.length && <p>No source links returned.</p>}
       {s.sources
         .filter((v) => !picked || picked === v.provider)
         .map((v) => (

@@ -121,7 +121,7 @@ test("only reviewed application system prompts appear, separately from usage gui
 });
 
 test("audit sessions publish both system prompts and exclude partnership specialists", () => {
-  const view = info(["audit__assessment", "audit__delegate", "partner__discover_identity", "partner__research_partnership"]);
+  const view = info(["audit__assessment", "audit__delegate", "partner__roster"]);
   const mixed = {
     ...view,
     subagents: { ...view.subagents, local: [...view.subagents.local, { name: "audit__investigator" }] },
@@ -133,7 +133,7 @@ test("audit sessions publish both system prompts and exclude partnership special
   );
   assert.ok(def.capabilities?.some(t => t.name === "audit__delegate"));
   assert.ok(def.roles?.every((r) => r.systemInstructions?.includes("submit_assessment")));
-  assert.ok(!def.capabilities?.some((t) => t.name === "partner__research_partnership"));
+  assert.ok(!def.capabilities?.some((t) => t.name.startsWith("partner__")));
   assert.ok(
     !projectEve(agent.definition, agent.eve!, mixed).roles?.some((r) => r.id === "investigator"),
   );
@@ -153,8 +153,9 @@ test("workspace tools are conditional and shared by registered host roles", () =
   assert.equal(def.workspace, true);
   for (const name of ["bash", "read_file", "write_file", "edit_file", "grep", "glob"]) {
     const tool = def.capabilities?.find((t) => t.name === name);
-    assert.deepEqual(tool?.roleIds, ["coordinator"]);
-    assert.deepEqual(def.capabilities?.find(t => t.name === "partner__" + name)?.roleIds, ["brand"]);
+    assert.deepEqual(tool?.roleIds, ["coordinator", "brand"]);
+    assert.deepEqual(tool?.byRole, { brand: { name: "partner__" + name } });
+    assert.equal(def.capabilities?.filter(t => t.name.split("__").at(-1) === name).length, 1);
     assert.ok(tool?.conditional && tool.schema?.properties);
   }
 });
@@ -170,4 +171,47 @@ test("Studio and the product catalog discover the same native specialists and to
   assert.deepEqual(lead.capabilities?.map(tool => tool.name), ["new_tool"]);
   assert.equal(lead.workspace, false);
   assert.equal(JSON.stringify(lead).includes("fixture-private"), false);
+});
+
+test("published prompts reference local tool names across mounts", () => {
+  const view = info(["files"]);
+  const local = ["brand", "contact", "creator"].map(role => ({
+    ...view.subagents.local[0]!, name: "partner__" + role + "_research",
+  }));
+  const def = projectEve(agent.definition, agent.eve!, {
+    ...view, subagents: { ...view.subagents, local },
+  });
+  for (const role of def.roles!) {
+    assert.doesNotMatch(role.systemInstructions!, /partner__|when file tools are available|when you have write access/i);
+    assert.match(role.systemInstructions!, /\/workspace\/documents/);
+  }
+  const contact = def.roles!.find(role => role.id === "contact")!.systemInstructions!;
+  for (const name of ["contact_enrichment", "verify_email", "crawl_interact"]) {
+    const installed = agent.definition.capabilities?.some(tool => tool.name === name);
+    assert.equal(contact.includes(name), Boolean(installed), name);
+  }
+});
+
+test("research providers are available only on specialist roles", () => {
+  const view = projectEve(agent.definition, agent.eve!, info());
+  for (const name of ["web_answer", "web_search_searxng", "youtube_search", "youtube_channel", "social_profile"]) {
+    const matches = (view.capabilities ?? []).filter(t => t.name === "partner__" + name);
+    assert.equal(matches?.length, 1, name);
+    assert.deepEqual(matches[0].roleIds, ["brand"]);
+    assert.ok(matches[0].schema?.properties);
+  }
+  assert.ok(!view.capabilities?.some(t => t.name === "partner__discover_identity"));
+});
+
+test("dynamic researchers appear once on the coordinator with Eve continuation inputs", () => {
+  const snapshot = info();
+  const child = { ...snapshot.subagents.local[0]!, configResolver: { ...snapshot.subagents.local[0]!, slug: "brand_research" } };
+  const view = projectEve(agent.definition, agent.eve!, {
+    ...snapshot, subagents: { ...snapshot.subagents, local: [child] },
+  });
+  const matches = view.capabilities?.filter(tool => tool.name === "partner__brand_research");
+  assert.equal(matches?.length, 1);
+  assert.deepEqual(matches[0].roleIds, ["coordinator"]);
+  assert.deepEqual(matches[0].schema?.required, ["message"]);
+  assert.ok(Object.hasOwn(matches[0].schema?.properties as object, "taskId"));
 });

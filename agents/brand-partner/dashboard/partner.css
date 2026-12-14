@@ -121,17 +121,6 @@
   font-size: 13px;
   color: var(--muted);
 }
-.bp-finding {
-  margin: 12px 0;
-}
-.bp-finding a {
-  font-size: 12px;
-  padding: 2px 6px;
-  background: var(--tint);
-  border-radius: 5px;
-  display: inline-block;
-  margin: 2px;
-}
 .bp-gaps {
   margin-top: 20px;
   color: var(--muted);

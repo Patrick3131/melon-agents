@@ -1,4 +1,5 @@
 import "./internal-key.mjs";
+import { localRecoveryOptions } from "./local-recovery.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +11,7 @@ execFileSync(process.execPath, ["--import", "tsx", "scripts/compose.ts", "build"
 process.env.MELON_WORKBENCH = "local";
 const port = process.env.PORT || "3211";
 process.env.WORKFLOW_LOCAL_BASE_URL ??= "http://127.0.0.1:" + port;
+process.env.NODE_OPTIONS = localRecoveryOptions(process.env);
 const { installations } = await import("../src/installation.ts");
 for (const entry of installations) void entry.dev?.(port);
 process.argv = [process.execPath, cliPath, "start", "--host", "127.0.0.1", "--port", port];

@@ -101,12 +101,11 @@ export default slackChannel({
   api: { apiBaseUrl: partnershipConfig().simulator },
   onAppMention: admit,
   onDirectMessage: admit,
-  onAnswers: (ctx, s) =>
-    ctx.slack.channelId.startsWith("D") &&
-    ctx.defaultAuth.principalId ===
-      "slack:" + partnershipConfig().team + ":" + s.user.id &&
-    partnershipConfig().users.includes(s.user.id) &&
-    partnershipConfig().editors.includes(s.user.id)
+  onAnswers: (ctx, s) => {
+    const team = partnershipConfig().team;
+    return permitted(team, ctx.slack.channelId, s.user.id) &&
+      ctx.defaultAuth.principalId === "slack:" + team + ":" + s.user.id
       ? { auth: ctx.defaultAuth }
-      : null,
+      : null;
+  },
 });

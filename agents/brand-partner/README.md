@@ -1,41 +1,66 @@
 # Brand Partnerships
 
-Should you pitch this brand, take the meeting or ask for better terms? Brand Partner helps creators and agencies research the opportunity and prepare a reply.
+Brand Partner helps creators and agencies decide which brands to approach, what to pitch and who to contact. Start with a creator even if you have no brand in mind. It can also evaluate an incoming offer or help you prepare for a meeting.
 
-![A camera and a creator’s outdoor video come together in a draft partnership pitch.](assets/brand-partner.webp)
+![A creator filming on her phone sends a paper plane toward an outdoor brand’s storefront.](assets/brand-partner.webp)
 
-DM **Brand Partner** in Slack or mention it in an approved channel. Start with a name, a profile link or a redacted offer. The coordinator finds public sources and asks for missing details that could change its advice.
+DM **Brand Partner** in Slack or mention it in an approved channel. Start with a link, a name or a redacted offer. The agent researches public sources and asks for clarification when it matters.
 
-## What to ask
+The coordinator can ask a creator, brand or contact researcher for help. Follow up in the same thread to go deeper, for example “Which of those brands has sponsored a cooking series before?” Open Activity to inspect each assignment and its sources.
 
-| When you need to… | Try asking |
-| --- | --- |
-| Pitch your own channel | “I have 3,000 subscribers. Which hiking video should I show a camera sponsor? Suggest a segment for my next trip.” |
-| Prepare outbound outreach | “Compare James Popsys’s YouTube videos with Peak Design’s recent UK ads. Find an angle they haven’t covered and draft a short email.” |
-| Choose from an agency roster | “Who fits this brief? Compare past sponsors, flag possible conflicts and tell me which audience figures we still need.” |
-| Find the right person | “Who handles creator partnerships in Germany? Find a published work email, a relevant LinkedIn profile or the official application page.” |
-| Prepare for a meeting | “What is the brand promoting? Show me two past collaborations and three questions to ask on tomorrow’s call.” |
+## Onboard a creator in Slack
 
-## Example inbound offer
+> We’ve signed Tess at @tinyloaves. Add her to the roster, review her bread videos and tell us which brands to approach first.
 
-> A brand offered me a backpack for one Reel and six months of paid usage. How should I respond?
+The shared roster links to creator profiles. Ask in a channel or DM to add or remove a creator. Removing someone keeps their research. A profile review alone leaves membership unchanged.
 
-**Example recommendation** · Clarify the advertising rights before agreeing. The brand hasn’t specified an ad budget or where it will run the Reel.
+A disclosed collaboration could lead to a renewal. A flour brand advertising a new product could be a new prospect. Ask for the strongest pitch for each, what evidence supports it and which terms still need checking.
 
-**Draft reply**
+## From a creator to a meeting
 
-> Thanks for thinking of me! Could you share which platforms and countries the ads would run in, whether you’d run them from my account, and your budget for the six-month license? I can then quote production and paid usage separately.
+Try this fictional conversation in Slack. Mention **Brand Partner** on each turn.
 
-## How it works
+> Laura films her bike commute. Find three brands advertising bike bags in Germany and link their ads. What could she show that the ads leave out?
 
-![The coordinator selects creator, brand and contact researchers as needed, then combines their evidence into a pitch brief.](assets/partnership-flow.png)
+The agent can search for terms like *Fahrradtaschen*, separate retailers from product brands and check how each brand has worked with creators. A shortlist might include a waterproof bag with a simple idea for Laura to unpack it after a rainy ride. An active ad shows promotion in a market. The buyer’s budget and interest in a creator still need confirmation.
 
-Researchers can check YouTube, social posts, Reddit, websites and ad libraries. Ask for sources or a fresh check in the same thread. Mention the app on each channel follow-up.
+> Who on our team has already approached the second brand?
 
-Public posts can’t confirm private audience analytics. An email check can’t authenticate a sender. Review drafts yourself. The agent never sends outreach or accepts deals.
+If a teammate recorded a pitch for another creator, the agent can suggest who to speak to before sending another email. To save a team update in a DM or approved channel, say “Remember that Sarah pitched Max to the second brand on 10 December. They asked us to follow up in January.”
+
+> We have a call on Friday. What changed since Sarah’s pitch? What should I ask?
+
+The agent can compare dated notes with current campaigns and suggest a question. Without earlier evidence it can give a current snapshot. It cannot see unrecorded conversations.
+
+## Example pitch
+
+> I film my daily bike commute. Is this bag brand worth pitching? Look at my posts and their UK campaigns. What could I show them?
+
+![Fictional example. A commuter’s candid gear tests and a brand’s waterproof pack campaign inspire a pitch to unpack the bag on camera after a rainy ride.](assets/partnership-flow.png)
+
+In this fictional example, the brand features a waterproof pack in UK ads and a disclosed paid collaboration. Rain protection could be a priority. Whether the brand has budget for another creator is a question for the meeting.
+
+**Draft for the cycling partnerships team**
+
+> Hi, I film my commute and keep getting asked how I protect my laptop in the rain. I’d love to try your waterproof pack on a wet ride, then unpack it on camera in one take. Would that kind of real-world test fit your next campaign?
+
+## Other ways to use it
+
+- **Creator research** · “What do people come to my channel for? Use a few posts to show which products would fit my voice and which would feel forced.”
+- **Small creators** · “My audience is small. Could I pitch a product demo the brand could license for its own ads?”
+- **Inbound offers** · “They offered a backpack for a Reel and six months of ad usage. What should I clarify before quoting?”
+- **Roster matching** · “Who fits this brief? Flag potential conflicts and audience assumptions we need to verify.”
+- **Meeting prep** · “What are they promoting lately? Which creator posts disclose paid partnerships, and what should we ask on the call?”
+- **Outreach** · “Find the UK partnerships lead. A public LinkedIn profile or official application page works if there’s no published work email.”
+
+Mention the app in the same channel thread to revisit research or refine a draft. You send the outreach.
+
+## Optional extensions
+
+The shared Markdown notes work without a CRM. If your agency already tracks outreach in Google Sheets, a read-only lookup could replace the manual history. Other possible extensions include Streak or ClickUp for previous pitches, selected Gmail messages for inbound review and CreatorsJet for audience insights. These connectors are proposed extensions.
 
 ## Try it locally
 
-Follow the [dashboard and Slack setup](OPERATIONS.md#run-locally), then open [Conversations](http://127.0.0.1:3210/chat/brand-partner) and try the [example question](examples/input.json). [Research providers](../../packages/tool-providers/README.md#research-specialists) and models can incur uncapped charges.
+Follow the [setup guide](OPERATIONS.md#run-locally), open [Chats](http://127.0.0.1:3210/chat/brand-partner) and try the [example question](examples/input.json). [Research providers](../../packages/tool-providers/README.md#research-specialists) and models can incur uncapped charges.
 
-Threads in one Slack channel can reuse saved research. DMs have separate files. Editors approve roster changes in DMs. Share rosters only with people cleared to read every profile. Keep commercial terms out of shared notes. See [roster permissions](OPERATIONS.md) and [test the installation](../../deployment/EVE_RUNTIME.md#test-an-installation) before expanding access.
+DMs and approved channels use the same team files. Everyone with workspace access can see saved research and outreach notes. The DM conversation stays separate. See [Slack and roster permissions](OPERATIONS.md) before connecting a team.

@@ -3,25 +3,7 @@ import { z } from "zod";
 import { DocumentError, documents } from "./documents";
 import { sql } from "../store";
 import { installations } from "../installation";
-import { workbenchMode } from "../config";
-
-function operator(request: Request) {
-  const mode = workbenchMode();
-  if (mode !== "local" && mode !== "private") throw new DocumentError(403);
-  const url = new URL(request.url);
-  if (
-    mode === "local" &&
-    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
-  )
-    throw new DocumentError(403);
-  if (
-    request.headers.get("origin") !== url.origin ||
-    request.headers.get("x-melon-workbench") !== "dashboard" ||
-    request.headers.get("sec-fetch-site") === "cross-site"
-  )
-    throw new DocumentError(403);
-  return mode;
-}
+import { operator } from "../operator";
 
 const headers = {
   "cache-control": "private, no-store",
@@ -32,6 +14,7 @@ const json = (value: unknown, status = 200) =>
 export async function workspaceRequest(request: Request, agent: string) {
   try {
     const mode = operator(request);
+    if (!mode) throw new DocumentError(403);
     const url = new URL(request.url);
     const params = url.searchParams;
     const write = request.method === "POST";

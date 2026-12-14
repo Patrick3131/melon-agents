@@ -15,9 +15,6 @@ export function partnershipConfig() {
     channels: (process.env.PARTNER_SLACK_CHANNELS || "")
       .split(",")
       .filter(Boolean),
-    editors: (process.env.PARTNER_SLACK_EDITORS || "")
-      .split(",")
-      .filter(Boolean),
   };
 }
 

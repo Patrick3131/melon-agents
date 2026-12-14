@@ -1,6 +1,8 @@
 import { defineAgent } from "eve";
 import { storage } from "../src/config";
-import { model } from "@melon/agent-runtime";
+import { model, configureProvider } from "@melon/agent-runtime";
+
+configureProvider();
 export default defineAgent({
   model,
   // Expose file tools only through the authenticated workspace resolver.

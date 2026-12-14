@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-export function modelReply(input, res, response) {
+export function modelReply(input, res, response, promptTokens = 2) {
   const id = randomUUID(),
     tool = Array.isArray(response);
   const msg = {
@@ -32,7 +32,7 @@ export function modelReply(input, res, response) {
         finish_reason: tool ? "tool_calls" : "stop",
       },
     ],
-    usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 },
+    usage: { prompt_tokens: promptTokens, completion_tokens: 2, total_tokens: promptTokens + 2 },
   };
   res.setHeader(
     "Content-Type",

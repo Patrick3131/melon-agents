@@ -1,13 +1,11 @@
 import example from "./examples/input.json" with { type: "json" };
 import { partnerInstructions, specialistPrompt } from "./agent/lib/prompt";
-import { capabilities } from "./agent/lib/research";
+import { capabilities, descriptions } from "./agent/lib/research";
 import { defineAgent, type RunContext } from "@melon/agent-contract";
-import { readerTools, editorTools } from "./agent/lib/roster";
+import { readerTools } from "./agent/lib/roster";
 import {
   role,
   specialistName,
-  discover_identity,
-  research_partnership,
   launch,
   memo,
   type Launch,
@@ -20,11 +18,11 @@ export function brandPartner(execute: (request: Launch, context: RunContext) => 
     meta: {
       id: "brand-partner",
       capabilities,
-      conversation: { field: "question", placeholder: "Share a creator link, brand name or redacted brief. What would you like to decide?" },
+      conversation: { field: "question", placeholder: "Find brands for a creator, check an offer or prepare for a meeting. A link, market or redacted brief helps." },
       name: "Brand Partnerships",
       version: "0.1.0",
       description:
-        "Evaluate a brief, compare creators or prepare a pitch with linked evidence. Use public or redacted information in the shared workbench.",
+        "Find relevant advertisers for a creator, assess an offer or prepare for a meeting. Use public or redacted information in the shared workbench.",
       instructions:
         "Mention the assistant in Slack or send a DM. Start with a name, a profile link or an inbound message. The assistant finds the public sources. Review any draft before sending.",
       entryPoints: [
@@ -32,27 +30,21 @@ export function brandPartner(execute: (request: Launch, context: RunContext) => 
           channel: "Slack",
           description: "Mention the assistant in a configured channel or DM.",
         },
-        { channel: "Dashboard", description: "Start a chat in Conversations with public or redacted details." },
+        { channel: "Dashboard", description: "Start a chat in Chats with public or redacted details." },
       ],
     },
     eve: {
       mount: "partner",
       dynamicTools: {
-        discover_identity: { discover_identity: discover_identity },
-        research_partnership: { research_partnership: research_partnership },
         roster: { roster: readerTools.roster },
-        save_creator: {
-          save_creator: editorTools.save_creator,
-          private_context: editorTools.private_context,
-        },
       },
       lead: {
         systemInstructions: partnerInstructions,
         name: "Partnership coordinator",
         runtimeContext:
-          "Each turn also includes the current request and available conversation context. Slack permissions determine which private tools are available.",
+          "Each turn also includes the current request and available conversation context. DMs and approved channels use the same team files.",
         scope:
-          "Chooses the research sources and specialists. Roster access depends on Slack permissions. Only editors in a direct message can review private records or approve changes.",
+          "Connects creator and brand evidence to a pitch, meeting or offer. Slack threads share the Markdown roster, research and outreach notes. Optional roster imports are read-only.",
       },
       subagents: Object.fromEntries(
         role.options.map((id) => [
@@ -60,19 +52,18 @@ export function brandPartner(execute: (request: Launch, context: RunContext) => 
           {
             id,
             name: id[0].toUpperCase() + id.slice(1) + " researcher",
+            description: descriptions[id],
             systemInstructions: specialistPrompt(id),
             runtimeContext:
               "The coordinator supplies public identifiers, focus, optional source selection and any previously collected evidence.",
-            scope:
-              "This specialist directly researches " +
-              {
-                brand:
-                  "web and Reddit discussions, YouTube, social posts, advertising campaigns in configured libraries",
-                creator:
-                  "portfolio links, social posts, YouTube, transcripts, web, Reddit and advertiser campaigns",
-                contact: "Public pages, business contacts, optional Hunter enrichment and Cheap Verifier email checks, LinkedIn profiles and official programs.",
-              }[id] +
-              ". Source selection can narrow the available tools for a request.",
+            scope: {
+              brand:
+                "Discovers advertisers by topic and market. Checks current products and messages against campaign pages, social posts and ad samples. Looks for evidence of past creator partnerships.",
+              creator:
+                "Uses examples from the creator’s own channels to understand their voice, recurring themes and how a product could fit.",
+              contact:
+                "Checks public professional profiles and official programs, with optional Hunter enrichment and Cheap Verifier email checks.",
+            }[id],
           },
         ]),
       ),

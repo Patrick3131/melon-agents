@@ -1,11 +1,11 @@
 import partner from "../extension";
 import { defineDynamic, defineTool } from "eve/tools";
-import { roster, readerTools } from "../lib/roster";
+import { importedProfiles, readerTools } from "../lib/roster";
 const action = defineTool({
   ...readerTools.roster,
-  async execute({ list }, ctx) {
+  async execute({ list, brand }, ctx) {
     const scope = partner.config.rosterScope(ctx.session.auth.current);
-    return { lists: scope.lists, profiles: roster(scope, list) };
+    return importedProfiles(scope, list, brand);
   },
 });
 

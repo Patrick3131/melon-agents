@@ -254,7 +254,8 @@ try {
       z.object({ answer: z.string() }),
       AbortSignal.timeout(20000),
     );
-    assert.deepEqual(answer, { answer: "Only once" });
+    assert.deepEqual(answer.result, { answer: "Only once" });
+    assert.ok(answer.turnId);
   }
   assert.equal(count, onceCount + 1);
   phase = "write";

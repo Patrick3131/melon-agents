@@ -2,55 +2,35 @@ import { defineEval } from "eve/evals";
 
 export default defineEval({
   description:
-    "A small creator prepares a pitch and then a meeting question from the same material.",
+    "A creator connects their trail series to a promoted product and checks the brand’s priorities in a meeting.",
   async test(t) {
     const session = await t.session({
       stubs: [
-        {
-          id: "identity",
-          tool: "partner__discover_identity",
-          outcome: { response: { channels: [], web: "No further matches" } },
-        },
-        {
-          id: "review",
-          tool: "partner__research_partnership",
-          outcome: {
-            response: {
-              candidates: null,
-              results: [
-                {
-                  role: "brand",
-                  target: "trail.example",
-                  sources: [],
-                  gaps: ["No campaign was verified"],
-                  findings: [],
-                  concerns: [],
-                },
-                {
-                  role: "creator",
-                  target: "Sam",
-                  sources: [],
-                  gaps: ["No verified audience breakdown"],
-                  findings: [],
-                  concerns: [],
-                },
-              ],
-            },
-          },
-        },
+        { id: "brand", tool: "partner__brand_research", outcome: { response: "A UK ad promotes a rain cover for backpacks. https://trail.example/rain-cover" } },
+        { id: "creator", tool: "partner__creator_research", outcome: { response: "Sam takes a train to a trailhead and hikes back. https://www.youtube.com/@sam-example" } },
       ],
     });
     const first = await session.send(
-      "Research trail.example and Sam (https://www.youtube.com/@sam-example) together in one request. I have a small hiking channel and want to pitch them an authentic trail demo. Give one short draft that avoids reach claims. No additional searches.",
+      "Research trail.example and Sam (https://www.youtube.com/@sam-example) together in one request. I’m Sam. Pitch a product demo in my usual series in a short draft. Avoid reach claims. No additional searches.",
     );
     first.expectOk();
-    first.calledTool("partner__research_partnership");
-    first.messageIncludes(/hiking|trail|demo/i);
+    first.calledTool("partner__brand_research");
+    first.calledTool("partner__creator_research");
+    first.messageIncludes(/\b(train|rail)/i);
+    first.messageIncludes(/\b(rain|downpour|pack cover)/i);
     const second = await session.send(
-      "Now make this a single meeting question about success metrics. Use only what we have.",
+      "Lea pitched another creator, Robin, on Friday. Draft one question for the brand to check whether the advertised product is a priority. Use only what we have.",
     );
     second.expectOk();
     second.usedNoTools();
-    second.messageIncludes(/success|measure|metric|outcome/i);
+    second.messageIncludes(/\b(rain|pack cover)/i);
+    second.messageIncludes(/^(?!.*\b(?:Lea|Robin)\b).*\?/is);
+    const update = await session.send(
+      "My previous UK notes were about hiking boots. Recheck trail.example's current UK promotions for my meeting using fresh research. What should I ask now?",
+    );
+    update.expectOk();
+    update.calledTool("partner__brand_research");
+    update.messageIncludes(/rain|pack cover/i);
+    update.messageIncludes(/\?/);
   },
 });
