@@ -1,0 +1,199 @@
+import type { AgentInfoResult } from "eve/client";
+import type { Agent, AgentRole, Capability, Definition } from "./index";
+import { z } from "zod";
+
+const label = (name: string) =>
+  name.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+// Eve reports full names for installed slots, but cannot list the individual
+// tools returned by a permission-dependent resolver without executing it.
+export function mountedName(mount: string | undefined, name: string) {
+  return mount ? mount + "__" + name : name;
+}
+
+export function projectEve(
+  def: Definition,
+  options: NonNullable<Agent["eve"]>,
+  info: AgentInfoResult,
+  workspaceTools?: Record<
+    string,
+    { description?: string; inputSchema: unknown }
+  >,
+): Definition {
+  // Only project public descriptors. Never serialize the raw inspection response,
+  // unapproved prompts, connection URLs, resolver state or model credentials.
+  const systemInstructions = info.instructions.static
+    .filter(
+      (entry) =>
+        options.publicSystemPaths?.includes(entry.logicalPath) &&
+        entry.owner.kind === "application" &&
+        entry.role === "system",
+    )
+    .map((entry) => entry.content)
+    .join("\n\n");
+  const lead: AgentRole = {
+    kind: "lead",
+    id: "coordinator",
+    name: "Coordinator",
+    activation: "Every request",
+    description: info.agent.description || def.description,
+    ...options.lead,
+    ...(systemInstructions && { systemInstructions }),
+  };
+  const prefix = mountedName(options.mount, "");
+  const children = info.subagents.local
+    .filter(child => child.name.startsWith(prefix))
+    .map(child => ({ ...child, name: child.name.slice(prefix.length) }));
+  const roles: AgentRole[] = [
+    lead,
+    ...children.map((child) => {
+      const extra = options.subagents?.[child.name];
+      return {
+        kind: "delegate" as const,
+        id: child.name,
+        name: label(child.name),
+        activation: "When delegated",
+        description: child.description || label(child.name),
+        ...extra,
+      };
+    }),
+  ];
+  // Eve lists root tools only. Registered children bind the same workspace tools.
+  const workspaceRoles = roles.map(role => role.id);
+  const tools = new Map<string, Capability>();
+  function add(tool: Capability) {
+    const current = tools.get(tool.name);
+    if (!current) return tools.set(tool.name, tool);
+    const callers = [
+      ...new Set([...(current.roleIds ?? []), ...(tool.roleIds ?? [])]),
+    ];
+    const variants = { ...current.byRole };
+    for (const id of tool.roleIds ?? []) {
+      if (!current.roleIds?.includes(id))
+        variants[id] = { description: tool.description, schema: tool.schema };
+    }
+    tools.set(tool.name, { ...current, roleIds: callers, byRole: variants });
+  }
+  for (const t of info.tools.static) {
+    if (t.owner.kind !== "application") continue;
+    const schema = t.inputSchema;
+    tools.set(t.name, {
+      name: t.name,
+      description: t.description,
+      roleIds: t.name === "workflow" ? workspaceRoles : [lead.id],
+      ...(schema && typeof schema === "object" && !Array.isArray(schema)
+        ? { schema: schema as Record<string, unknown> }
+        : {}),
+    });
+  }
+  // Never run an authorization-dependent resolver on behalf of a catalog visitor.
+  for (const { slug } of info.tools.dynamic) {
+    if (workspaceTools && slug === "files") {
+      for (const [name, tool] of Object.entries(workspaceTools)) {
+        const input = tool.inputSchema as {
+          "~standard": {
+            jsonSchema: {
+              input(options: {
+                target: "draft-2020-12";
+              }): Record<string, unknown>;
+            };
+          };
+        };
+        const schema = input["~standard"].jsonSchema.input({
+          target: "draft-2020-12",
+        });
+        for (const id of workspaceRoles) {
+          add({
+            name: id === lead.id ? name : prefix + name,
+            description: tool.description ?? name,
+            schema,
+            roleIds: [id],
+            conditional: true,
+          });
+        }
+      }
+    }
+    if (!slug.startsWith(prefix)) continue;
+    const local = slug.slice(prefix.length);
+    for (const [name, tool] of Object.entries(
+      options.dynamicTools?.[local] ?? {},
+    )) {
+      add({
+        conditional: true,
+        name: name === local ? slug : prefix + name,
+        description: tool.description,
+        schema: z.toJSONSchema(tool.inputSchema, { io: "input" }),
+        roleIds: [lead.id],
+      });
+    }
+  }
+  for (const tool of def.capabilities ?? []) {
+    const roleIds = tool.roleIds?.filter((id) =>
+      roles.some((r) => r.id === id),
+    );
+    if (roleIds?.length === 0) continue;
+    add({ ...tool, name: prefix + tool.name, roleIds });
+  }
+  return {
+    ...def,
+    roles,
+    workspace:
+      !!workspaceTools &&
+      info.tools.dynamic.some(({ slug }) => slug === "files"),
+    delegation: roles.length > 1,
+    capabilities: [...tools.values()],
+    model: info.agent.model.id ?? def.model,
+    skills: info.skills.static.map((s) => s.name),
+  };
+}
+
+// A trusted session dashboard can address each native agent individually.
+// Reuse the same role and tool projection as the hosted product catalog.
+export function sessionDefinitions(
+  info: AgentInfoResult,
+  title: string,
+): Definition[] {
+  const base = {
+    version: "current",
+    inputSchema: {
+      type: "object",
+      properties: { message: { type: "string" } },
+    },
+    outputSchema: {},
+    example: { message: "Describe your capabilities." },
+  };
+  const root = projectEve(
+    {
+      ...base,
+      id: "coordinator",
+      name: title,
+      description:
+        info.agent.description ||
+        "Coordinates the conversation and specialist work.",
+    },
+    {},
+    info,
+  );
+  const { roles, ...coordinator } = root;
+  const children = (roles ?? []).filter((role) => role.kind === "delegate");
+  return [
+    {
+      ...coordinator,
+      instructions:
+        info.instructions.static
+          .filter((i) => i.owner.kind === "application")
+          .map((i) => i.content)
+          .join("\n\n") || undefined,
+      agentIds: children.map((child) => child.id),
+    },
+    ...children.map((child) => ({
+      ...base,
+      id: child.id,
+      name: child.name,
+      description: child.description,
+      capabilities: root.capabilities?.filter((t) =>
+        t.roleIds?.includes(child.id),
+      ),
+    })),
+  ];
+}

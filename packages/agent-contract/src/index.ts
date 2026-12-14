@@ -1,5 +1,4 @@
 import { z } from "zod";
-export { canPersistUrl, redact } from "./redact.js";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type FieldSchema = Record<string, unknown>;
@@ -9,6 +8,8 @@ export interface Capability {
   schema?: FieldSchema;
   /** Public attribution only. Missing means the caller was not published. */
   roleIds?: string[];
+  conditional?: boolean;
+  byRole?: Record<string, { description: string; schema?: FieldSchema }>;
 }
 export interface AgentRole {
   kind?: "lead" | "delegate" | "agent";
@@ -17,6 +18,8 @@ export interface AgentRole {
   activation: string;
   description: string;
   scope?: string;
+  systemInstructions?: string;
+  runtimeContext?: string;
   publicInstructions?: string;
 }
 export interface EntryPoint {
@@ -52,6 +55,9 @@ export function reviewFailure(error: unknown): ReviewFailure {
 }
 
 export interface Definition {
+  conversation?: { field: string; placeholder: string };
+  catalogNotice?: string;
+  workspace?: boolean;
   phases?: { prepare?: string; run?: string; finish?: string };
   concurrency?: number;
   kind?: "agent" | "workflow";
@@ -86,7 +92,7 @@ export interface AgentTool {
   name: string;
   description: string;
   inputSchema: FieldSchema;
-  execute(input: Record<string, unknown>): Promise<Json>;
+  execute(input: Record<string, unknown>, child?: AssessWithTools): Promise<Json>;
 }
 // Parentage is explicit. A worker slot or repeated attempt is not a delegation.
 export type ExecutionActor = {
@@ -97,14 +103,16 @@ export type ExecutionActor = {
   objective?: string;
 };
 export type AssessWithTools = (request: {
+  runtimeInstructions?: string;
   actor?: ExecutionActor;
   instructions: string;
   input: Json;
   tools: AgentTool[];
   outputSchema: FieldSchema;
   submissionFeedback?(answer: Json): string | undefined;
-}) => Promise<Json>;
+}, context?: RunContext) => Promise<Json>;
 export interface RunContext {
+  runId?: string;
   inspection?: Json;
   inspectPage?(key: string, fetch: () => Promise<Json>): Promise<Json>;
   isActive?(): Promise<boolean>;
@@ -123,6 +131,17 @@ export interface WorkHost {
   checkpoint?(id: string, value?: Json): Promise<Json | undefined>;
 }
 export interface Agent {
+  /** Bind this definition to the host Eve conversation. Overrides are public display data. */
+  eve?: {
+    /** Reviewed application system instruction paths to expose in the public catalog. */
+    publicSystemPaths?: readonly string[];
+    /** Eve mount filename. Public descriptors use local names within this mount. */
+    mount?: string;
+    lead?: Partial<Omit<AgentRole, "kind">>;
+    /** Public descriptions keyed by Eve resolver slug, then by tool name. */
+    dynamicTools?: Record<string, Record<string, { description: string; inputSchema: z.ZodType }>>;
+    subagents?: Record<string, Partial<Omit<AgentRole, "kind">>>;
+  };
   previousVersion?(version: string): Agent | undefined;
   coordinate?(input: Json, host: WorkHost): Promise<void>;
   inspect?(input: Json, context: RunContext): Promise<Json>;
@@ -140,6 +159,7 @@ export interface Agent {
   finish(results: Json[]): Json;
 }
 export function defineAgent<I extends Json, O extends Json>(spec: {
+  eve?: Agent["eve"];
   coordinate?: Agent["coordinate"];
   providerTools?: Agent["providerTools"];
   inspect?: Agent["inspect"];
@@ -168,6 +188,7 @@ export function defineAgent<I extends Json, O extends Json>(spec: {
   if (spec.coordinate && !spec.itemKey) throw new Error("Coordinated work needs stable item keys.");
   if (!spec.run && !spec.meta.instructions) throw new Error("Provide run or model instructions.");
   return {
+    eve: spec.eve,
     coordinate: spec.coordinate,
     providerTools: spec.providerTools,
     itemKey: spec.itemKey,
@@ -223,6 +244,9 @@ export function defineAgent<I extends Json, O extends Json>(spec: {
 }
 export type Status = "queued" | "running" | "completed" | "failed" | "cancelled";
 export interface Run {
+  conversationId?: string;
+  subject?: string;
+  turnId?: string;
   id: string;
   agentId: string;
   agentName: string;
@@ -254,4 +278,34 @@ export interface Activity {
   time: string;
   parent?: string;
   data?: Json;
+}
+
+const secret =
+  /password|authorization|cookie|secret|credential|(?:access|refresh)[_-]?token|api[_-]?key|^token$|signature/i;
+export function canPersistUrl(value: string) {
+  const url = URL.parse(value);
+  return Boolean(url && !url.username && !url.password &&
+    !Array.from(url.searchParams.keys()).some((key) => secret.test(key)));
+}
+export function redact(value: Json): Json {
+  if (Array.isArray(value)) return value.map(redact);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, v]) => [
+        key,
+        secret.test(key) ? "[redacted]" : redact(v),
+      ]),
+    );
+  if (typeof value !== "string") return value;
+  // A chat message can contain several links alongside ordinary prose.
+  return value.replace(/https?:\/\/[^\s<>"']+/gi, match => {
+    const url = URL.parse(match);
+    if (!url) return match;
+    const keys = [...url.searchParams.keys()].filter(key => secret.test(key));
+    if (!url.username && !url.password && !keys.length) return match;
+    url.username = "";
+    url.password = "";
+    for (const key of keys) url.searchParams.set(key, "[redacted]");
+    return url.href;
+  });
 }

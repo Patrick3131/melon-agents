@@ -14,9 +14,25 @@ export function openAICompatibleConfig() {
     return { apiKey, baseURL, modelId };
   }
   const legacyKey = process.env.OPENCODE_API_KEY?.trim();
-  if (legacyKey) return {
-    apiKey: legacyKey,
-    baseURL: "https://opencode.ai/zen/go/v1",
-    modelId: process.env.OPENCODE_MODEL?.trim() || "deepseek-v4.1-flash",
-  };
+  if (legacyKey)
+    return {
+      apiKey: legacyKey,
+      baseURL: "https://opencode.ai/zen/go/v1",
+      modelId: process.env.OPENCODE_MODEL?.trim() || "deepseek-v4.1-flash",
+    };
+}
+
+export function eveOrigin() {
+  const port = process.env.PORT || "3211";
+  if (!/^\d+$/.test(port)) throw Error("Invalid local Eve port");
+  return "http://127.0.0.1:" + port;
+}
+
+// OpenAI-compatible endpoints may proxy models with different window sizes.
+// Leave compaction to Eve and use the deployment's actual limit when supplied.
+export function contextWindowTokens() {
+  const value = Number(process.env.OPENAI_COMPATIBLE_CONTEXT_WINDOW ?? 64000);
+  if (!Number.isSafeInteger(value) || value <= 0)
+    throw Error("OPENAI_COMPATIBLE_CONTEXT_WINDOW must be a positive token count.");
+  return value;
 }

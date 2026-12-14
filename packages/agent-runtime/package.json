@@ -4,16 +4,27 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./model.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./assessment": "./assessment/invoke.ts",
+    "./host": "./host.ts",
+    "./assessment-instrumentation": "./assessment/instrumentation.ts",
+    "./assessment-tools": "./assessment/tools.ts",
+    "./workspace": "./workspace.ts",
+    "./workflow": "./workflow.ts",
+    "./sandbox": "./sandbox.ts",
+    "./eve-delivery": "./eve-delivery.ts",
+    "./extension": "./extension.ts"
+  },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.93",
+    "@ai-sdk/openai-compatible": "3.0.105",
     "@melon/agent-contract": "*",
+    "eve": "1.11.0",
     "zod": "4.6.7",
-    "ai": "7.0.183",
-    "eve": "1.9.0"
+    "just-bash": "3.6.4"
   }
 }

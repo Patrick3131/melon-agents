@@ -1,14 +1,15 @@
 {
   "name": "@melon/agent-contract",
   "license": "Apache-2.0",
-  "version": "0.1.3",
+  "version": "0.1.8",
   "private": true,
+  "files": ["src"],
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint ."
   },
-  "exports": { ".": "./src/index.ts", "./pipeline": "./src/pipeline.ts" },
+  "exports": { ".": "./src/index.ts", "./pipeline": "./src/pipeline.ts", "./eve": "./src/eve.ts" },
   "dependencies": {
     "zod": "4.6.7"
   }
