@@ -55,11 +55,13 @@ export function hunterContact(key: string): ResearchTool {
     name: "contact_enrichment",
     description: "Find published work emails or LinkedIn leads via Hunter. Use a confirmed company domain and optionally a public professional name. Costs credits. Never send private sender or roster details.",
     inputSchema: nativeSchema(z.toJSONSchema(input, { io: "input" })),
-    async run(args, signal) {
+    async run(args, signal, _evidence, _scope, reserveCharge) {
       const parsed = input.safeParse(args);
       if (!parsed.success) return { rows: [], note: "Provide a company domain and optionally a public professional name." };
       const domain = parsed.data.domain.toLowerCase();
       const name = parsed.data.full_name?.trim();
+      if (reserveCharge && !await reserveCharge(domain + "/" + (name ?? "").toLowerCase()))
+        return { rows: [], note: "Lookup already requested. Reuse earlier results." };
       const url = new URL(name ? "email-finder" : "domain-search", "https://api.hunter.io/v2/");
       url.searchParams.set("domain", domain);
       if (name) url.searchParams.set("full_name", name);

@@ -65,3 +65,22 @@ test("refuses mismatches, malformed jobs and credit errors without leaking respo
     assert.ok(!JSON.stringify(result).includes(key));
   }
 });
+
+test("only reserve a charge after evidence and deduplicate normalized email", async t => {
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: { email, outcome: "valid" } }));
+  const keys = new Set<string>();
+  const reserve = async (id: string) => {
+    if (keys.has(id)) return false;
+    keys.add(id);
+    return true;
+  };
+  const signal = AbortSignal.timeout(2000);
+  await tool.run({ email }, signal, [], undefined, reserve);
+  assert.equal(keys.size, 0);
+  const first = await tool.run({ email }, signal, evidence, undefined, reserve);
+  const second = await tool.run({ email: email.toUpperCase() }, signal, evidence, undefined, reserve);
+  assert.equal(first.rows.length, 1);
+  assert.match(second.note!, /already requested/);
+  assert.equal(request.mock.callCount(), 1);
+});

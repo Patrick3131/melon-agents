@@ -161,10 +161,13 @@ export function crawlResearch(config: ProviderConfig): ResearchTool[] {
           excerpt: path ? "Saved page: " + path + "\n" + preview : preview,
         };
       });
+      // Each saved page can be reopened in this session. Keep a short overview
+      // unless a page failed, lacks a file, or may fall outside the source list.
+      const saved = rows.length === results.length && rows.length <= 8 &&
+        rows.every(row => row.excerpt.startsWith("Saved page: "));
       return {
         rows,
-        // Keep the combined SDK output separate from individually cited pages.
-        content: results.length > 1 ? text.slice(0, 16000) : undefined,
+        content: results.length > 1 ? text.slice(0, saved ? 1200 : 16000) : undefined,
         note: rows.length < results.length ? "Some pages could not be loaded." : undefined,
       };
     },

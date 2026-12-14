@@ -9,5 +9,5 @@ export interface ResearchTool {
   description: string;
   inputSchema: ReturnType<typeof nativeSchema>;
   requiresEvidence?: boolean;
-  run(input: Record<string, unknown>, signal: AbortSignal, evidence?: readonly Observation[], scope?: string): Promise<ResearchResult>;
+  run(input: Record<string, unknown>, signal: AbortSignal, evidence?: readonly Observation[], scope?: string, reserveCharge?: (key: string) => Promise<boolean>): Promise<ResearchResult>;
 }

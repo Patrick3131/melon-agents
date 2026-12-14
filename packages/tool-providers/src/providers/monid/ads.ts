@@ -1,3 +1,4 @@
+import { advertiserSample } from "../../research/advertisers";
 import { monid, record } from "./client";
 import type { ProviderConfig } from "../../config";
 import { AdDiscoveryError } from "../../ad-library/types";
@@ -58,7 +59,7 @@ export const adSearch = z.strictObject({
 export const adDefinition = {
   name: "search_facebook_ads",
   description:
-    "Monid · Sample up to ten active Meta ads matching a domain keyword. Coverage is partial.",
+    "Monid · Sample up to ten active Meta ads matching a product, topic or domain. Coverage is partial.",
   inputSchema: nativeSchema(z.toJSONSchema(adSearch)),
 };
 async function sample(
@@ -107,19 +108,12 @@ export async function adRows(
   const ads = await sample(config, input, signal);
   return {
     note,
-    rows: ads.map((a) => ({
-      url:
-        "https://www.facebook.com/ads/library/?id=" + encodeURIComponent(a.id),
-      title: a.advertiser || a.id,
-      excerpt: [
-        a.ad.headline,
-        a.ad.body,
-        a.ad.landingUrl,
-        ...a.cards.map((c) => c.headline),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    })),
+    rows: advertiserSample(ads.map(a => ({
+      id: a.id, advertiser: a.advertiser, active: a.active,
+      landing: a.ad.landingUrl ?? a.cards.find(c => c.landingUrl)?.landingUrl,
+      headline: a.ad.headline,
+      body: [a.ad.body, ...a.cards.map(c => c.headline)].filter(Boolean).join(" · "),
+    })), input.country ?? "US"),
   };
 }
 export function lookup(

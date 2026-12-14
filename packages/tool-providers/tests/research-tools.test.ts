@@ -1,3 +1,4 @@
+import { advertiserSample } from "../src/research/advertisers";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as pi from "@melonlabs/melon-data";
@@ -39,4 +40,48 @@ test("flattened Eve tool inputs still enforce Pi's exclusive variants before IO"
     const result = await tools.find((t) => t.name === name)!.run(args, signal);
     assert.match(result.note!, /Invalid parameters/);
   }
+});
+
+
+test("keyword results retain distinct buyers before the eight-source limit", () => {
+  const ads = ["Market","Market","Market","Market","A","A","B","B","C","D"].map((advertiser, i) => ({
+    advertiser, id: String(i), active: true, body: "x".repeat(900),
+    landing: i === 9 ? undefined : "https://www.shop.example/item?token=omit",
+  }));
+  const rows = advertiserSample([...ads, ads[0], { id: "inactive", active: false }], "DE");
+  assert.equal(rows.length, 10);
+  assert.deepEqual(rows.slice(0, 5).map(r => r.title), ["Market","A","B","C","D"]);
+  assert.match(rows[0].excerpt.slice(0, 320), /Active · DE · shop.example · Market/);
+  assert.doesNotMatch(JSON.stringify(rows), /token=omit/);
+  assert.equal(rows[4].url, "https://www.facebook.com/ads/library/?id=9");
+  assert.equal(advertiserSample([{id:"1"}], "DE").length, 0);
+  assert.deepEqual(advertiserSample([], "DE"), []);
+});
+
+test("Web Answer preserves the synthesis with or without cited links", async t => {
+  const web = researchTools(providerConfig({ DISCOVERY_BASE_URL: "https://discovery.example" }))
+    .find(tool => tool.name === "web_answer")!;
+  const query = "What does this creator cover?";
+  const answer = "Her series follows family recipes and cooking traditions.";
+  const link = { url: "https://creator.example/about", title: "About" };
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    assert.equal(url, "https://discovery.example/v1/web-answer");
+    requests++;
+    return Response.json({
+      id: "fixture", query, answer: requests === 3 ? answer.repeat(400) : answer,
+      provider: "codex_cli", source_type: "search_results", model: "fixture",
+      sources: requests === 1 ? [link] : [], searches: [], gaps: [],
+      timings: { queue_ms: 0, agent_ms: 1, total_ms: 1 },
+    });
+  });
+  const ask = () => web.run({ query }, AbortSignal.timeout(2000));
+  const result = await ask();
+  assert.equal(result.content, answer);
+  assert.equal(result.rows[0].url, link.url);
+  const withoutLinks = await ask();
+  assert.deepEqual(withoutLinks.rows, []);
+  assert.equal(withoutLinks.content, answer);
+  assert.equal((await ask()).content?.length, 12000);
+  assert.equal(requests, 3);
 });

@@ -1,3 +1,4 @@
+import { advertiserSample } from "../../research/advertisers";
 import * as pi from "@melonlabs/melon-data";
 import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
@@ -51,12 +52,11 @@ export function melonResearch(config: ProviderConfig) {
     tool("web", pi.webAnswerToolDefinition, async (p, o) => {
       const r = await pi.askWeb(p, o);
       return {
+        content: r.answer.trim().slice(0, 12000),
         rows: r.sources.map((s) => ({
           url: s.url,
           title: s.title || s.url,
-          excerpt:
-            r.answer.split("\n").find((t) => t.includes(s.url)) ??
-            "Search match. Verify before relying on it.",
+          excerpt: r.answer.split("\n").find(line => line.includes(s.url) && line.length <= 700) ?? "",
         })),
         note: r.gaps.length ? "Partial web coverage" : undefined,
       };
@@ -249,6 +249,19 @@ export function melonResearch(config: ProviderConfig) {
     }
     const meta = { ...request, domain: p.domain?.toLowerCase().replace(/^www\./, "") };
     const r = await pi.searchAdLibrary(meta as pi.AdLibraryParams, o);
+    if (p.keyword && !meta.domain && !p.page_id) {
+      return {
+        note: r.partial || !r.complete ? note + " Partial coverage." : note,
+        next: r.next_cursor ?? undefined,
+        rows: advertiserSample(r.ads.map(a => ({
+          id: a.archive_id, pageId: a.page_id, advertiser: a.page_name,
+          landing: a.landing_url, active: typeof a.active === "boolean" ? a.active : null,
+          headline: typeof a.headline === "string" ? a.headline : null,
+          body: typeof a.body === "string" ? a.body : null,
+          published: typeof a.start_at === "string" ? a.start_at : null,
+        })), p.country ?? "US", p.active_only ?? true),
+      };
+    }
     return {
       note,
       next: r.next_cursor ?? undefined,

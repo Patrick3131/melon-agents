@@ -70,3 +70,25 @@ test("unconfirmed interaction is never automatically replayed", async t => {
     AbortSignal.timeout(6000), undefined, "one"), /unconfirmed|replay/i);
   assert.equal(fetcher.mock.callCount(), 1);
 });
+
+test("multi-page previews keep saved evidence available without repeating full pages", async t => {
+  const root = await mkdtemp(join(tmpdir(), "research-batch-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const urls = [url, url + "-two"];
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    success: true, results: urls.map((url, i) => ({
+      url, success: true, status_code: 200, metadata: { title: "Team " + i },
+      markdown: ("Marketing office " + i + " handles partnerships. ").repeat(130),
+    })),
+  }));
+  const tools = researchTools({ ...config, crawlRoot: root });
+  const batch = await tools.find(t => t.name === "crawl")!.run({ urls }, AbortSignal.timeout(6000), undefined, "batch");
+  assert.equal(batch.rows.length, 2);
+  assert.ok(batch.content && batch.content.length <= 1200);
+  for (const [i, row] of batch.rows.entries()) {
+    const path = row.excerpt.match(/^Saved page: (.+)/)?.[1];
+    assert.ok(path);
+    const read = await tools.find(t => t.name === "crawl_read")!.run({ path }, AbortSignal.timeout(6000), undefined, "batch");
+    assert.ok(read.rows[0].excerpt.includes("Marketing office " + i));
+  }
+});

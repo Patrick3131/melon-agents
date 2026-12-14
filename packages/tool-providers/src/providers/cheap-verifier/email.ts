@@ -48,7 +48,7 @@ export function cheapVerifier(key: string): ResearchTool {
     requiresEvidence: true,
     description: "Check deliverability of one published business email from your research evidence via Cheap Verifier. Costs credits. Never submit guesses, private addresses or inbound sender details.",
     inputSchema: nativeSchema(z.toJSONSchema(input)),
-    async run(args, signal, evidence = []) {
+    async run(args, signal, evidence = [], _scope, reserveCharge) {
       const parsed = input.safeParse(args);
       if (!parsed.success) return { rows: [], note: "Supply one published business email." };
       const { email } = parsed.data;
@@ -56,6 +56,8 @@ export function cheapVerifier(key: string): ResearchTool {
         row.excerpt.split(/[^a-zA-Z0-9.!#$%&'*+/=?^_\x60{|}~@-]+/)
           .some(token => token.replace(/\.$/, "").toLowerCase() === email.toLowerCase()));
       if (!source) return { rows: [], note: "Find the exact address in public research evidence first." };
+      if (reserveCharge && !await reserveCharge(email.toLowerCase()))
+        return { rows: [], note: "Verification already requested. Reuse earlier results." };
       const status = await lookup(email, key, AbortSignal.any([signal, AbortSignal.timeout(25000)]));
       if (!status) return { rows: [], note: "Email verification unavailable. Leave the address unverified." };
       const guidance = status === "valid" ? "Mailbox appears deliverable. Identity and role are unconfirmed."
