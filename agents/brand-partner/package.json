@@ -1,0 +1,57 @@
+{
+  "name": "@melon/brand-partner",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
+    "lint": "eslint .",
+    "build": "eve extension build",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
+    },
+    "./dashboard": "./dashboard/index.tsx",
+    "./contracts": "./contracts/index.ts",
+    "./roster": "./agent/lib/roster.ts",
+    "./workspace": "./agent/lib/workspace.ts",
+    "./prompt": "./agent/lib/prompt.ts",
+    "./definition": "./definition.ts",
+    "./tools": {
+      "types": "./dist/tools/index.d.ts",
+      "default": "./dist/tools/index.mjs"
+    },
+    "./run": "./agent/lib/run.ts",
+    "./host/*": "./host/*.ts",
+    "./evals/*": "./evals/*.ts"
+  },
+  "dependencies": {
+    "@melon/agent-contract": "*",
+    "@melon/agent-runtime": "*",
+    "@melon/tool-providers": "*",
+    "zod": "4.6.7"
+  },
+  "description": "Research brand partnerships and prepare evidence-backed creator pitches.",
+  "peerDependencies": {
+    "react": "^19.3.1",
+    "eve": "*"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "eve": {
+    "extension": {
+      "source": "./agent",
+      "dist": "./dist/extension"
+    }
+  },
+  "devDependencies": {
+    "eve": "1.11.0"
+  }
+}
