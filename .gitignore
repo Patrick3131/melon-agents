@@ -1,4 +1,5 @@
 node_modules/
+/deployment/.eve-host-*/
 .next/
 .eve/
 .turbo/
@@ -16,5 +17,7 @@ node_modules/
 /docs/
 /output-crawl4ai
 /agents/*/dist/
+/agents/*/.eve-extension-build-*/
 audit-evidence/
 .ad-destination-audit/
+.audit-run-*/

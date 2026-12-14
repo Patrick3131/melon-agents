@@ -3,6 +3,9 @@
 !package*.json
 !tsconfig.base.json
 !deployment/*.config.ts
+!deployment/package.json
+!deployment/tsconfig.json
+!deployment/tests/
 !apps/
 !agents/
 !packages/
@@ -24,3 +27,4 @@ packages/*
 **/dist
 **/audit-evidence
 **/.ad-destination-audit
+**/.eve-extension-build-*

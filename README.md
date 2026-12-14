@@ -11,6 +11,7 @@ Automate a recurring check. Review the evidence, see what the agent couldn’t v
 | Agent | Give it | Get back |
 | --- | --- | --- |
 | [Ad destination audit](agents/ad-destination-audit/README.md) | Advertiser domains | Active Meta ads that lead to missing pages, unavailable products or mismatched offers. [See an example report](agents/ad-destination-audit/README.md#example-report). |
+| [Brand Partnerships](agents/brand-partner/README.md) | A creator profile, brand name or inbound offer in Slack or the dashboard | A fit assessment, contact options, meeting questions or an editable pitch. [See an example reply](agents/brand-partner/README.md#example-inbound-offer). |
 
 ## Get started
 

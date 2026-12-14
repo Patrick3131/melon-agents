@@ -3,7 +3,7 @@
   "license": "Apache-2.0",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "npm@11.19.1",
+  "packageManager": "npm@12.2.3",
   "engines": {
     "node": ">=24.22.1"
   },
@@ -13,23 +13,30 @@
     "packages/dashboard",
     "packages/tool-providers",
     "agents/*",
-    "apps/*"
+    "apps/*",
+    "deployment"
   ],
   "scripts": {
     "build": "turbo run build",
+    "test:eve-conversation": "turbo run build --filter=@melon/backend && node agents/brand-partner/scripts/test-conversation.mjs",
+    "test:eve-partner": "turbo run build --filter=@melon/backend && node agents/brand-partner/scripts/test-partner-slack.mjs --scripted",
+    "test:eve-workspace": "node --import tsx scripts/test-eve-workspace.mjs",
+    "test:eve-audit": "turbo run build --filter=@melon/backend && node scripts/test-eve-audit.mjs",
     "verify:agent": "node scripts/verify-agent.mjs",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test"
+    "test": "turbo run test",
+    "slack": "node --env-file-if-exists=.env agents/brand-partner/scripts/slack.mjs"
   },
   "devDependencies": {
-    "@types/node": "^24",
-    "eslint": "^9",
-    "tsx": "^4.21.0",
-    "turbo": "2.11.10",
-    "typescript": "5.9.3",
-    "typescript-eslint": "^8"
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
+    "turbo": "2.11.14",
+    "typescript": "6.0.3",
+    "typescript-compiler": "npm:typescript@7.0.2",
+    "typescript-eslint": "^8.75.0"
   },
   "type": "module"
 }

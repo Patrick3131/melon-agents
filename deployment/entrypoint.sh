@@ -7,4 +7,4 @@ elif [ -n "${WORKFLOW_POSTGRES_URL:-}" ]; then
   echo "Run docker compose up --build to switch to PostgreSQL." >&2
   exit 1
 fi
-exec /app/node_modules/.bin/eve start --host 0.0.0.0 --port 3211
+exec node --import ./scripts/internal-key.mjs /app/node_modules/eve/bin/eve.js start --host 0.0.0.0 --port 3211
