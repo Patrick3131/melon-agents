@@ -254,7 +254,10 @@ export async function auditItem(
     try {
       const { assessment, discovery } = await ads(discovered.domain, async (adTools) => {
         started = true;
-        return investigate(webTools, adTools);
+        return investigate(webTools, adTools.map(tool => ({
+          ...tool,
+          execute: args => tool.execute({ ...args, country: discovered.country ?? "US" }),
+        })));
       });
       if (active?.usedAdLibrary()) {
         const references = recheckReferences(discovered.references, discovered.url, discovery);

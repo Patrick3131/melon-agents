@@ -1,6 +1,9 @@
 import { z } from "zod";
 
+export const country = z.string().trim().length(2).regex(/^[A-Za-z]{2}$/, "Use a two-letter country code").toUpperCase();
+
 export const destination = z.strictObject({
+  country: country.optional(),
   advertiser: z.string().trim().min(1).max(160),
   ad: z.string().trim().min(1).max(200),
   url: z.httpUrl(),
@@ -18,4 +21,5 @@ export function normalizeDomain(raw: string) {
 
 export const input = z.strictObject({
   domains: z.array(domain).min(1).describe("Advertiser domains"),
+  country: country.optional().meta({ description: "Ad country code (default US)", examples: ["DE"] }),
 }).meta({ title: "Advertiser domains" });

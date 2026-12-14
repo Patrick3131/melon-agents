@@ -11,7 +11,7 @@ try {
   execFileSync("npm", ["run", "build", "-w", workspace], { stdio: "inherit" });
   const file = execFileSync(
     "npm",
-    ["pack", "./" + workspace + "/dist", "--silent", "--pack-destination", dir],
+    ["pack", "./" + workspace + "/dist/standalone", "--silent", "--pack-destination", dir],
     { encoding: "utf8" },
   ).trim();
   execFileSync("npm", ["install", "./" + file, "--no-fund", "--no-audit"], {
@@ -56,7 +56,7 @@ try {
     // Eve skips workflow transforms inside node_modules. Compile outside it, as serve does.
     const app = join(dir, "app");
     renameSync(installed, app);
-    execFileSync(eve, ["build", "--skip-sandbox-prewarm"], { cwd: app, stdio: ["ignore", "ignore", "inherit"] });
+    execFileSync(eve, ["build"], { cwd: app, stdio: ["ignore", "ignore", "inherit"] });
   } else {
     execFileSync(eve, ["info"], { cwd: installed, stdio: "inherit" });
   }

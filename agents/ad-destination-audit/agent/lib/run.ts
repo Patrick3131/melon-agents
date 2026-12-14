@@ -3,16 +3,17 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { reviewFailure, redact, type Item, type Json, type RunContext } from "@melon/agent-contract";
-import { assessWithTools, checkModel } from "@melon/agent-runtime";
+import { evidenceRoot } from "./config";
+import { eveAssessment, checkModel } from "@melon/agent-runtime";
 import { auditResult, retryDestination } from "../../contracts/audit-result";
 import { exampleDomain } from "../../examples/pages";
 import audit from "../../definition";
 
 // Keep raw creatives and crawl evidence out of the final model request.
-export async function runAgentAudit(request: { domains: string[] }) {
+export async function runAgentAudit(request: { domains: string[]; country?: string }) {
   const runId = randomUUID();
   const report = await runAudit(request, false, runId);
-  const directory = resolve("audit-evidence", runId);
+  const directory = resolve(evidenceRoot(), runId);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const file = resolve(directory, "report.json");
   await writeFile(file, JSON.stringify(report, null, 2), { mode: 0o600 });
@@ -22,6 +23,7 @@ export async function runAgentAudit(request: { domains: string[] }) {
     coverage: report.coverage?.map(
       ({
         domain,
+        country,
         status,
         complete,
         reasons,
@@ -33,6 +35,7 @@ export async function runAgentAudit(request: { domains: string[] }) {
         destinationsFailed,
       }) => ({
         domain,
+        country,
         status,
         complete,
         reasons,
@@ -58,7 +61,7 @@ export async function runAgentAudit(request: { domains: string[] }) {
   };
 }
 
-export async function runAudit(value: unknown, retry = false, runId = randomUUID()) {
+export async function runAudit(value: unknown, retry = false, runId = randomUUID(), assess?: RunContext["assessWithTools"]) {
   const reviews = retry ? auditResult.parse(value).failedReviews : undefined;
   if (retry && !reviews?.length) throw new Error("No failed reviews to retry.");
   const failed = reviews && retryDestination.strip().array().parse(reviews);
@@ -93,9 +96,9 @@ export async function runAudit(value: unknown, retry = false, runId = randomUUID
       pages.set(key, pending);
       return pending;
     },
-    assessWithTools: assessWithTools(runId, report, async () => true),
+    assessWithTools: assess ?? eveAssessment(report, async () => true),
     async saveScreenshot(_key, base64) {
-      const directory = resolve("audit-evidence", runId);
+      const directory = resolve(evidenceRoot(), runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const image = Buffer.from(base64, "base64");
       const extension = image[0] === 0xff ? ".jpg" : ".png";

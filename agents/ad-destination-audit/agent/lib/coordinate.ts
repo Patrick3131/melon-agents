@@ -12,14 +12,15 @@ import {
   type RunContext,
   type WorkHost,
 } from "@melon/agent-contract";
-import { delegateCapability, delegationTool } from "@melon/agent-runtime";
+import { delegate } from "./native";
+import { submissionDescription, delegationTool } from "@melon/agent-runtime";
 import { withWebTools, type NativeWebTool } from "@melon/tool-providers/web";
 import { issue, verdict } from "../../contracts/assessment";
 import { retryDestination } from "../../contracts/audit-result";
 import { finding } from "../../contracts/finding";
 import { auditWebTools, evidenceJson } from "./evidence";
 import { openReview } from "./audit-destination";
-import { auditInstructions, childInstructions, shopifyInstructions } from "./prompt";
+import { exampleInstructions,auditInstructions, childInstructions, shopifyInstructions } from "./prompt";
 import { auditItemKey } from "./results";
 
 type Review = Awaited<ReturnType<typeof openReview>>;
@@ -80,14 +81,9 @@ const submit = capability(
 );
 const complete = capability(
   "submit_assessment",
-  "Return a summary once all targets in this assignment are recorded.",
+  submissionDescription,
   summary,
 );
-const delegate = {
-  ...delegateCapability,
-  description:
-    "Assign an independent investigation, such as a multi-page offer or conflicting evidence. Supply a short question and the unsaved target IDs that share it. Returns a summary and verdict counts after the subagent saves its findings.",
-};
 export const auditCapabilities = [discover, inspect, evidence, submit, delegate, complete].map(
   (spec) => ({
     name: spec.name,
@@ -124,6 +120,7 @@ function inventory(t: Target) {
   });
   return {
     target: t.id,
+    ...(t.row.country && { country: t.row.country }),
     url: t.row.url,
     referenceIndexes: refs.length ? refs.map((_, i) => i) : [0],
     claims: [...new Set(claims)],
@@ -234,7 +231,7 @@ export async function coordinateAudit(input: Json, host: WorkHost, web = withWeb
     for (const item of await host.discover()) {
       if (item.input && typeof item.input === "object" && "coverage" in item.input) {
         const c = fields(item.input.coverage);
-        coverage.push({ domain: c.domain, partial: c.partial, reasons: c.reasons });
+        coverage.push({ domain: c.domain, country: c.country, partial: c.partial, reasons: c.reasons });
         await host.commit(item, item.input);
         continue;
       }
@@ -426,9 +423,10 @@ export async function coordinateAudit(input: Json, host: WorkHost, web = withWeb
       const result = await ctx.assessWithTools!({
         actor,
         instructions:
-          (isLead ? auditInstructions : childInstructions) +
+          isLead ? auditInstructions : childInstructions,
+        runtimeInstructions:
           (exampleOnly ? "" : shopifyInstructions) +
-          " For example.invalid only, evaluate the synthetic scenario using inspect_pages. The supplied fixture represents the entire shopper experience. Treat its page observations as authoritative for this example and identify them as synthetic. Never visit that reserved domain on the network.",
+          exampleInstructions,
         input: isLead
           ? input
           : evidenceJson({ objective: actor.objective, targets: [...scope.values()].map(inventory) }),

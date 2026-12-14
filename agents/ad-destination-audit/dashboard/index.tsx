@@ -39,7 +39,7 @@ function discoverySummary(row: RecordValue) {
   return row.complete === true ? "Complete inventory" : "Inventory coverage unknown";
 }
 
-export function AuditResults({ value, detail }: { value: Json; detail: (value: Json, path?: Json) => ReactNode }) {
+export function Results({ value, detail }: { value: Json; detail: (value: Json, path?: Json) => ReactNode }) {
   const [groupBy, setGroupBy] = useState("issue");
   const [filter, setFilter] = useState<Status>();
   const [expanded, setExpanded] = useState<string>();
@@ -103,7 +103,7 @@ export function AuditResults({ value, detail }: { value: Json; detail: (value: J
     {adsWithBrokenOffers.size > 0 && <p><strong>{adsWithBrokenOffers.size} {adsWithBrokenOffers.size === 1 ? "ad has" : "ads have"} at least one confirmed broken offer.</strong></p>}
     {coverage.length > 0 && <div className="audit-coverage">
       {coverage.map((row, i) => <div key={i}>
-        <strong>{String(row.domain ?? "Discovery")}</strong> · {discoverySummary(row)}
+        <strong>{String(row.domain ?? "Discovery")}</strong>{typeof row.country === "string" ? " · " + row.country : ""} · {discoverySummary(row)}
         {Array.isArray(row.activeAdIds) && ` · ${row.activeAdIds.length} active ads`}
         {typeof row.destinationsSelected === "number" && ` · ${row.destinationsSelected} destinations selected`}
         {typeof row.destinationsPending === "number" && row.destinationsPending > 0 && ` · ${row.destinationsPending} pending`}
@@ -147,7 +147,7 @@ export function AuditResults({ value, detail }: { value: Json; detail: (value: J
   </section>;
 }
 
-export function describeAuditItem(v: Json, i: number, field?: string) {
+export function describeItem(v: Json, i: number, field?: string) {
   const item = v && typeof v === "object" && !Array.isArray(v) ? v : {};
   let label = item.ad ?? item.domain ?? item.advertiser ?? item.name;
   let detail = typeof item.status === "string" ? item.status : "";

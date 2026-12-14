@@ -30,11 +30,12 @@ jobs:
           base=$(git rev-parse --verify --end-of-options "$BASE^{commit}")
           for dir in agents/*; do
             test -f "$dir/package.json" || continue
+            test -d "$dir/standalone" || continue
             changes=$(git diff --name-only "$base" HEAD -- "$dir" packages/agent-runtime packages/agent-contract packages/tool-providers scripts/package-agent.mjs deployment/GETTING_STARTED.md LICENSE package-lock.json)
             if [ -z "$changes" ]; then continue; fi
             npm test --if-present -w "$dir"
             npm run verify:agent -- "${dir##*/}"
-            echo "$dir/dist" >> "$RUNNER_TEMP/agents"
+            echo "$dir/dist/standalone" >> "$RUNNER_TEMP/agents"
           done
       - name: Publish verified packages
         if: inputs.publish

@@ -2,7 +2,7 @@ import type { NativeWebTool } from "@melon/tool-providers/web";
 import { canPersistUrl, redact, type Json } from "@melon/agent-contract";
 
 export function auditWebTools(tools: NativeWebTool[]) {
-  return tools.filter(tool => !["web_answer", "web_search_searxng", "firecrawl_search"].includes(tool.name));
+  return tools.filter(tool => !["web_answer", "web_search_searxng", "monid_search"].includes(tool.name));
 }
 
 function cleanText(text: string) {

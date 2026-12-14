@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 
 const root = process.cwd();
 const name = basename(root);
-const out = join(root, "dist");
+const out = join(root, "dist/standalone");
 async function manifest(path) {
   return JSON.parse(await readFile(join(root, path, "package.json"), "utf8"));
 }
@@ -29,22 +29,26 @@ async function collect(pkg) {
   }
 }
 await collect(source);
-const entryPoints = ["agent/agent.ts", "bin/" + name + ".ts"];
+dependencies.eve = source.devDependencies.eve;
+const entryPoints = ["standalone/agent.ts", "bin/" + name + ".ts"];
 // Keep workflow tools as authored so Eve can compile their top-level directives.
 entryPoints.push(...(source.agentEntries ?? []));
 const exports = {};
 for (const [key, file] of Object.entries(source.exports)) {
-  if (key === "./dashboard") continue;
+  if (key === "./dashboard" || typeof file !== "string") continue;
   entryPoints.push(file);
   exports[key] = { types: file.replace(/\.ts$/, ".d.ts"), default: file.replace(/\.ts$/, ".js") };
 }
+
+exports["."] = exports["./definition"];
 
 // Bundle workspace code. The published package depends only on public npm packages.
 await rm(out, { recursive: true, force: true });
 await mkdir(out);
 await build({
   absWorkingDir: root,
-  entryPoints,
+  entryPoints: entryPoints.map(file => file.startsWith("standalone/")
+    ? { in: file, out: file.replace("standalone/", "agent/").slice(0, -3) } : file),
   outbase: ".",
   outdir: out,
   platform: "node",
@@ -101,8 +105,8 @@ await rm(types, { recursive: true });
 const executable = "./bin/" + name + ".js";
 await chmod(join(out, executable), 0o755);
 await cp("../../LICENSE", join(out, "LICENSE"));
-for (const file of ["agent/instructions.md", "examples/input.json", ...(source.agentAssets ?? [])]) {
-  await cp(join(root, file), join(out, file), { recursive: true });
+for (const file of ["examples/input.json", ...(source.agentAssets ?? [])]) {
+  await cp(join(root, file), join(out, file.replace("standalone/", "agent/")), { recursive: true });
 }
 await cp("../../deployment/GETTING_STARTED.md", join(out, "GETTING_STARTED.md"));
 const readme = await readFile(join(root, "README.md"), "utf8");
@@ -131,7 +135,7 @@ await writeFile(
       type: "module",
       engines: repository.engines,
       publishConfig: { access: "public" },
-      peerDependencies: source.peerDependencies,
+      peerDependencies: { ...source.peerDependencies, eve: undefined },
       peerDependenciesMeta: source.peerDependenciesMeta,
       exports,
       bin: { [name]: executable },

@@ -13,7 +13,38 @@ import { auditItem } from "./agent/lib/audit-destination";
 import { expandDomain } from "./agent/lib/discover-destinations";
 import example from "./examples/input.json";
 
+import { assessmentPolicy } from "@melon/agent-runtime";
+import { shopifyInstructions, exampleInstructions } from "./agent/lib/prompt";
+const scenarioInstructions =
+  "Live runs also include these Shopify checks. " + shopifyInstructions + " " + exampleInstructions;
+const [lead, investigator] = [
+  {
+    id: "lead",
+    kind: "lead",
+    name: "Lead agent",
+    activation: "Every audit",
+    description:
+      "Finds ads and decides which destinations to check together. It can finish alone or call the delegate tool to assign a question and specific destinations.",
+    scope: "Can see all destinations and saved evidence. Responsible for the final report.",
+    systemInstructions: auditInstructions + assessmentPolicy,
+    runtimeContext: "The lead receives the requested domains or retry inventory. " + scenarioInstructions,
+  },
+  {
+    id: "delegate",
+    kind: "delegate",
+    name: "Investigation subagent",
+    activation: "Only when delegated",
+    description:
+      "Eve starts an investigator session for each assignment. It saves findings and returns a summary to the lead.",
+    scope:
+      "Receives the question, assigned targets and access to their evidence. It cannot see the lead’s conversation, discover ads or delegate further.",
+    systemInstructions: childInstructions + assessmentPolicy,
+    runtimeContext:
+      "The investigator receives only the objective and assigned inventory. " + scenarioInstructions,
+  },
+] as const;
 const audit = defineAgent({
+  eve: { mount: "audit", lead, subagents: { investigator } },
   selectedModel: selectedModelId,
   meta: {
     id: "ad-destination-audit",
@@ -24,7 +55,7 @@ const audit = defineAgent({
     phases: { prepare: "Find active ads", run: "Check destinations", finish: "Compile report" },
     description: "Compare active ads and their offers with the landing pages a shopper sees.",
     instructions:
-      "Enter one or more advertiser domains to find active US Meta ads. Review the agent's findings, source observations and discovery coverage.",
+      "Enter one or more advertiser domains and an optional two-letter country code to find active Meta ads. The default is US. Review the agent's findings, source observations and discovery coverage.",
     entryPoints: [
       {
         channel: "Dashboard or CLI",
@@ -42,29 +73,7 @@ const audit = defineAgent({
         },
       },
     ],
-    roles: [
-      {
-        id: "lead",
-        kind: "lead",
-        name: "Lead agent",
-        activation: "Every audit",
-        description:
-          "Finds ads and decides which destinations to check together. It can finish alone or call the delegate tool to assign a question and specific destinations.",
-        scope: "Can see all destinations and saved evidence. Responsible for the final report.",
-        publicInstructions: auditInstructions,
-      },
-      {
-        id: "delegate",
-        kind: "delegate",
-        name: "Investigation subagent",
-        activation: "Only when delegated",
-        description:
-          "Each assignment starts a fresh session of the same audit agent with its own instructions. It saves findings and returns a summary to the lead.",
-        scope:
-          "Receives the question, assigned targets and access to their evidence. It cannot see the lead’s conversation, discover ads or delegate further.",
-        publicInstructions: childInstructions,
-      },
-    ],
+    roles: [lead, investigator],
     capabilities: auditCapabilities,
   },
   coordinate: coordinateAudit,
@@ -72,10 +81,10 @@ const audit = defineAgent({
   input,
   output: auditResult,
   example,
-  prepare(input) {
-    return [...new Set(input.domains.map(normalizeDomain))].map((domain) => ({
+  prepare(request: z.infer<typeof input>) {
+    return [...new Set(request.domains.map(normalizeDomain))].map((domain) => ({
       label: domain,
-      input: { domain },
+      input: { domain, country: request.country ?? "US" },
       expand: true,
     }));
   },

@@ -1,3 +1,4 @@
+import { systemPrompt } from "@melon/agent-runtime";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
@@ -152,7 +153,7 @@ test("child gets scoped tools, no other target's receipts, and can reuse previou
     childCalls = 0;
   const { host, saved, events } = fixture(async (req) => {
     const role = audit.definition.roles?.find((r) => r.id === req.actor?.role);
-    assert.ok(role?.publicInstructions && req.instructions.startsWith(role.publicInstructions));
+    assert.ok(role?.systemInstructions && systemPrompt(req).startsWith(role.systemInstructions));
     const advertised = [...audit.definition.capabilities!, ...providerCapabilities([])]
       .filter((t) => t.roleIds?.includes(role.id));
     // The runtime adds submit_assessment after the agent supplies its tools.

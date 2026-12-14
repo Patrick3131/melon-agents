@@ -133,7 +133,7 @@ export function recordEvidence(url: string, context: RunContext, prefix = "") {
         ...(entry.screenshotUrl && { screenshotUrl: entry.screenshotUrl }),
       };
     }
-    if (mode !== "web" || !["crawl", "crawl_read", "firecrawl_scrape"].includes(native.name))
+    if (mode !== "web" || !["crawl", "crawl_read"].includes(native.name))
       return { ...native, execute };
 
     // Coalesce identical reads, including concurrent calls. Never reuse failed requests.

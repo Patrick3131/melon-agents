@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { destination } from "./input";
+import { country, destination } from "./input";
 
 export const adReference = z.object({
   advertiser: z.string(),
@@ -21,6 +21,7 @@ export const discoveredDestination = destination.extend({
 
 export const discoveryCoverage = z.object({
   domain: z.string(),
+  country: country.optional(),
   status: z.enum(["discovered", "unresolved", "error"]),
   provider: z.string().nullable(),
   observedAt: z.string(),

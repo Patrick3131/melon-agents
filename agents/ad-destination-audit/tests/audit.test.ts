@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { AssessWithTools, Json } from "@melon/agent-contract";
 import type { BrowserPage, withWebTools } from "@melon/tool-providers/web";
 import { auditResult } from "../contracts/audit-result";
-import audit from "@melon/ad-destination-audit";
+import audit from "@melon/ad-destination-audit/definition";
 import { recordEvidence } from "../agent/lib/observations";
 import { auditItem } from "../agent/lib/audit-destination";
 
@@ -26,7 +26,7 @@ const browser = async (requested: string, opts?: { screenshot?: boolean }): Prom
 
 const web: typeof withWebTools = async (_scope, run) =>
   run([
-    ...["web_search_searxng", "web_answer", "firecrawl_search"].map(name => ({
+    ...["web_search_searxng", "web_answer", "monid_search"].map(name => ({
       name, description: name, inputSchema: {}, execute: async () => assert.fail("Unexpected search"),
     })),
     {
@@ -130,10 +130,11 @@ test("observation IDs and reference indexes come from this investigation", async
   );
 });
 
-test("the public audit and Eve tool accept only advertiser domains", () => {
+test("the public audit and Eve tool accept advertiser domains and an optional country", () => {
   const definition = audit.definition;
   assert.deepEqual(definition.example, { domains: ["example.invalid"] });
-  assert.deepEqual(Object.keys(definition.inputSchema.properties ?? {}), ["domains"]);
+  assert.deepEqual(Object.keys(definition.inputSchema.properties ?? {}), ["domains", "country"]);
+  assert.throws(() => audit.validate({ domains: ["shop.example"], country: "ALL" }));
   assert.deepEqual(
     definition.entryPoints?.find((e) => e.channel === "MCP")?.internalTool?.schema,
     definition.inputSchema,

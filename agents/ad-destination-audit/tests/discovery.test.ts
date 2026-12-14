@@ -2,7 +2,7 @@ import { resolveAdvertiser } from "../agent/lib/resolve-advertiser";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { AdDiscovery, withMetaAdsLookup } from "@melon/tool-providers/ad-library";
-import audit from "@melon/ad-destination-audit";
+import audit from "@melon/ad-destination-audit/definition";
 import { z } from "zod";
 import { discoveryItems, expandDomain } from "../agent/lib/discover-destinations";
 import { auditItem } from "../agent/lib/audit-destination";
@@ -56,12 +56,17 @@ const bodyOf = (item: { input: unknown }) =>
   z.object({ coverage: discoveryCoverage }).parse(item.input).coverage;
 
 test("inventory queues all active references once per exact URL and keeps gaps", async () => {
-  const seeds = audit.prepare({ domains: ["WWW.SHOP.EXAMPLE.", "shop.example", "other.example"] });
+  const seeds = audit.prepare({ country: "de", domains: ["WWW.SHOP.EXAMPLE.", "shop.example", "other.example"] });
   assert.deepEqual(
     seeds.map((item) => item.label),
     ["shop.example", "other.example"],
   );
-  const items = await expandDomain(seeds[0], { report }, async () => sample);
+  const items = await expandDomain(seeds[0], { report }, async (_domain, _report, _lookup, options) => {
+    assert.equal(options?.country, "DE");
+    return sample;
+  });
+  assert.equal(bodyOf(items[0]).country, "DE");
+  assert.equal(discoveredDestination.parse(items[1].input).country, "DE");
   const coverage = bodyOf(items[0]);
   assert.equal(coverage.destinationsSelected, 1);
   assert.equal(coverage.destinationsExcluded, 1);
@@ -122,7 +127,7 @@ test("refresh preserves exact card positions first and follows same-ad exact-URL
 });
 
 test("the model decides on a refresh and different offers for a shared URL receive separate comparisons", async () => {
-  const item = discoveryItems("shop.example", sample)[1];
+  const item = discoveryItems("shop.example", sample, "AT")[1];
   for (const refresh of [true, false]) {
     let calls = 0;
     const ads: typeof withMetaAdsLookup = async (_domain, run) => {
@@ -131,7 +136,8 @@ test("the model decides on a refresh and different offers for a shared URL recei
           name: "ad_library",
           description: "look up active ads",
           inputSchema: {},
-          execute: async () => {
+          execute: async (input) => {
+            assert.equal(input.country, "AT");
             calls++;
             return { adId: "101" };
           },

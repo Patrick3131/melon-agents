@@ -1,3 +1,4 @@
+import { country as countryCode } from "../../contracts/input";
 import { resolveAdvertiser } from "./resolve-advertiser";
 import { PermanentError, canPersistUrl, type Item, type RunContext } from "@melon/agent-contract";
 import { AdDiscoveryError, collectActiveAds, type AdDiscovery } from "@melon/tool-providers/ad-library";
@@ -9,6 +10,7 @@ import { evidenceJson } from "./evidence";
 export function discoveryItems(
   domain: string,
   result: Omit<AdDiscovery, "provider"> & { provider: AdDiscovery["provider"] | "bundled example" },
+  country?: string,
 ): Item[] {
   const byUrl = new Map<string, z.infer<typeof discoveredDestination>>();
   const inventory = new Map<string, boolean | null>();
@@ -26,7 +28,7 @@ export function discoveryItems(
     linked.add(adId);
     let row = byUrl.get(url);
     if (!row) {
-      row = { advertiser, ad, url, domain, references: [] };
+      row = { ...(country && { country }), advertiser, ad, url, domain, references: [] };
       byUrl.set(url, row);
     }
     if (row.references.some((ref) => ref.adId === adId && ref.cardIndex === cardIndex)) continue;
@@ -55,6 +57,7 @@ export function discoveryItems(
   const summary = discoveryCoverage.parse(
     evidenceJson({
       ...result.coverage,
+      ...(country && { country }),
       domain,
       provider: result.provider,
       observedAt: result.observedAt,
@@ -93,7 +96,7 @@ export async function expandDomain(
   context: RunContext,
   collect = collectActiveAds,
 ): Promise<Item[]> {
-  const { domain } = z.object({ domain: z.string() }).parse(item.input);
+  const { domain, country } = z.object({ domain: z.string(), country: countryCode.default("US") }).parse(item.input);
   let items: Item[];
   try {
     const discovery =
@@ -138,9 +141,9 @@ export async function expandDomain(
               });
             },
             undefined,
-            { resolveAdvertiser: (raw) => resolveAdvertiser(domain, raw, context) },
+            { country, resolveAdvertiser: (raw) => resolveAdvertiser(domain, raw, context) },
           );
-    items = discoveryItems(domain, discovery);
+    items = discoveryItems(domain, discovery, domain === exampleDomain ? undefined : country);
   } catch (error) {
     if (!(error instanceof AdDiscoveryError)) throw error;
     if (error.code === "not_configured" || error.code === "authentication") {
@@ -154,6 +157,7 @@ export async function expandDomain(
     }
     const summary = discoveryCoverage.parse({
       domain,
+      country,
       status: error.code === "not_found" || error.code === "ambiguous" ? "unresolved" : "error",
       provider: error.provider,
       observedAt: new Date().toISOString(),

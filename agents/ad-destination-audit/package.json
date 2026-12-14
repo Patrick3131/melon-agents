@@ -5,39 +5,71 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint .",
-    "build": "node ../../scripts/package-agent.mjs",
+    "build": "eve extension build && node ../../scripts/package-agent.mjs",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "exports": {
-    ".": "./definition.ts",
-    "./dashboard": "./dashboard/index.tsx"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
+    },
+    "./dashboard": "./dashboard/index.tsx",
+    "./workspace": "./agent/lib/workspace.ts",
+    "./definition": "./definition.ts",
+    "./tools": {
+      "types": "./dist/tools/index.d.ts",
+      "default": "./dist/tools/index.mjs"
+    }
   },
   "dependencies": {
     "@melon/agent-contract": "*",
     "@melon/agent-runtime": "*",
     "@melon/tool-providers": "*",
-    "eve": "1.9.0",
+    "just-bash": "3.6.4",
     "zod": "4.6.7"
   },
   "description": "Audit ad landing pages and advertised offers with a standalone Eve agent.",
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "eve": "1.11.0"
   },
   "peerDependencies": {
-    "react": "^19"
+    "react": "^19.3.1",
+    "eve": "*"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     }
   },
-  "agentEntries": ["agent/lib/run.ts", "agent/channels/mcp.ts"],
+  "agentEntries": [
+    "agent/lib/run.ts",
+    "standalone/channels/mcp.ts",
+    "agent/lib/native.ts",
+    "standalone/instructions.ts",
+    "standalone/channels/eve.ts",
+    "standalone/channels/cli.ts",
+    "agent/tools/assessment.ts",
+    "agent/subagents/investigator/agent.ts",
+    "agent/subagents/investigator/instructions.ts",
+    "agent/subagents/investigator/tools/assessment.ts",
+    "agent/subagents/investigator/sandbox.ts",
+    "standalone/sandbox.ts"
+  ],
   "agentAssets": [
-    "agent/tools/run_audit.ts",
+    "standalone/tools/run_audit.ts",
     "contracts/input.ts",
     "examples/output.json",
-    "assets"
-  ]
+    "assets",
+    "agent/tools/delegate.ts",
+    "OPERATIONS.md"
+  ],
+  "eve": {
+    "extension": {
+      "source": "./agent",
+      "dist": "./dist/extension"
+    }
+  }
 }
