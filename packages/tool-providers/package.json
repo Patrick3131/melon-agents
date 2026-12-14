@@ -8,19 +8,21 @@
     ".": "./src/index.ts",
     "./ad-library": "./src/ad-library/index.ts",
     "./web": "./src/web/index.ts",
-    "./research-web": "./src/research-web.ts"
+    "./research-web": "./src/research-web.ts",
+    "./research": "./src/research/index.ts",
+    "./discovery": "./src/discovery.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint .",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "@ai-sdk/mcp": "2.0.108",
     "@melonlabs/melon-data": "0.2.2",
-    "eve": "1.9.0",
-    "ipaddr.js": "^2.2.0",
-    "parse5": "7.3.0",
+    "eve": "1.11.0",
+    "ipaddr.js": "^2.5.0",
+    "parse5": "8.1.1",
+    "typebox": "1.4.9",
     "zod": "4.6.7"
   }
 }

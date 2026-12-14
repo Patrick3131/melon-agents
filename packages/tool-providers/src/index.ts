@@ -1,22 +1,24 @@
-import type { DynamicConnectionSet } from "eve/connections";
-import type { DynamicToolSet } from "eve/tools";
+import { defineTool, type DynamicToolSet } from "eve/tools";
 import { providerConfig } from "./config";
-import { adyntelConnection } from "./providers/adyntel/connection";
-import { firecrawlConnection } from "./providers/firecrawl/web";
+import { selectedMonidTools } from "./research";
 import { melonAdLibraryTool } from "./providers/melon-data/ad-library";
 import { melonWebTools } from "./providers/melon-data/web";
 
-export function providerTools(config = providerConfig()): DynamicToolSet | null {
-  const tools = {
+export function providerTools(
+  config = providerConfig(),
+): DynamicToolSet | null {
+  const tools: Record<string, DynamicToolSet[string]> = {
     ...(config.adProvider === "melon-data" && melonAdLibraryTool(config)),
     ...(config.webProvider === "melon-data" && melonWebTools(config)),
   };
+  if (config.monidKey)
+    for (const tool of selectedMonidTools(config)) {
+      tools[tool.name] = defineTool({
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        execute: (input, ctx) =>
+          tool.run(input as Record<string, unknown>, ctx.abortSignal),
+      });
+    }
   return Object.keys(tools).length ? tools : null;
-}
-
-export function providerConnections(config = providerConfig()): DynamicConnectionSet | null {
-  const adyntel = config.adProvider === "adyntel" && adyntelConnection(config);
-  const firecrawl = config.webProvider === "firecrawl" && firecrawlConnection(config);
-  if (!adyntel && !firecrawl) return null;
-  return { ...(adyntel && { adyntel }), ...(firecrawl && { firecrawl }) };
 }

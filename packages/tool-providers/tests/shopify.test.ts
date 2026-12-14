@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { shopifyPage } from "../src/web/shopify";
-import { firecrawlObservation } from "../src/providers/firecrawl/web";
+import { monidObservation } from "../src/providers/monid/web";
 import { browserVerification } from "../src/web";
 import { providerConfig } from "../src/config";
 
@@ -37,18 +37,18 @@ test("only Shopify storefront scripts on product pages enable detection", () => 
   assert.equal(shopifyPage(html + '<form action="/cart/add"><input type="hidden" name="id" value="81"></form>', url)?.selected, null);
 });
 
-test("Melon Data and Firecrawl retain compact storefront signals without storing page HTML", async t => {
+test("Melon Data and Monid retain compact storefront signals without storing page HTML", async t => {
   t.mock.method(globalThis, "fetch", async () => Response.json({
     success: true, results: [{ url, success: true, status_code: 200, cache_status: "miss",
       metadata: { title: "Test" }, markdown: "Item", html }],
   }));
-  const capture = browserVerification(providerConfig({ CRAWL4AI_BASE_URL: "https://crawler.example" }))!;
+  const capture = browserVerification(providerConfig({ MELON_CRAWL_URL: "https://crawler.example" }))!;
   const melon = await capture(url);
-  const firecrawl = await firecrawlObservation(url, {
-    content: [], structuredContent: { markdown: "Item", rawHtml: html,
-      metadata: { sourceURL: url, url, statusCode: 200, title: "Test" } },
+  const monid = await monidObservation(url, {
+    markdown: "Item", rawHtml: html,
+      metadata: { sourceURL: url, url, statusCode: 200, title: "Test" },
   }, false, AbortSignal.timeout(10000));
-  for (const page of [melon, firecrawl]) {
+  for (const page of [melon, monid]) {
     assert.deepEqual(page.shopify, expected);
     assert.doesNotMatch(JSON.stringify(page), /<script>|<form/);
   }

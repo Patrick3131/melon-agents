@@ -1,5 +1,5 @@
 import { providerConfig, type ProviderConfig } from "../config";
-import { withAdyntelTools } from "../providers/adyntel/connection";
+import { adDefinition, lookup } from "../providers/monid/ads";
 import { melonAdDefinition } from "../providers/melon-data/ad-library";
 import { melonLookupTool } from "../providers/melon-data/meta-destinations";
 import { observeAdCalls } from "./observations";
@@ -21,7 +21,7 @@ export {
 } from "./types";
 
 /** Give the assessor the selected provider's real tools for the duration of a run.
- * Every execution goes to the same native SDK/MCP as the public Eve tool. */
+ * Every execution goes to the same provider adapter as the public Eve tool. */
 export async function withMetaAdsLookup<T>(
   domain: string,
   run: (tools: ModelAdTool[]) => Promise<T>,
@@ -30,27 +30,28 @@ export async function withMetaAdsLookup<T>(
   request: typeof fetch = fetch,
 ): Promise<{ assessment: T; discovery: AdDiscovery }> {
   const provider = config.adProvider;
-  if (provider !== "melon-data" && provider !== "adyntel")
+  if (provider !== "melon-data" && provider !== "monid")
     throw new AdDiscoveryError(
       "not_configured",
-      "Set AD_LIBRARY_PROVIDER to melon-data or adyntel.",
+      "Set AD_LIBRARY_PROVIDER to melon-data or monid.",
     );
   const use = (tools: ModelAdTool<unknown>[]) =>
     observeAdCalls(provider, domain, tools, run, options.signal);
   return provider === "melon-data"
     ? use([melonLookupTool(config, request, options.signal)])
-    : withAdyntelTools(config, use, request, options.signal);
+    : use([lookup(config, domain, options.signal, request)]);
 }
 
 export async function adLibraryToolSchemas(signal: AbortSignal, config = providerConfig()) {
+  signal.throwIfAborted();
   if (config.adProvider === "melon-data") return [melonAdDefinition];
-  if (config.adProvider === "adyntel")
-    return withAdyntelTools(config, async (tools) => tools.map(({ name, description, inputSchema }) =>
-      ({ name, description, inputSchema })), fetch, signal);
+  if (config.adProvider === "monid")
+    return [adDefinition];
   throw new Error("Unknown ad-library provider.");
 }
 
-type Recovery = {
+type InventoryOptions = {
+  country?: string;
   resolveAdvertiser?: (candidates: unknown) => Promise<string | undefined>;
   wait?: (ms: number) => Promise<void>;
 };
@@ -64,15 +65,16 @@ function fields(value: unknown): Record<string, unknown> {
 export async function collectActiveAds(domain: string,
   reportPage: (page: number, status: string, retry?: { attempt: number; delayMs: number }) => Promise<void>,
   lookup = withMetaAdsLookup,
-  recovery: Recovery = {},
+  options: InventoryOptions = {},
 ): Promise<AdDiscovery> {
+  const country = options.country ?? "US";
   const { assessment: stop, discovery } = await lookup(domain, async tools => {
     const melon = tools.find(t => t.name === "ad_library");
     const tool = melon ?? tools.find(t => t.name === "search_facebook_ads");
     if (!tool) throw new AdDiscoveryError("not_configured", "The provider has no Meta advertiser search.");
     let input: Record<string, unknown> = melon
-      ? { platform: "meta", domain, active_only: true, country: "US", max_ads: 50 }
-      : { company_domain: domain, country_code: "US" };
+      ? { platform: "meta", domain, active_only: true, country, max_ads: 50 }
+      : { query: domain, country };
     const seen = new Set<string>();
     for (;;) {
       const key = JSON.stringify(Object.entries(input).sort(([a],[b]) => a.localeCompare(b)));
@@ -90,7 +92,7 @@ export async function collectActiveAds(domain: string,
         // Never shorten the provider's cooldown to fit a short inline retry.
         if (!Number.isFinite(delayMs) || delayMs > 10000) break;
         await reportPage(seen.size, "retry", { attempt, delayMs });
-        if (recovery.wait) await recovery.wait(delayMs);
+        if (options.wait) await options.wait(delayMs);
         else await new Promise(resolve => setTimeout(resolve, delayMs));
         await reportPage(seen.size, "retrying", { attempt, delayMs });
         value = await tool.execute(input);
@@ -103,9 +105,9 @@ export async function collectActiveAds(domain: string,
         const error = value.error;
         const details = fields(fields(error).details);
         if (melon && seen.size === 1 && fields(error).code === "ambiguous") {
-          const selected = await recovery.resolveAdvertiser?.(details.candidates);
+          const selected = await options.resolveAdvertiser?.(details.candidates);
           if (selected && Array.isArray(details.candidates) && details.candidates.some(c => fields(c).page_id === selected)) {
-            input = { platform: "meta", page_id: selected, active_only: true, country: "US", max_ads: 50 };
+            input = { platform: "meta", page_id: selected, active_only: true, country, max_ads: 50 };
             await reportPage(seen.size, "resolved");
             continue;
           }
@@ -113,20 +115,18 @@ export async function collectActiveAds(domain: string,
         await reportPage(seen.size, "failed");
         if (typeof error === "object" && !Array.isArray(error) && typeof error.message === "string") {
           if (error.code === "authentication" || error.code === "not_configured" || (seen.size === 1 && (error.code === "ambiguous" || error.code === "not_found")))
-            throw new AdDiscoveryError(error.code, error.message, melon ? "melon-data" : "adyntel");
+            throw new AdDiscoveryError(error.code, error.message, melon ? "melon-data" : "monid");
           return error.message;
         }
         return "Provider could not read the inventory page.";
       }
       await reportPage(seen.size, "completed");
-      if (!melon) {
-        if (!value.continuation_token || typeof value.continuation_token !== "string") return;
-        input = { ...input, continuation_token: value.continuation_token };
-        continue;
-      }
+      if (!melon) return;
       const next = value.next_request ?? value.resolved_page_request;
       if (!next || typeof next !== "object" || Array.isArray(next)) return;
-      input = next;
+      if ("country" in next && next.country !== country)
+        return "Provider returned a continuation for a different ad country.";
+      input = { ...next, country };
     }
   });
   if (stop || discovery.coverage.partial || discovery.coverage.complete !== true || discovery.coverage.truncated) {

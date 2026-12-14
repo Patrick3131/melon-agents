@@ -4,48 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { providerConfig } from "../src/config";
-import { providerConnections, providerTools } from "../src";
+import { providerTools } from "../src";
 
 const melon = providerConfig({ DISCOVERY_BASE_URL: "https://discovery.test" });
-const adyntel = providerConfig({
-  AD_LIBRARY_PROVIDER: "adyntel",
-  ADYNTEL_API_KEY: "fixture-key",
-  ADYNTEL_EMAIL: "operator@example.test",
-});
-
-test("model registries select independent families and leave remote credentials outside static metadata", () => {
+test("model registry keeps Monid credentials private and selects one provider", () => {
   assert.equal(providerTools(providerConfig({})), null);
   assert.deepEqual(Object.keys(providerTools(melon)!), [
     "ad_library",
     "web_answer",
   ]);
-  const remote = providerConnections({
-    ...adyntel,
-    webProvider: "firecrawl",
-    firecrawlKey: "other-fixture-key",
-  });
-  assert.deepEqual(Object.keys(remote!), ["adyntel", "firecrawl"]);
-  assert.doesNotMatch(JSON.stringify(remote), /fixture-key|operator@example/);
-  assert.deepEqual(
-    Object.keys(
-      providerTools({
-        ...melon,
-        webProvider: "firecrawl",
-        firecrawlKey: "something",
-      })!,
-    ),
-    ["ad_library"],
-  );
-  assert.deepEqual(
-    Object.keys(
-      providerTools({
-        ...adyntel,
-        crawlUrl: "https://crawl.test",
-        searxngUrl: "https://search.test",
-      })!,
-    ),
-    ["web_search_searxng", "crawl", "crawl_read"],
-  );
+  const tools = providerTools(
+    providerConfig({
+      TOOL_PROVIDER: "monid",
+      MONID_API_KEY: "fixture-key",
+      DISCOVERY_BASE_URL: "https://discovery.test",
+    }),
+  )!;
+  assert.ok(tools.monid_search && tools.search_facebook_ads);
+  assert.ok(!tools.web_answer && !tools.ad_library);
+  assert.doesNotMatch(JSON.stringify(tools), /fixture-key/);
 });
 
 test("saved-page reads reject paths outside the session before invoking the SDK", async () => {

@@ -102,7 +102,7 @@ export function melonLookupTool(
   if (!config.discoveryUrl)
     throw new AdDiscoveryError(
       "not_configured",
-      "Set DISCOVERY_BASE_URL to the reachable Melon Data Discovery origin, or select Adyntel.",
+      "Set DISCOVERY_BASE_URL to the Melon Data Discovery origin or configure Monid.",
       "melon-data",
     );
   let origin: string;

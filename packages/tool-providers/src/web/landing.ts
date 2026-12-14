@@ -6,10 +6,6 @@ const crawlReceipt = z.object({
     pages: z.array(z.object({ url: z.string(), finalUrl: z.string() })),
   }),
 });
-const scrapeReceipt = z.object({
-  metadata: z.object({ sourceURL: z.string().nullish(), url: z.string() }),
-});
-
 function httpUrl(raw: unknown) {
   const url = typeof raw === "string" ? URL.parse(raw) : null;
   return url &&
@@ -43,11 +39,6 @@ export function observedFinalUrl(
   if (requested !== httpUrl(input.url)) return null;
   if (toolName === "inspect_page")
     return httpUrl(captureReceipt.safeParse(result).data?.finalUrl);
-  if (toolName === "firecrawl_scrape") {
-    const meta = scrapeReceipt.safeParse(result).data?.metadata;
-    if (meta?.sourceURL && httpUrl(meta.sourceURL) !== requested) return null;
-    return httpUrl(meta?.url);
-  }
   // Saved text ranges, searches and links provide no navigation receipt.
   return null;
 }

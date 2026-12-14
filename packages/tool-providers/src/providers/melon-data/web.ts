@@ -1,72 +1,18 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, realpath } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
 import { defineTool, type DynamicToolSet } from "eve/tools";
 import {
   askWeb,
   formatWebAnswer,
   webAnswerToolDefinition,
   type WebAnswerParams,
-  crawlReadToolDefinition,
-  crawlToolDefinition,
-  executeCrawl,
-  executeCrawlRead,
   searchSearxng,
   searxngToolDefinition,
-  type Crawl4AIConfig,
-  type CrawlReadParams,
-  type CrawlToolParams,
   type SearxngSearchParams,
 } from "@melonlabs/melon-data";
 import { nativeSchema } from "../../schema";
 import type { NativeWebTool } from "../../web/types";
-import { assertPublicWebUrl } from "../../web/public-url";
 import { type ProviderConfig, serviceOrigin } from "../../config";
-
-function sessionDirectory(root: string, sessionId: string) {
-  return resolve(root, createHash("sha256").update(sessionId).digest("hex"));
-}
-
-async function containedPagePath(path: string | undefined, root: string) {
-  if (!path || /^https?:\/\//i.test(path)) return path;
-  const absolute = await realpath(resolve(root, path)).catch(() => undefined);
-  if (!absolute)
-    throw new Error(
-      "Choose an exact saved path returned by this session's crawl.",
-    );
-  const location = relative(await realpath(root), absolute);
-  if (
-    !location ||
-    isAbsolute(location) ||
-    location === ".." ||
-    location.startsWith(`..${sep}`)
-  )
-    throw new Error("Choose a saved page from this session.");
-  return absolute;
-}
-
-export function crawlConfig(
-  config: ProviderConfig,
-  acquisition: boolean,
-): Crawl4AIConfig {
-  const baseUrl = serviceOrigin(config.crawlUrl!, "CRAWL4AI_BASE_URL");
-  const settings = { baseUrl, apiToken: config.crawlToken, timeout: 70_000 };
-  return {
-    ...settings,
-    raw: {
-      ...settings,
-      outputDir: ".",
-      deepseekApiKey: config.deepseekKey,
-      retention: {
-        enabled: true,
-        maxSessions: 20,
-        maxAgeDays: 7,
-        maxTotalMb: 512,
-      },
-      capabilities: { acquisition, interaction: false },
-    },
-  };
-}
+import { sessionDirectory, crawlTools } from "./crawl";
 
 type MelonTool = Omit<NativeWebTool, "execute" | "inputSchema"> & {
   inputSchema: ReturnType<typeof nativeSchema>;
@@ -116,54 +62,13 @@ function melonDefinitions(config: ProviderConfig): MelonTool[] {
       },
     });
   }
-  if (config.crawlUrl) {
-    const crawler = crawlConfig(config, true);
-    // The upstream extension permits arbitrary host paths. Eve gives each session
-    // its own evidence directory; callers can still opt out of saving.
+  for (const { execute, ...tool } of crawlTools(config, { interaction: false })) {
     tools.push({
-      name: crawlToolDefinition.name,
-      description: crawlToolDefinition.description,
-      inputSchema: nativeSchema({
-        ...crawlToolDefinition.parameters,
-        properties: {
-          ...crawlToolDefinition.parameters.properties,
-          save: {
-            type: "boolean",
-            description:
-              "Save evidence for crawl_read in this session (default true).",
-          },
-        },
-      }),
+      ...tool,
       async execute(input, scope, signal) {
-        const cwd = sessionDirectory(config.crawlRoot, scope);
-        await mkdir(cwd, { recursive: true, mode: 0o700 });
-        const args = input as unknown as CrawlToolParams;
-        if (typeof args.save === "string")
-          throw new Error("The evidence directory belongs to this session.");
-        await Promise.all(args.urls.map(assertPublicWebUrl));
-        const result = await executeCrawl(args, crawler, {
-          cwd,
-          signal,
-        });
-        return {
-          text: result.content.map((part) => part.text).join("\n"),
-          evidence: result.details.evidence,
-        };
-      },
-    });
-    tools.push({
-      name: crawlReadToolDefinition.name,
-      description: crawlReadToolDefinition.description,
-      inputSchema: nativeSchema(crawlReadToolDefinition.parameters),
-      async execute(input, scope, signal) {
-        const cwd = sessionDirectory(config.crawlRoot, scope);
-        const args = input as CrawlReadParams;
-        const path = await containedPagePath(args.path, cwd);
-        const result = await executeCrawlRead(
-          { ...args, path },
-          { cwd, outputRoot: cwd, signal },
-        );
-        return { text: result.text, evidence: result.details.evidence };
+        const result = await execute(input, scope, signal);
+        const text = "text" in result ? result.text : result.content.map(part => part.text).join("\n");
+        return { text, evidence: result.details.evidence };
       },
     });
   }

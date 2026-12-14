@@ -11,7 +11,7 @@ import {
   type BrowserOptions,
   type BrowserPage,
 } from "../../web/types";
-import { crawlConfig } from "./web";
+import { crawlConfig } from "./crawl";
 import { assertPublicWebUrl } from "../../web/public-url";
 
 const screenshotResponse = z.object({

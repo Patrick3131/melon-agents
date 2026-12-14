@@ -1,25 +1,28 @@
 import { resolve } from "node:path";
 
-export type AdProvider = "melon-data" | "adyntel";
-export type WebProvider = "melon-data" | "firecrawl";
+export type AdProvider = "melon-data" | "monid";
+export type WebProvider = "melon-data" | "monid";
 
 // Read on use so configuring a research provider is optional for other agents.
 export function providerConfig(env = process.env) {
+  const provider = env.TOOL_PROVIDER?.trim();
   return {
-    adProvider: env.AD_LIBRARY_PROVIDER?.trim() || "melon-data",
-    webProvider: env.WEB_TOOLS_PROVIDER?.trim() || "melon-data",
+    socialProvider: provider || "melon-data",
+    contactProvider: env.HUNTER_API_KEY?.trim() ? "hunter" : undefined,
+    cheapVerifierKey: env.CHEAP_VERIFIER_API_KEY?.trim(),
+    hunterKey: env.HUNTER_API_KEY?.trim(),
+    monidKey: env.MONID_API_KEY?.trim(),
+    adProvider: provider || env.AD_LIBRARY_PROVIDER?.trim() || "melon-data",
+    webProvider: provider || env.WEB_TOOLS_PROVIDER?.trim() || "melon-data",
     discoveryUrl: env.DISCOVERY_BASE_URL?.trim(),
     searxngUrl: env.SEARXNG_URL?.trim(),
-    crawlUrl: env.CRAWL4AI_BASE_URL?.trim(),
+    crawlUrl: env.MELON_CRAWL_URL?.trim(),
     crawlToken: env.CRAWL4AI_API_TOKEN?.trim(),
     deepseekKey: env.DEEPSEEK_API_KEY?.trim(),
     crawlRoot: resolve(
       env.WORKFLOW_LOCAL_DATA_DIR || ".eve/.workflow-data",
       "crawl-evidence",
     ),
-    adyntelKey: env.ADYNTEL_API_KEY?.trim(),
-    adyntelEmail: env.ADYNTEL_EMAIL?.trim(),
-    firecrawlKey: env.FIRECRAWL_API_KEY?.trim(),
   };
 }
 

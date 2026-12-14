@@ -1,31 +1,37 @@
 # Tool providers
 
-An agent imports the family it needs. Each family selects one provider from the backend environment. Both default to `melon-data`.
+Melon Data is the default. Configure `DISCOVERY_BASE_URL` and `SEARXNG_URL` for research, plus `MELON_CRAWL_URL` and optional `CRAWL4AI_API_TOKEN` for browser checks. Use complete HTTP(S) service origins. Self-hosted crawlers must restrict redirects and DNS resolution to public destinations.
 
-| Agent import | Setting | Implementations |
-| --- | --- | --- |
-| `@melon/tool-providers/ad-library` | `AD_LIBRARY_PROVIDER` | [Melon Data](src/providers/melon-data/ad-library.ts) or [Adyntel](src/providers/adyntel/connection.ts) |
-| `@melon/tool-providers/web` | `WEB_TOOLS_PROVIDER` | [Melon Data](src/providers/melon-data/web.ts) or [Firecrawl](src/providers/firecrawl/web.ts) |
+To switch every workspace on this backend, set these server variables and restart. Recreate the backend container for Compose.
 
-## What an agent gets
+```dotenv
+TOOL_PROVIDER=monid
+MONID_API_KEY=<your Monid key>
+```
 
-**Ad library.** Melon Data exports the `ad_library` tool description, schema and platform clients in its Node SDK. Adyntel publishes its tools over MCP. The agent sees the native arguments and can run a search, inspect the creative, use a returned continuation or change its search. Domain inventory follows the provider’s page or cursor continuations in code. The family keeps receipts and the original ad, card and destination for each review. [Ad-library entry point](src/ad-library/index.ts) · [Melon Data SDK](https://www.npmjs.com/package/@melonlabs/melon-data) · [Adyntel MCP](https://docs.adyntel.com/integrations/adyntel-mcp-server)
-
-**Web.** Melon provides `crawl`, `crawl_read`, `web_search_searxng` and `web_answer` as configured. Firecrawl supplies its native search, scrape, map and crawl tools over MCP. The agent chooses what to open, read or look up next. A browser observation can include the final URL, status, rendered text and a screenshot. Melon's published SDK handles crawling and reading. For a requested screenshot, its acquisition hook captures the image in the same navigation. [Web entry point](src/web/index.ts) · [Firecrawl MCP](https://docs.firecrawl.dev/mcp-server)
-
-The [Eve registration](src/index.ts) also exposes these providers to model sessions. The ad destination audit uses the same provider families inside its workflow. Its agent code owns the questions to investigate and the structured findings. [Audit definition](../../agents/ad-destination-audit/definition.ts)
+Keep the [Monid key](https://app.monid.ai/access/api-keys) out of Slack and the dashboard. Set `TOOL_PROVIDER=melon-data` to revert. Unset `TOOL_PROVIDER` to select services separately with `WEB_TOOLS_PROVIDER` and `AD_LIBRARY_PROVIDER`. Remove legacy Firecrawl and Adyntel settings.
 
 ## Research specialists
 
-Import `providerConfig` and `melonWebTools` from `@melon/tool-providers/research-web` to mount the configured web tools in an Eve specialist. The audit excludes web search and answer tools so findings stay tied to the advertised destination.
+The [research registry](src/research/index.ts) supplies Eve and the dashboard. Brand and creator researchers use web, YouTube, social, Reddit and ads. Contact research uses public web search plus optional Hunter enrichment. The coordinator uses the same web and YouTube selection for identity lookup.
 
-## Configuration
+With Melon Data and `MELON_CRAWL_URL`, all three researchers can use `crawl`, `crawl_read` and `crawl_interact` under the web source. Saved pages belong to the specialist’s Eve session. Dynamic page interaction requires the crawler’s `/execute_js` endpoint. Never replay unconfirmed actions.
 
-| Provider | Backend settings |
-| --- | --- |
-| Melon Data ad library | `DISCOVERY_BASE_URL` |
-| Melon Data web | `CRAWL4AI_BASE_URL` and optional `CRAWL4AI_API_TOKEN` for crawl and read. `SEARXNG_URL` for web search. `DISCOVERY_BASE_URL` for researched answers. |
-| Adyntel ad library | `ADYNTEL_EMAIL` and `ADYNTEL_API_KEY` |
-| Firecrawl web | `FIRECRAWL_API_KEY` |
+Set `HUNTER_API_KEY` on the backend to enable `contact_enrichment` for the contact specialist. Hunter is the default and only enrichment provider with either web provider. Each lookup can use credits. A domain searches marketing and communications. Adding a public professional name targets one person. Only published company addresses with a source and valid status are returned. Without a key, use web search for published contacts, LinkedIn profiles and official programs.
 
-Use complete HTTP(S) service origins. Crawl artifacts belong to the current session. A self-hosted crawler must restrict redirects and DNS resolution to public destinations. Credentials stay on the backend. [Environment example](../../deployment/.env.example)
+Set `CHEAP_VERIFIER_API_KEY` independently to enable `verify_email`. Each check can use credits. The tool accepts one address from the contact researcher’s web or Hunter evidence. Catch-all and unknown results remain unconfirmed. A valid mailbox cannot authenticate a sender.
+
+| Source | Melon Data | Monid |
+| --- | --- | --- |
+| Web | Web answers and SearXNG | Exa search with excerpts |
+| YouTube | Search, channels, videos and transcripts | Search, channel profiles, videos and transcripts |
+| Social | Instagram and TikTok profiles, posts and individual content | Instagram and TikTok profiles and recent posts, individual TikTok videos |
+| Reddit | Pi Reddit operations | Post search |
+| Ads | Meta, Google and LinkedIn | Active Meta keyword sample |
+| Browser checks | Crawl4AI and saved-page reads | Fresh Firecrawl scrape through Monid |
+
+The [Monid client](src/providers/monid/client.ts) uses the [HTTP API](https://docs.monid.ai/api/overview.html) with server-selected endpoints. Agents cannot select arbitrary vendor paths. Free social endpoints have quotas. Web, page and Meta lookups may incur charges. The client polls asynchronous runs without resubmitting the billable request. A failure never switches providers or upgrades to a paid social endpoint.
+
+[Meta keyword searches](https://monid.ai/blog/guides/facebook-ads-library) request at most ten ads per call. Audit evidence requires a matching destination domain and a structured active ad. Coverage remains partial. An empty sample cannot establish inactivity.
+
+[Deployment settings](../../deployment/.env.example)

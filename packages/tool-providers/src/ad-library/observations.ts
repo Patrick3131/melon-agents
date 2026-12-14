@@ -1,7 +1,5 @@
 import type { AdLibraryResult } from "@melonlabs/melon-data";
 import type { AdProvider } from "../config";
-import { metaToolName } from "../providers/adyntel/connection";
-import { adyntelAdPage } from "../providers/adyntel/meta-destinations";
 import { melonAdPage } from "../providers/melon-data/meta-destinations";
 import { destinationSample, type AdPage } from "./coverage";
 import {
@@ -35,10 +33,7 @@ function interpret(
     if (raw.next_request) next = record(raw.next_request);
     if (raw.resolved_page_request) restart = record(raw.resolved_page_request);
   } else {
-    if (tool === metaToolName || tool === "search_facebook_ads_by_keyword")
-      page = adyntelAdPage(value);
-    if (typeof raw.continuation_token === "string" && raw.continuation_token)
-      next = { ...input, continuation_token: raw.continuation_token };
+    page = value as AdPage;
   }
   const receiptId =
     page?.receiptId ??
