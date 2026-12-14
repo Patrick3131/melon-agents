@@ -1,4 +1,4 @@
-import type { Activity, Json } from "@melon/agent-contract";
+import type { Activity, AgentInspection, Json } from "@melon/agent-contract";
 
 export function data(event?: Activity): Record<string, Json> {
   const value = event?.data;
@@ -131,4 +131,21 @@ export function totals(items: Activity[]) {
   return { steps: usage.length, tokens: sum("tokens"), inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"),
     cacheReadTokens: sum("cacheReadTokens"), cacheWriteTokens: sum("cacheWriteTokens"),
     pages: pages.length, hits: pages.filter(e => data(e).reused).length };
+}
+
+// Group repeated assignments by role. A session total can include its children.
+export function usageByRole(agents: AgentInspection[]) {
+  const roles = new Map<string, { role: string; tokens: number; sessions: number }>();
+  let recorded = 0;
+  for (const [index, agent] of agents.entries()) {
+    const tokens = agent.metrics?.ownTokens;
+    if (tokens === undefined) continue;
+    const key = index === 0 ? "" : agent.name;
+    const row = roles.get(key) ?? { role: agent.name, tokens: 0, sessions: 0 };
+    row.tokens += tokens;
+    row.sessions++;
+    roles.set(key, row);
+    recorded += tokens;
+  }
+  return { rows: [...roles.values()], recorded };
 }

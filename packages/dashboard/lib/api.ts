@@ -22,14 +22,20 @@ export async function readWhenReady<T>(
     } catch (error) {
       signal.throwIfAborted();
       const status = (error as { status?: number }).status;
-      if (attempt >= 8 || !(error instanceof TypeError || (status && [502, 503, 504].includes(status))))
-        throw error;
-      onRetry("Waiting for the backend. Retrying…");
+      const transient = error instanceof TypeError || (status && [502, 503, 504].includes(status));
+      if (!transient || (path !== "catalog" && attempt >= 8)) throw error;
+      onRetry(path === "catalog" && process.env.NODE_ENV === "development"
+        ? "Waiting for the local backend. Eve builds the agents on startup. Retrying automatically…"
+        : "Waiting for the backend. Retrying…");
+      // Stay responsive during an initial build, then back off for longer outages.
+      const delay = path === "catalog" && attempt < 8
+        ? Math.min((attempt + 1) * 1000, 3000)
+        : Math.min(1000 * 2 ** attempt, 10000);
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
           signal.removeEventListener("abort", cancel);
           resolve();
-        }, Math.min(1000 * 2 ** attempt, 10000));
+        }, delay);
         function cancel() {
           clearTimeout(timer);
           reject(signal.reason);

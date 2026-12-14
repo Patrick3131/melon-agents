@@ -9,6 +9,7 @@ import {
   Search,
   ArrowLeft,
   ChevronRight,
+  ChevronLeft,
 } from "lucide-react";
 import type { Definition, Run, Activity } from "@melon/agent-contract";
 import { api, readWhenReady } from "../lib/api";
@@ -24,7 +25,9 @@ import { WorkspaceHeader } from "./workspace-header";
 import { Launch } from "./launch";
 import { Button } from "./ui/button";
 
-import { groupRuns, stamp, type RunSummary } from "../lib/history";
+import { stamp, type RunSummary } from "../lib/history";
+import { useRunHistory } from "./runs/use-run-history";
+import { definitionHref } from "../lib/utils";
 import { Conversation } from "./chat/conversation";
 import { Badge } from "./ui/badge";
 function Code({ value }: { value: unknown }) {
@@ -35,6 +38,7 @@ export default function Workbench({
   selected,
   views,
   streamActivity = false,
+  pagedHistory = false,
   title = "Melon Agents",
   newRunHref,
   newRunLabel = "New run",
@@ -45,36 +49,57 @@ export default function Workbench({
   newRunLabel?: string;
   sessionBase?: string;
   streamActivity?: boolean;
+  pagedHistory?: boolean;
   views?: ReadonlyMap<string, AgentView>;
   section: string;
   selected?: string;
 }) {
   const router = useRouter();
   const [defs, setDefs] = useState<Definition[]>(),
-    [runs, setRuns] = useState<RunSummary[]>(),
     [current, setCurrent] = useState<Run>(),
     [items, setItems] = useState<Activity[]>([]),
     [tab, setTab] = useState("Overview"),
-    [filter, setFilter] = useState("all"),
-    [query, setQuery] = useState(""),
     [error, setError] = useState(""),
-    [listError, setListError] = useState(""),
     [catalogError, setCatalogError] = useState(""),
     [rev, refresh] = useState(0);
+  const [catalogRevision, retryCatalog] = useState(0);
   const [focusEvent, setFocusEvent] = useState<ActivityFocus>();
   function inspect(focus: ActivityFocus) {
     setFocusEvent(focus);
     setTab("Activity");
   }
-  const [flat, setFlat] = useState(false);
-  const tracing =
+  const conversational = defs?.filter((d) => d.conversation) ?? [];
+  const jobs = defs?.filter((d) => !d.conversation) ?? [];
+  const isChat = (row: RunSummary) => conversational.some(d => d.id === row.agentId);
+  const isRuns = section === "runs";
+  const history = useRunHistory(isRuns, rev, pagedHistory, isChat,
+    !!current && current.id === selected && isChat(current));
+  const { runs, listError, query, filter, flat, showChats, page, pages } = history;
+  const sidebar = useRef<HTMLElement>(null);
+  function changePage(next: number) {
+    history.setPage(next);
+    sidebar.current?.scrollTo(0, 0);
+    if (sidebar.current && sidebar.current.getBoundingClientRect().top < 0) window.scrollTo(0, 0);
+  }
+  const listedStatus = runs?.find(row => row.id === selected)?.status;
+  // A finished run can be resumed elsewhere. Only invalidate its detail on
+  // a real status change, not when the first history response arrives.
+  const previous = useRef<{ id?: string; status?: Run["status"] }>({});
+  const [detailRevision, reloadDetail] = useState(0);
+  useEffect(() => {
+    const { id, status } = previous.current;
+    previous.current = { id: selected, status: listedStatus };
+    if (selected && id === selected && status && listedStatus && status !== listedStatus &&
+        !["queued", "running"].includes(status)) reloadDetail(r => r + 1);
+  }, [listedStatus, selected]);
+  const tracing = (!current || selected === current.id) && (
     tab === "Activity" ||
     tab === "Execution" ||
-    (current?.conversationId && current.status === "running");
-  const isRuns = section === "runs";
+    (!!current?.conversationId && current.status === "running")
+  );
   const detail = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (selected) detail.current?.focus();
+    if (selected === current?.id) detail.current?.focus({ preventScroll: true });
     setFocusEvent(undefined);
   }, [selected, current?.id]);
   useEffect(() => {
@@ -89,7 +114,7 @@ export default function Workbench({
         setDefs(result);
         setCatalogError("");
       } catch {
-        if (!signal.aborted) setCatalogError("Couldn’t load the catalog.");
+        if (!signal.aborted) setCatalogError("Couldn’t load the agent catalog. Check the backend connection.");
       }
     }
     void loadCatalog();
@@ -98,20 +123,27 @@ export default function Workbench({
       window.removeEventListener("focus", loadCatalog);
       request?.abort();
     };
-  }, [rev, isRuns, selected]);
+  }, [catalogRevision, isRuns]);
   useEffect(() => {
-    if (!isRuns) return;
-    let live = true;
+    setError("");
+    setTab("Overview");
+    setCurrent(undefined);
+  }, [selected]);
+  useEffect(() => {
+    if (!isRuns || !selected) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const path = "runs/" + encodeURIComponent(selected);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let loadedTerminalDetail = false;
-    let lastStatus: Run["status"] | undefined;
+    let loading = false;
+    let terminal = false;
     let stream: EventSource | undefined;
     let fallback = false;
     setItems([]);
-    if (selected && tracing && streamActivity) {
-      stream = new EventSource("/api/runs/" + selected + "/stream");
+    if (tracing && streamActivity) {
+      stream = new EventSource("/api/" + path + "/stream");
       stream.onmessage = (event) => {
-        if (!live) return;
+        if (signal.aborted) return;
         const { batch, done } = JSON.parse(event.data) as {
           batch: Activity[];
           done: boolean;
@@ -132,103 +164,53 @@ export default function Workbench({
       stream.onerror = () => {
         stream?.close();
         fallback = true;
-        loadedTerminalDetail = false;
+        terminal = false;
+        void load();
       };
     }
-    async function loadDetail() {
-      if (!selected || loadedTerminalDetail) return;
-      const run = await api<Run>(
-        "runs/" + selected + (streamActivity ? "?summary=1" : ""),
-      );
-      const activity =
-        tracing && (!stream || fallback)
-          ? await api<Activity[]>("runs/" + selected + "/activity")
-          : undefined;
-      return { run, activity };
-    }
     async function load() {
-      const [list, detail] = await Promise.allSettled([
-        api<RunSummary[]>("runs"),
-        loadDetail(),
-      ]);
-      if (!live) return;
-      if (list.status === "fulfilled") {
-        setRuns(list.value);
-        const listed = list.value.find((r) => r.id === selected);
-        if (loadedTerminalDetail && listed && listed.status !== lastStatus) {
-          refresh((r) => r + 1);
-          return;
-        }
-        setListError("");
-      } else {
-        setListError("Couldn’t load run history.");
-      }
-      if (detail.status === "fulfilled" && detail.value) {
-        const { run, activity } = detail.value;
-        if (run && run.id !== selected) {
+      if (loading || terminal || signal.aborted) return;
+      clearTimeout(timer);
+      loading = true;
+      try {
+        const run = await api<Run>(path + (streamActivity ? "?summary=1" : ""), { signal });
+        if (signal.aborted) return;
+        if (run.id !== selected) {
           router.replace("/runs/" + encodeURIComponent(run.id));
           return;
         }
-        lastStatus = run?.status;
-        loadedTerminalDetail =
-          !!run && ["completed", "failed", "cancelled"].includes(run.status);
         setCurrent(run);
-        if (activity) setItems(activity);
+        if (tracing && (!stream || fallback)) {
+          const activity = await api<Activity[]>(path + "/activity", { signal });
+          if (signal.aborted) return;
+          setItems(activity);
+        }
+        terminal = ["completed", "failed", "cancelled"].includes(run.status);
         setError("");
-      } else if (detail.status === "rejected") {
-        setError(
-          detail.reason instanceof Error
-            ? detail.reason.message
-            : "Couldn’t load this run.",
-        );
+      } catch (reason) {
+        if (signal.aborted) return;
+        setError(reason instanceof Error ? reason.message : "Couldn’t load this run.");
+      } finally {
+        loading = false;
       }
-      if (
-        live &&
-        (list.status === "rejected" ||
-          list.value.some(
-            (row) => row.status === "running" || row.status === "queued",
-          ) ||
-          (selected && !loadedTerminalDetail))
-      )
-        timer = setTimeout(() => {
-          timer = undefined;
-          void load();
-        }, 2000);
+      if (!terminal) timer = setTimeout(load, 2000);
     }
-    const focus = () => {
-      if (!timer) void load();
-    };
-    window.addEventListener("focus", focus);
+    window.addEventListener("focus", load);
     void load();
     return () => {
-      window.removeEventListener("focus", focus);
-      live = false;
+      window.removeEventListener("focus", load);
+      controller.abort();
       stream?.close();
       clearTimeout(timer);
     };
-  }, [selected, isRuns, tracing, rev, streamActivity, router]);
-  const conversational = defs?.filter((d) => d.conversation) ?? [];
-  const jobs = defs?.filter((d) => !d.conversation) ?? [];
-  const [includeChats, setIncludeChats] = useState(false);
-  const isChat = (row: RunSummary) =>
-    conversational.some((d) => d.id === row.agentId);
-  const showChats =
-    includeChats || !!runs?.some((r) => r.id === selected && isChat(r));
-  const historyRows = (runs ?? []).filter((r) => showChats || !isChat(r));
-  const visible = historyRows.filter(
-    (r) =>
-      (filter === "all" || r.status === filter) &&
-      ((r.subject ?? "") + " " + r.agentName + " " + r.id)
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-  );
+  }, [selected, isRuns, tracing, rev, streamActivity, router, detailRevision]);
   const chat =
     conversational.find((d) => d.id === selected) ?? conversational[0];
   const chatHref = sessionBase ? newRunHref : !defs ? "/chat" : chat && "/chat/" + chat.id;
   const catalogNotice = catalogError && (
     <p role="status">
       {catalogError}{" "}
-      <button className="retry" onClick={() => refresh((r) => r + 1)}>
+      <button className="retry" onClick={() => retryCatalog((r) => r + 1)}>
         Try again
       </button>
     </p>
@@ -238,7 +220,7 @@ export default function Workbench({
       return (
         <main>
           <WorkspaceHeader title={title} active="chat" agentsHref="/agents" runsHref="/runs" chatHref={chatHref} />
-          <div className="page">{catalogNotice || <p role="status">Opening conversations…</p>}</div>
+          <div className="page">{catalogNotice || <p role="status">Opening chats…</p>}</div>
         </main>
       );
     return (
@@ -304,11 +286,11 @@ export default function Workbench({
           <>
             {error && <p role="alert">{error}</p>}
             <div className={"workbench " + (selected ? "chosen" : "history")}>
-              <aside className="run-list" aria-label="Run history">
+              <aside ref={sidebar} aria-busy={history.pending} className="run-list" aria-label="Run history">
                 <div className="run-list-heading">
                   <ListChecks size={16} />
                   <h2>Run history</h2>
-                  {runs && <span className="count">{historyRows.length}</span>}
+                  {runs && <span className="count">{history.total}</span>}
                 </div>
                 <div className="filters">
                   <label className="search">
@@ -316,14 +298,15 @@ export default function Workbench({
                     <input
                       aria-label="Search runs"
                       placeholder="Search runs"
+                      maxLength={250}
                       value={query}
-                      onChange={(e) => setQuery(e.target.value)}
+                      onChange={(e) => history.search(e.target.value)}
                     />
                   </label>
                   <select
                     aria-label="Status filter"
                     value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
+                    onChange={(e) => history.selectStatus(e.target.value)}
                   >
                     {[
                       "all",
@@ -339,27 +322,27 @@ export default function Workbench({
                     ))}
                   </select>
                 </div>
-                {runs?.some(isChat) && !selected && (
+                {history.hasChats && !selected && (
                   <button
                     className="history-toggle"
                     aria-pressed={showChats}
-                    onClick={() => setIncludeChats(!includeChats)}
+                    onClick={history.toggleChats}
                   >
                     {showChats
-                      ? "Hide conversation activity"
-                      : "Include conversation activity"}
+                      ? "Hide chat activity"
+                      : "Include chat activity"}
                   </button>
                 )}
-                {visible.some((r) => r.conversationId) && (
+                {history.hasGroups && (
                   <button
                     className="history-toggle"
                     aria-pressed={flat}
-                    onClick={() => setFlat(!flat)}
+                    onClick={history.toggleFlat}
                   >
-                    {flat ? "Group by conversation" : "Show individual runs"}
+                    {flat ? "Group by chat" : "Show individual runs"}
                   </button>
                 )}
-                {groupRuns(visible, flat).map((group) => {
+                {history.groups.map((group) => {
                   const rows = group.map((r) => {
                     const Icon =
                       defs?.find((d) => d.id === r.agentId)?.kind === "workflow"
@@ -405,24 +388,35 @@ export default function Workbench({
                     </details>
                   );
                 })}
+                {pages !== undefined && pages > 1 && (
+                  <nav className="run-pages" aria-label="Run history pages">
+                    <Button disabled={history.pending || page <= 1} aria-label="Previous page" onClick={() => changePage(page - 1)}>
+                      <ChevronLeft size={16} />
+                    </Button>
+                    <span aria-live="polite">{history.pending ? "Loading…" : `Page ${page} of ${pages}`}</span>
+                    <Button disabled={history.pending || page >= pages} aria-label="Next page" onClick={() => changePage(page + 1)}>
+                      <ChevronRight size={16} />
+                    </Button>
+                  </nav>
+                )}
                 {listError && (
                   <p className="muted" role="alert">
                     {listError}
                   </p>
                 )}
-                {!visible.length && !listError && (
+                {!history.groups.length && !listError && (
                   <div className="empty" role="status">
                     <ListChecks size={26} />
                     <h3>
                       {!runs
                         ? "Loading runs…"
-                        : historyRows.length
+                        : query.trim() || filter !== "all"
                           ? "No matching runs"
                           : "No runs yet"}
                     </h3>
                     {runs && (
                       <p>
-                        {historyRows.length
+                        {query.trim() || filter !== "all"
                           ? "Try another search or status."
                           : "Start a run to see its progress and results here."}
                       </p>
@@ -431,7 +425,7 @@ export default function Workbench({
                 )}
               </aside>
               {selected && (
-                <section className="inspector">
+                <section key={selected} className="inspector">
                   {current && current.id === selected ? (
                     <>
                       <div className="row">
@@ -442,7 +436,7 @@ export default function Workbench({
                           {defs?.some((d) => d.id === current.agentId) && (
                             <Link
                               className="definition-link"
-                              href={"/agents/" + current.agentId}
+                              href={definitionHref(current.agentId)}
                             >
                               {defs.find((d) => d.id === current.agentId)
                                 ?.kind === "workflow"
@@ -474,7 +468,7 @@ export default function Workbench({
                                   : "")
                               }
                             >
-                              Open conversation <ChevronRight size={14} />
+                              Open chat <ChevronRight size={14} />
                             </Link>
                           )}
                         </div>

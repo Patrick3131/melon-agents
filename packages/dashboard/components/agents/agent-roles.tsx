@@ -1,4 +1,4 @@
-import type { AgentRole, Capability, Definition } from "@melon/agent-contract";
+import type { AgentRole, Capability, Definition, FieldSchema } from "@melon/agent-contract";
 import { Markdown } from "../markdown";
 
 export function toolLabel(name: string, tools: readonly { name: string }[]) {
@@ -56,6 +56,32 @@ export function RoleInstructions({ role }: { role: AgentRole }) {
           <p>{role.runtimeContext}</p>
         </section>
       )}
+    </>
+  );
+}
+
+export function ToolInputs({ schema }: { schema: FieldSchema }) {
+  const fields = Object.entries((schema.properties ?? {}) as Record<string, FieldSchema>);
+  if (!fields.length) return null;
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+  return (
+    <>
+      <h4>Inputs</h4>
+      {typeof schema.description === "string" && <p>{schema.description}</p>}
+      <dl>
+        {fields.map(([name, field]) => (
+          <div key={name}>
+            <dt>
+              <code>{name}</code>
+              <span>{required.has(name) ? "Required" : "Optional"}</span>
+              {Array.isArray(field?.enum)
+                ? <span>{field.enum.join(" / ")}</span>
+                : typeof field?.type === "string" && <span>{field.type}</span>}
+            </dt>
+            {typeof field?.description === "string" && <dd>{field.description}</dd>}
+          </div>
+        ))}
+      </dl>
     </>
   );
 }

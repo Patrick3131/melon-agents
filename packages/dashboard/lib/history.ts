@@ -21,7 +21,7 @@ export type RunSummary = Pick<
   | "subject"
   | "conversationId"
   | "turnId"
->;
+> & { source?: string; label?: string };
 
 // Preserve newest-first ordering. Standalone jobs always get their own row.
 export function groupRuns(rows: RunSummary[], flat = false) {

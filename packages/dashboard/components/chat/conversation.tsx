@@ -1,8 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Definition, Run } from "@melon/agent-contract";
-import { ChevronRight } from "lucide-react";
+import { Markdown } from "../markdown";
+import { ChannelActivity, UsageHint } from "./activity-inspector";
+import type {
+  Definition,
+  InspectedConversation,
+  Run,
+} from "@melon/agent-contract";
+import {
+  ChevronRight,
+  ExternalLink,
+  LockKeyhole,
+  RefreshCw,
+} from "lucide-react";
+import { Button } from "../ui/button";
+import styles from "./conversation-footer.module.css";
 import { Documents } from "../workspace/documents";
 import { api, readWhenReady } from "../../lib/api";
 import { stamp, turnText } from "../../lib/history";
@@ -26,8 +39,10 @@ export function Conversation({
   id?: string;
   views?: ReadonlyMap<string, AgentView>;
 }) {
+  const [inspection, inspect] = useState<InspectedConversation>();
   const [turns, setTurns] = useState<Run[]>([]);
   const [failure, fail] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [revision, refresh] = useState(0);
   const retry = useRef<
     { text: string; after?: string; id: string } | undefined
@@ -38,17 +53,25 @@ export function Conversation({
   );
   const busy = !!active;
   const agent = choices.find(
-    (d) => d.id === (last?.agentId ?? initial ?? choices[0]?.id),
+    (d) =>
+      d.id ===
+      (inspection?.agentId ?? last?.agentId ?? initial ?? choices[0]?.id),
   );
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
     async function read() {
-      const data = await readWhenReady<Run[]>(
+      const data = await readWhenReady<Run[] | InspectedConversation>(
         "conversations/" + encodeURIComponent(id!),
         controller.signal,
         fail,
       );
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(data)) {
+        inspect(data);
+        fail("");
+        return;
+      }
       if (!data.length) throw Error();
       if (
         data.some(
@@ -62,10 +85,23 @@ export function Conversation({
         fail("");
       }
     }
-    read().catch(() => {
-      if (!controller.signal.aborted)
-        fail("Conversation unavailable. Check access and reopen.");
-    });
+    setRefreshing(true);
+    read()
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          inspect(undefined);
+          fail(
+            error.status === 410
+              ? "Session history is no longer available."
+              : error.status === 413
+                ? "This chat is too large to inspect."
+                : "Chat unavailable. Check access and reopen.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefreshing(false);
+      });
     return () => controller.abort();
   }, [id, revision]);
   useEffect(() => {
@@ -77,7 +113,7 @@ export function Conversation({
       // A closed EventSource never reconnects. Reconcile from the saved turn
       // before opening a fresh stream if the turn is still active.
       if (stream.readyState === EventSource.CLOSED)
-        timer = setTimeout(() => refresh(n => n + 1), 3000);
+        timer = setTimeout(() => refresh((n) => n + 1), 3000);
     };
     stream.onopen = () => fail("");
     stream.onmessage = (event) => {
@@ -91,12 +127,104 @@ export function Conversation({
       stream.close();
     };
   }, [active]);
+  const inspecting = !!inspection;
+  useEffect(() => {
+    if (!inspecting) return;
+    const reload = () => refresh((n) => n + 1);
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [inspecting]);
+  if (agent?.conversation && inspection && id) {
+    const { source, label, messages, externalUrl, metrics, busy } = inspection;
+    return (
+      <ChatSurface
+        title={title}
+        agentId={agent.id}
+        agentsHref="/agents"
+        runsHref="/runs"
+        sessionId={id}
+        recipient={agent}
+        newSessionHref={"/chat/" + agent.id}
+        subject={
+          messages.find((m) => m.author === "participant")?.text || label
+        }
+        status={busy ? "busy" : "idle"}
+        composer={
+          <footer className={styles.footer}>
+            <div className={styles.context}>
+              <LockKeyhole size={16} aria-hidden />
+              <div>
+                <strong>{label}</strong>
+                <span role="status">Read-only{busy && " · Working"}</span>
+              </div>
+            </div>
+            <div className={styles.actions}>
+              <Button
+                className={styles.refresh}
+                aria-label="Refresh chat"
+                title="Refresh chat"
+                disabled={refreshing}
+                onClick={() => refresh((n) => n + 1)}
+              >
+                <RefreshCw size={15} aria-hidden />
+                <span>Refresh</span>
+              </Button>
+              {externalUrl && (
+                <Button asChild variant="primary">
+                  <a href={externalUrl} target="_blank" rel="noreferrer">
+                    Open in {source}
+                    <ExternalLink size={15} aria-hidden />
+                  </a>
+                </Button>
+              )}
+            </div>
+          </footer>
+        }
+        filesLabel="Workspace"
+        files={
+          agent.workspace && inspection.workspaceView && (
+            <Documents
+              agent={agent.id}
+              run={inspection.workspaceView}
+              scope="shared"
+            />
+          )
+        }
+        activityLabel={metrics && <UsageHint metrics={metrics} />}
+        activity={<ChannelActivity id={id} revision={revision} />}
+      >
+        {!messages.length && <p>No visible messages yet.</p>}
+        {messages.map(({ author, text }, i) => {
+          const user = author === "participant";
+          return (
+            <article
+              key={i}
+              className={"chat-message " + (user ? "from-user" : "from-agent")}
+            >
+              <div className="chat-author">
+                {user ? source + " participant" : agent.name}
+              </div>
+              {user ? (
+                <p className="chat-user-text">{text}</p>
+              ) : (
+                <Markdown text={text} />
+              )}
+            </article>
+          );
+        })}
+      </ChatSurface>
+    );
+  }
   if (!agent?.conversation || (id && !last))
     return (
       <p role="status">
         {failure ||
-          (id && !last ? "Opening conversation…" : "Agent unavailable.")}{" "}
-        {failure && <button className="retry" onClick={() => refresh(n => n + 1)}>Retry</button>}{" "}
+          (id && !last ? "Opening chat…" : "Agent unavailable.")}{" "}
+        {failure && (
+          <button className="retry" onClick={() => refresh((n) => n + 1)}>
+            Retry
+          </button>
+        )}{" "}
         <a href="/agents">Agents</a>
       </p>
     );
@@ -112,23 +240,33 @@ export function Conversation({
       agentId={agent.id}
       recipient={agent}
       recipients={choices.map((d) => ({ name: d.name, href: "/chat/" + d.id }))}
-      subject={last?.subject ?? (last ? turnText(last.input, field).slice(0, 100) : "")}
+      subject={
+        last?.subject ?? (last ? turnText(last.input, field).slice(0, 100) : "")
+      }
       status={busy ? "busy" : "idle"}
+      filesLabel="Workspace"
       files={
         id &&
-        agent.workspace && <Documents agent={agent.id} run={id} conversation />
+        agent.workspace && (
+          <Documents agent={agent.id} run={id} scope="conversation" />
+        )
       }
       activity={
         last && (
-          <section className="chat-recents">
-            <h2>Execution history</h2>
-            {turns.map((r, i) => (
-              <a key={r.id} href={"/runs/" + r.id}>
-                Turn {i + 1} · {r.status} · {stamp(r.createdAt)}{" "}
-                <ChevronRight size={14} />
-              </a>
-            ))}
-          </section>
+          <>
+            {id && last.conversationId && (
+              <ChannelActivity id={id} revision={revision} optional />
+            )}
+            <section className="chat-recents">
+              <h2>Execution history</h2>
+              {turns.map((r, i) => (
+                <a key={r.id} href={"/runs/" + r.id}>
+                  Turn {i + 1} · {r.status} · {stamp(r.createdAt)}{" "}
+                  <ChevronRight size={14} />
+                </a>
+              ))}
+            </section>
+          </>
         )
       }
       composer={

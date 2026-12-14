@@ -1,3 +1,4 @@
+import { operatorAccess } from "../../../operator";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { backendOrigin } from "@melon/dashboard/backend";
 
@@ -16,19 +17,11 @@ export default async function workspace(
     !["GET", "POST"].includes(req.method || "")
   )
     return res.status(404).end();
-  const host = req.headers.host ?? "";
-  const loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(
-    req.socket.remoteAddress ?? "",
-  );
-  const origin = req.headers.origin;
-  const localHost = /^(127\.0\.0\.1|localhost|\[::1\])(:[0-9]+)?$/.test(host);
-  const local = loopback && localHost;
+  const { local, sameSite } = operatorAccess(req);
   if (
-    (!local && process.env.MELON_WORKBENCH !== "private") ||
-    (origin && origin !== "http://" + host && origin !== "https://" + host) ||
-    req.headers["sec-fetch-site"] === "cross-site" ||
+    (!local && process.env.MELON_WORKBENCH !== "private") || !sameSite ||
     (req.method === "POST" &&
-      (!origin || req.headers["content-type"] !== "application/json"))
+      (!req.headers.origin || req.headers["content-type"] !== "application/json"))
   )
     return res.status(403).json({ error: "Workspace access denied" });
   const url = new URL("/api/workspaces/" + agent, backendOrigin);

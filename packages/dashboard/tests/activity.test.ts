@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupActivity, stepRows, totals, duration } from "../lib/activity";
+import { groupActivity, stepRows, totals, duration, usageByRole } from "../lib/activity";
 import type { Json } from "@melon/agent-contract";
 
 const event = (id: string, data: Json, parent = "000001") => ({ parent, id, data, time: "2026-12-11T21:09:00Z", title: id });
@@ -95,4 +95,17 @@ test("an interrupted call stays interrupted when the same run resumes", () => {
   const groups = groupActivity(items, true);
   assert.deepEqual(groups.find(g => g.id === "000001")?.rows.map(r => r.status), ["interrupted", "running"]);
   assert.equal(groups.find(g => g.phaseKey === "history")?.rows[0].title, "Run resumed");
+});
+
+test("agent shares use direct requests and group repeated specialist sessions", () => {
+  const agent = (name: string, ownTokens?: number) => ({
+    name, assignments: [], tools: [], status: "completed",
+    metrics: { requests: 1, ownTokens },
+  });
+  const agents = [agent("Lead", 100), agent("Research", 50), agent("Research", 20), agent("Missing")];
+  assert.deepEqual(usageByRole(agents), {
+    rows: [{ role: "Lead", tokens: 100, sessions: 1 }, { role: "Research", tokens: 70, sessions: 2 }],
+    recorded: 170,
+  });
+  assert.equal(usageByRole([]).recorded, 0);
 });

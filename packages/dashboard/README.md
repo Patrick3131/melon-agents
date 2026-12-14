@@ -9,7 +9,7 @@ Import `@melon/dashboard/styles.css`. Add `@melon/dashboard/chat.css` for conver
 | Surface | Component | Server route |
 | --- | --- | --- |
 | Agents and Runs | `Workbench` from `@melon/dashboard/workbench` at `/agents` and `/runs` | Mount `@melon/dashboard/proxy` at `/api/[...path]` for the Melon catalog and run API. |
-| Conversations | `SessionChat` from `@melon/dashboard/chat` at `/chat` and `/s/[sessionId]` | Mount `sessionProxy` from `@melon/dashboard/session-proxy` at `/eve/v1/[...path]`. |
+| Chats | `SessionChat` from `@melon/dashboard/chat` at `/chat` and `/s/[sessionId]` | Mount `sessionProxy` from `@melon/dashboard/session-proxy` at `/eve/v1/[...path]`. |
 
 Keep credentials server-side. Authenticate operators before sharing the dashboard. Key each chat by recipient and session. Provide the recipient name, optional description and per-coordinator `baseUrl`, `sessionBase` and `newSessionHref`. Set `newRunHref` and `sessionBase` on Workbench to link to chat.
 
@@ -29,7 +29,7 @@ Use `projectEve` from `@melon/agent-contract/eve` for registered products and `s
 
 The runtime enforces permissions. Role selection only changes the catalog view. Encode IDs in links such as `/agents/<id>#role/<role>/tools`.
 
-## Conversations
+## Chats
 
 Set `meta.conversation` with a text input `field` and `placeholder` for a conversational product. Mount Workbench at `/chat/<agent>` and `/s/<conversation>`. The host must bind each follow-up to the same authorized Eve session. `ChatSurface` shares layout, history and composer placement with native `SessionChat`. Restricted hosts provide validated content and keep the raw stream server-side.
 

@@ -24,7 +24,7 @@ export function Progress({ run, latest }: { run: Run; latest?: string }) {
   const live = run.status === "running" || run.status === "queued";
   if (run.conversationId) {
     return <div className="progress-info" role="status">
-      <small>{live ? "Current activity" : "Conversation"}</small>
+      <small>{live ? "Current activity" : "Chat"}</small>
       <b>{live ? latest || "Preparing your request…" : run.status === "completed" ? "Reply ready" : humanize(run.status)}</b>
       {live && <progress aria-label="Preparing a reply" />}
     </div>;

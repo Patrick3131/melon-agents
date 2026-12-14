@@ -79,7 +79,7 @@ export function ChatComposer({
             "Shift + Enter for a new line"
           )}
         </span>
-        {status === "busy" && stop && (
+        {stop && (
           <button
             type="button"
             className="chat-send"
@@ -93,7 +93,7 @@ export function ChatComposer({
         <button className="chat-send" disabled={!message.trim() || !canSend}>
           {queue && status === "busy" ? "Queue" : "Send"} <ArrowUp size={15} />
         </button>
-        {steering && status === "busy" && (
+        {steering && (
           <button value="steer" disabled={!message.trim() || !canSend}>
             Steer
           </button>

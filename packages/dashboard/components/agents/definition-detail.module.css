@@ -85,8 +85,7 @@
 .group a[aria-current] svg {
   color: var(--accent);
 }
-.mobilePicker,
-.mobileTool {
+.mobilePicker {
   display: none;
 }
 .detail {
@@ -192,9 +191,18 @@
 }
 .tools {
   display: grid;
-  grid-template-columns: minmax(165px, 24%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 22px;
+  gap: 18px;
+}
+.mobileTool {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+}
+.toolRows,
+.search {
+  display: none;
 }
 .toolPicker {
   gap: 9px;
@@ -256,6 +264,14 @@
 }
 .toolDetail {
   min-width: 0;
+}
+.toolDetail:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.toolDetail .codePanel pre {
+  max-height: none;
+  overflow-y: visible;
 }
 .toolDetail h3,
 .reading h3 {
@@ -436,19 +452,6 @@
   }
 }
 @container (max-width: 560px) {
-  .tools {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-  }
-  .toolRows,
-  .search {
-    display: none;
-  }
-  .mobileTool {
-    display: block;
-    width: 100%;
-    min-height: 38px;
-  }
   .intro {
     padding: 16px 15px 6px;
   }
@@ -485,13 +488,67 @@
   .layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   .catalog, .detail { min-height: 0; overflow: auto; overscroll-behavior: contain; }
   .catalog { align-content: start; }
+
+  /* Keep the agent header and filter in place while browsing long tool lists. */
+  .detail:has(.tools) {
+    display: grid;
+    grid-template-rows: auto auto minmax(240px, 1fr);
+  }
+  .content:has(.tools) {
+    min-height: 0;
+  }
+  .tools {
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .toolPicker {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .toolPicker > :not(.toolRows) {
+    flex-shrink: 0;
+  }
+  .toolRows,
+  .toolDetail {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  @container (min-width: 561px) {
+    .tools {
+      grid-template-columns: minmax(165px, 24%) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 22px;
+    }
+    .mobileTool { display: none; }
+    .toolRows { display: block; }
+    .search { display: flex; }
+  }
 }
 
-.callers {
-  color: var(--accent);
+.toolDetail { overflow-wrap: anywhere; }
+.toolMeta, .callers, .callers a, .toolDetail dt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
   font-size: 12px;
-  margin-bottom: 8px;
 }
+.toolMeta code { font-family: var(--ui-mono); }
+.toolDetail h4 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
+.toolDetail > p { margin: 0; color: var(--ink); }
+.callers { margin-top: 10px; }
+.callers a, .rawSchema summary { color: var(--accent); font-size: 13px; }
+.callers a { gap: 2px; }
+.callers a:hover { text-decoration: underline; }
+.toolDetail dl { margin: 0; }
+.toolDetail dl > div { display: block; padding: 10px 0; border-top: 1px solid var(--border); }
+.toolDetail dt code { color: var(--ink); font: 550 13px var(--ui-mono); }
+.toolDetail dd { color: var(--muted); margin: 4px 0 0; font-size: 13px; line-height: 1.55; }
+.rawSchema summary { cursor: pointer; }
 .entryPoints { min-width: 0; overflow-wrap: anywhere; }
 .entryPoints h3 { font-size: 15px; font-weight: 620; }
 .channel {
@@ -599,4 +656,49 @@
     gap: 2px 6px;
   }
   .roleLinks svg { grid-area: 1 / 2 / span 2; }
+}
+
+/* Keep the title and tabs outside the scrolling content. */
+@media (min-height: 480px) {
+  .detail[data-pinned] {
+    display: grid;
+    min-height: 0;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    overflow: clip;
+  }
+  .detail[data-pinned] > .content {
+    min-height: 0;
+  }
+  .detail[data-pinned] > .content:not([data-workspace]) {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 760px) and (min-height: 480px) {
+  main:has(.detail[data-pinned]) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  :global(.page):has(.detail[data-pinned]) {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding-block: 10px;
+  }
+  .layout:has(.detail[data-pinned]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    flex: 1;
+    min-height: 0;
+  }
+}
+@media (max-height: 640px), (max-width: 760px) {
+  .detail[data-pinned] .intro > :is(p, .meta) { display: none; }
+  .detail[data-pinned] .content { padding-block: 10px; }
 }

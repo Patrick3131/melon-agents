@@ -6,14 +6,17 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import Link from "next/link";
+import { definitionHref } from "../../lib/utils";
 import { ProjectChanges } from "./project-changes";
 import { ProjectFiles } from "./project-files";
+import { ConversationList } from "./conversation-list";
 import { ChatCall } from "./chat-call";
 import { agentCallActivity } from "eve/client";
 import { useEveAgent } from "eve/react";
 
 import {
-  ChevronRight,
+  ArrowUpRight,
   FolderOpen,
   Layers2,
   MessageSquare,
@@ -24,7 +27,9 @@ import { ChatComposer } from "./chat-composer";
 import { Markdown } from "../markdown";
 
 import { activeTurn, openInteractions } from "eve/events";
-import { SessionActivity, sessionActivity } from "./session-activity";
+import { sessionActivityMetrics, visibleTool } from "@melon/agent-contract/eve-events";
+import { SessionActivity } from "./session-activity";
+import { UsageHint } from "./activity-inspector";
 import { api } from "../../lib/api";
 import { groupRuns, type RunSummary } from "../../lib/history";
 
@@ -44,6 +49,11 @@ type Options = {
 };
 
 export function SessionChat(props: Options) {
+  // Eve reads the session and transport when the hook creates its store.
+  return <EveChat key={JSON.stringify([props.baseUrl, props.sessionId])} {...props} />;
+}
+
+function EveChat(props: Options) {
   const {
     sessionId,
     sessionBase = "/s",
@@ -82,6 +92,7 @@ export function SessionChat(props: Options) {
     firstUser?.type === "text"
       ? firstUser.text.replace(/^(Discuss|Execute):\s*/i, "")
       : "";
+  const active = activeTurn(agent.view);
   const pending = openInteractions(agent.view);
   return (
     <ChatSurface
@@ -109,22 +120,19 @@ export function SessionChat(props: Options) {
           />
         )
       }
-      activity={
-        <SessionActivity
-          {...sessionActivity(agent.view, agent.agents, recipient.name)}
-        />
-      }
+      activityLabel={<UsageHint metrics={sessionActivityMetrics(agent.view)} />}
+      activity={<SessionActivity view={agent.view} agents={agent.agents} rootName={recipient.name} />}
       composer={
         <ChatComposer
           name={recipient.name}
           status={agent.status}
           error={
             failure ||
-            (agent.error && "Conversation unavailable. Reopen to retry.")
+            (agent.error && "Chat unavailable. Reopen to retry.")
           }
           queue
-          steering
-          stop={activeTurn(agent.view) ? () => agent.cancel() : undefined}
+          steering={!!active}
+          stop={active ? agent.cancel : undefined}
           send={async (text, steer) => {
             await agent.send(text, { turnPolicy: steer ? "steer" : "queue" });
           }}
@@ -138,9 +146,7 @@ export function SessionChat(props: Options) {
             entry.parts.some(
               (part) =>
                 part.type === "text" ||
-                (part.type === "tool" &&
-                  !part.hidden &&
-                  part.name !== "eve__task_wait"),
+                (part.type === "tool" && visibleTool(part)),
             ),
         )
         .map((entry) => (
@@ -171,9 +177,7 @@ export function SessionChat(props: Options) {
                 ) : (
                   <Markdown key={i} text={part.text} />
                 )
-              ) : part.type === "tool" &&
-                !part.hidden &&
-                part.name !== "eve__task_wait" ? (
+              ) : part.type === "tool" && visibleTool(part) ? (
                 (() => {
                   const activity = agentCallActivity(agent, part.callId);
                   const children =
@@ -261,8 +265,10 @@ export function ChatSurface({
   composer,
   children,
   files,
+  filesLabel = "Files",
   changes,
   activity,
+  activityLabel,
   agentId,
 }: Options & {
   status: string;
@@ -270,14 +276,16 @@ export function ChatSurface({
   composer: ReactNode;
   children: ReactNode;
   files?: ReactNode;
+  filesLabel?: string;
   changes?: ReactNode;
   activity?: ReactNode;
+  activityLabel?: ReactNode;
   agentId?: string;
 }) {
   const [recent, setRecent] = useState<RunSummary[]>([]);
   const [historyFailed, setHistoryFailed] = useState(false);
   const [historyAttempt, retryHistory] = useState(0);
-  const [query, search] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState("conversation");
   const [jump, setJump] = useState(false);
   const [openedFiles, showFiles] = useState(false);
@@ -291,24 +299,37 @@ export function ChatSurface({
     if (started || baseUrl) return;
     const controller = new AbortController();
     setHistoryFailed(false);
-    setRecent([]);
+    setRefreshing(true);
+
     api<RunSummary[]>(
       agentId ? "conversations?agent=" + encodeURIComponent(agentId) : "runs",
       { signal: controller.signal },
     )
-      .then((rows) =>
+      .then((rows) => {
+        if (controller.signal.aborted) return;
         setRecent(
           groupRuns(
             rows.filter((r) =>
               agentId ? r.agentId === agentId : !!r.conversationId,
             ),
           ).map((group) => group[0]),
-        ),
-      )
+        );
+      })
       .catch(() => {
-        if (!controller.signal.aborted) setHistoryFailed(true);
+        if (!controller.signal.aborted) {
+          setRecent([]);
+          setHistoryFailed(true);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefreshing(false);
       });
-    return () => controller.abort();
+    const reload = () => retryHistory(n => n + 1);
+    if (agentId) window.addEventListener("focus", reload);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", reload);
+    };
   }, [started, baseUrl, agentId, historyAttempt]);
   useEffect(() => {
     function readTab() {
@@ -351,6 +372,15 @@ export function ChatSurface({
     observer.observe(content);
     return () => observer.disconnect();
   }, [id, tab, status, jump]);
+  const agentName = agentId ? (
+    <Link
+      className="chat-agent-link"
+      href={definitionHref(agentId) + "#overview"}
+      title="View agent definition"
+    >
+      {recipient.name} <ArrowUpRight size={14} aria-hidden />
+    </Link>
+  ) : recipient.name;
   return (
     <main className="chat-shell">
       <WorkspaceHeader
@@ -365,7 +395,7 @@ export function ChatSurface({
           <span className="chat-emblem">
             <Layers2 size={27} />
           </span>
-          <h1>{recipient.name}</h1>
+          <h1>{agentName}</h1>
           {recipient.description && (
             <p className="chat-intro">{recipient.description}</p>
           )}
@@ -392,43 +422,17 @@ export function ChatSurface({
           {composer}
           {historyFailed && (
             <p className="chat-recents" role="alert">
-              Couldn’t load conversations.{" "}
+              Couldn’t load chats.{" "}
               <button className="result-link" onClick={() => retryHistory(n => n + 1)}>Retry</button>
             </p>
           )}
           {recent.length > 0 && (
-            <section className="chat-recents">
-              <h2>Conversations</h2>
-              <input
-                aria-label="Search conversations"
-                placeholder="Search conversations"
-                value={query}
-                onChange={(event) => search(event.target.value)}
-              />
-              {recent
-                .filter((r) =>
-                  r.subject?.toLowerCase().includes(query.toLowerCase()),
-                )
-                .map((project) => (
-                  <a
-                    key={project.id}
-                    href={
-                      sessionBase +
-                      "/" +
-                      encodeURIComponent(project.conversationId ?? project.id)
-                    }
-                  >
-                    <MessageSquare size={15} />
-                    <span>{project.subject || project.agentName}</span>
-                    <small>
-                      {!project.conversationId && "Archived · "}
-                      {project.status} ·{" "}
-                      {new Date(project.createdAt).toLocaleDateString()}
-                    </small>
-                    <ChevronRight size={14} />
-                  </a>
-                ))}
-            </section>
+            <ConversationList
+              rows={recent}
+              sessionBase={sessionBase}
+              refreshing={refreshing}
+              onRefresh={agentId ? () => retryHistory(n => n + 1) : undefined}
+            />
           )}
         </div>
       ) : (
@@ -439,8 +443,8 @@ export function ChatSurface({
                 <Layers2 size={17} />
               </span>
               <div className="chat-identity">
-                <h1>{subject || recipient.name}</h1>
-                {subject && <small>{recipient.name}</small>}
+                <h1>{subject || agentName}</h1>
+                {subject && <small>{agentName}</small>}
               </div>
             </div>
             {accessHref && <a href={accessHref}>View access</a>}
@@ -455,7 +459,7 @@ export function ChatSurface({
               onClick={() => selectTab("conversation")}
             >
               <MessageSquare size={15} />
-              Conversation
+              Chat
             </button>
 
             {changes && (
@@ -472,7 +476,7 @@ export function ChatSurface({
                 onClick={() => selectTab("files")}
               >
                 <FolderOpen size={15} />
-                Files
+                {filesLabel}
               </button>
             )}
             {activity && (
@@ -480,7 +484,7 @@ export function ChatSurface({
                 aria-pressed={tab === "activity"}
                 onClick={() => selectTab("activity")}
               >
-                Activity
+                Activity {activityLabel}
               </button>
             )}
           </nav>
@@ -490,7 +494,7 @@ export function ChatSurface({
                 className="chat-scroll"
                 ref={transcript}
                 tabIndex={0}
-                aria-label="Scroll conversation"
+                aria-label="Scroll chat"
                 onScroll={(e) => {
                   const panel = e.currentTarget;
                   setJump(
@@ -500,7 +504,7 @@ export function ChatSurface({
                 }}
               >
                 <div className="chat-column">
-                  <section aria-label="Conversation messages">
+                  <section aria-label="Chat messages">
                     {children}
                   </section>
                 </div>

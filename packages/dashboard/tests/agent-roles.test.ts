@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
+import { ToolInputs, RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
+
+const globals = globalThis as typeof globalThis & { React?: typeof React };
+const previous = globals.React;
+test.before(() => { globals.React = React; });
+test.after(() => { globals.React = previous; });
 
 const def: Definition = {
   id: "minutes",
@@ -67,21 +72,14 @@ test("role pages only include instructions and applicable tools", () => {
   ]);
 });
 test("a role only shows its own scope and instructions, even if a sibling publishes more", () => {
-  const globals = globalThis as typeof globalThis & { React?: typeof React };
-  const previous = globals.React;
-  globals.React = React;
-  try {
-    const render = (index: number) =>
-      renderToStaticMarkup(React.createElement(RoleInstructions, { role: def.roles![index] }));
-    const html = render(1);
-    assert.match(html, /Selected paragraphs/);
-    assert.match(html, /Retain dates/);
-    assert.doesNotMatch(html, /Editor|Writes minutes|<details|audit|advertiser|Shopify|destination/i);
-    assert.match(render(0), /No base instructions published/);
-    assert.doesNotMatch(render(0), /Selected paragraphs|Retain dates/);
-  } finally {
-    globals.React = previous;
-  }
+  const render = (index: number) =>
+    renderToStaticMarkup(React.createElement(RoleInstructions, { role: def.roles![index] }));
+  const html = render(1);
+  assert.match(html, /Selected paragraphs/);
+  assert.match(html, /Retain dates/);
+  assert.doesNotMatch(html, /Editor|Writes minutes|<details|audit|advertiser|Shopify|destination/i);
+  assert.match(render(0), /No base instructions published/);
+  assert.doesNotMatch(render(0), /Selected paragraphs|Retain dates/);
 });
 
 test("tool labels keep colliding runtime names distinguishable", () => {
@@ -89,4 +87,29 @@ test("tool labels keep colliding runtime names distinguishable", () => {
   assert.equal(toolLabel("first__search", tools), "first__search");
   assert.equal(toolLabel("first__search", tools.slice(0, 1)), "search");
   assert.equal(toolLabel("grep", tools), "grep");
+});
+
+test("one workspace entry retains the correct Eve ID in each role", () => {
+  const tools = [{
+    name: "read_file", description: "Read a file", roleIds: ["editor", "translator"],
+    byRole: { translator: { name: "example__read_file" } },
+  }];
+  assert.equal(toolsForRole(tools).length, 1);
+  assert.equal(toolsForRole(tools, "editor")[0].name, "read_file");
+  const child = toolsForRole(tools, "translator");
+  assert.equal(child[0].name, "example__read_file");
+  assert.equal(child[0].description, "Read a file");
+  assert.equal(toolLabel(child[0].name, child), "read_file");
+});
+
+test("tool inputs explain required fields, choices and alternative identifiers", () => {
+  const html = renderToStaticMarkup(React.createElement(ToolInputs, { schema: {
+    description: "Supply a URL or handle",
+    properties: {
+      platform: { enum: ["A", "B"] },
+      handle: { type: "string", description: "Public handle" },
+    },
+    required: ["platform"],
+  } }));
+  assert.match(html, /Supply a URL or handle.*platform.*Required.*A \/ B.*handle.*Optional.*Public handle/);
 });

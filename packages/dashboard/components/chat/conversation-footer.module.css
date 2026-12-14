@@ -1,0 +1,35 @@
+.footer, .context, .actions {
+  display: flex;
+  align-items: center;
+  gap: var(--control-gap);
+}
+.footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.context {
+  color: var(--muted);
+  font-size: 12px;
+}
+.context strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.actions { margin-left: auto; }
+.actions > * { min-height: 38px; }
+@media (max-width: 520px) {
+  .actions > * { min-height: 42px; }
+  .actions .refresh { width: 42px; padding: 0; }
+  .refresh span { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .refresh:disabled svg { animation: rotate 1s linear infinite; }
+}
+@keyframes rotate {
+  to { transform: rotate(360deg); }
+}

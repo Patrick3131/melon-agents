@@ -20,7 +20,7 @@ export function WorkspaceHeader({ title, active, agentsHref, runsHref, chatHref 
     <nav className="main-nav" aria-label="Workspace">
       {agentsHref && <Link href={agentsHref} aria-current={active === "agents" ? "page" : undefined}><Boxes size={15}/>Agents</Link>}
       {runsHref && <Link href={runsHref} aria-current={active === "runs" ? "page" : undefined}><Activity size={15}/>Runs</Link>}
-      {chatHref && <Link href={chatHref} aria-current={active === "chat" ? "page" : undefined}><MessageSquare size={15}/>Conversations</Link>}
+      {chatHref && <Link href={chatHref} aria-current={active === "chat" ? "page" : undefined}><MessageSquare size={15}/>Chats</Link>}
     </nav>
     <button className="icon theme" aria-label={dark ? "Use light theme" : "Use dark theme"} onClick={() => {
       const theme = dark ? "light" : "dark";

@@ -1,63 +1,93 @@
-import { calls, runs, type SessionView } from "eve/events";
-import { useEveAgent } from "eve/react";
+import { sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
+import {
+  calls,
+  deliveries,
+  reply,
+  turns,
+  type SessionView,
+} from "eve/events";
+import type { ConversationState } from "eve/client";
+import {
+  redact,
+  inspectFailure,
+  type AgentInspection,
+  type Json,
+} from "@melon/agent-contract";
+import { ActivityInspector } from "./activity-inspector";
 
-type AgentTree = ReturnType<typeof useEveAgent>["agents"];
-interface ActivityRow {
-  id: string;
-  actor: string;
-  title: string;
-  status: string;
-  time?: string;
+function visible(value: unknown) {
+  if (value === undefined) return;
+  const safe = redact(value as Json);
+  return typeof safe === "string" ? safe : JSON.stringify(safe, null, 2);
 }
 
-export function sessionActivity(view: SessionView, agents: AgentTree, rootName: string) {
-  const rows: ActivityRow[] = [];
-  const notices: string[] = [];
-  function visit(actor: string, key: string, view: SessionView, children: AgentTree) {
-    for (const run of runs(view)) {
-      rows.push({ id: key + "/model/" + run.runId, actor, title: run.modelId || "Model request",
-        status: run.outcome || run.status, time: run.startedAt });
-    }
-    for (const call of calls(view)) {
-      if (!call.hidden) rows.push({ id: key + "/call/" + call.callId, actor, title: call.label || call.name,
-        status: call.state, time: call.startedAt });
-    }
-    for (const child of Object.values(children)) {
-      const observation = child.observation;
-      if (["unavailable", "interrupted", "not-followed"].includes(observation.status)) {
-        notices.push(child.name + " activity: " + (observation.reason || observation.status));
-      }
-      if (observation.status !== "not-followed") {
-        visit(child.name, key + "/" + child.sessionId, observation.conversation.view, observation.conversation.agents);
+// Studio already observes authorized sessions with useEveAgent. Reuse those
+// views when the tab opens, without opening a second stream for every agent.
+export function SessionActivity({
+  view,
+  agents,
+  rootName,
+}: {
+  view: SessionView;
+  agents: ConversationState["agents"];
+  rootName: string;
+}) {
+  const rows: AgentInspection[] = [];
+  function visit(
+    name: string,
+    view: SessionView,
+    agents: ConversationState["agents"],
+  ) {
+    const history = turns(view);
+    rows.push({
+      name,
+      ...sessionStatus(view),
+      metrics: sessionActivityMetrics(view),
+      assignments: rows.length
+        ? history.map(({ turnId }) => ({
+            question: deliveries(view, { turnId })
+              .flatMap(
+                (d) =>
+                  d.parts?.flatMap((p) =>
+                    p.kind === "text" ? [p.text] : [],
+                  ) ?? [],
+              )
+              .join("\n"),
+            answer: reply(view, turnId)
+              .flatMap((p) =>
+                p.kind === "text" || p.kind === "result"
+                  ? [visible(p.value)]
+                  : [],
+              )
+              .join("\n"),
+          }))
+        : [],
+      tools: calls(view)
+        .filter(visibleTool)
+        .map((c) => ({
+          name: c.name,
+          status: c.state,
+          failure: c.state === "failed" ? inspectFailure(c.error) : undefined,
+          start: c.startedAt,
+          end: c.endedAt,
+          request: visible(c.input),
+          result: visible(c.output),
+        })),
+    });
+    for (const child of Object.values(agents)) {
+      const o = child.observation;
+      if (o.status === "not-followed" || o.status === "unavailable") {
+        rows.push({
+          name: child.name,
+          status: "unavailable",
+          tools: [],
+          assignments: [],
+        });
+      } else {
+        visit(child.name, o.conversation.view, o.conversation.agents);
       }
     }
   }
-  visit(rootName, "root", view, agents);
-  rows.sort((a,b) => (b.time || "").localeCompare(a.time || ""));
-  return { rows, notices };
-}
-
-export function SessionActivity({ rows, notices }: ReturnType<typeof sessionActivity>) {
-  return <section aria-label="Run activity">
-    {!rows.length && <p>Waiting for the first run event…</p>}
-    {notices.map((notice,i) => <p key={i} role="status">{notice}</p>)}
-    <ol className="run-events">{rows.map(row => <li key={row.id}>
-      <i className="chat-event-dot" data-status={row.status} aria-hidden="true"/>
-      <div className="chat-event-detail"><strong>{row.actor}</strong>{row.title}<small>{row.status}</small></div>
-      {row.time && <time dateTime={row.time}>{new Date(row.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>}
-    </li>)}</ol>
-  </section>;
-}
-
-
-// Descendant streams are only needed while the activity inspector is open.
-export function SessionActivityStream({ sessionId, baseUrl, rootName }: {
-  sessionId: string; baseUrl?: string; rootName: string;
-}) {
-  const agent = useEveAgent({
-    baseUrl, initialSession: { sessionId, streamIndex: 0 }, resume: true, followAgents: true,
-  });
-  if (agent.error) return <p role="alert">{agent.error.message}</p>;
-  if (agent.status === "resuming") return <p role="status">Opening activity…</p>;
-  return <SessionActivity {...sessionActivity(agent.view, agent.agents, rootName)}/>;
+  visit(rootName, view, agents);
+  return <ActivityInspector report={{ agents: rows }} />;
 }

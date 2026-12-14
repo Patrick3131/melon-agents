@@ -4,6 +4,7 @@ import {
   calls,
   deliveries,
   emptySessionView,
+  failure,
   foldEvents,
   position,
   reply,
@@ -44,22 +45,22 @@ export function projectTurns(
     const messages = deliveries(view, { turnId: turn.turnId })
       .flatMap((d) => d.parts ?? [])
       .map((p) => (p.kind === "text" ? p.text : (p.filename ?? "Attachment")));
-    const text = reply(view, turn.turnId)
+    const answer = reply(view, turn.turnId);
+    const text = answer
       .filter((p) => p.kind === "text")
       .map((p) => p.value)
       .filter((v) => typeof v === "string")
       .join("\n");
     // A tool opts into a result view explicitly. Never parse assistant prose as JSON.
-    const artifact = calls(view).findLast(
+    const artifact = calls(view, { turnId: turn.turnId }).findLast(
       (c) =>
-        c.turnId === turn.turnId &&
         !c.hidden &&
         c.endedAt &&
         c.output &&
         typeof c.output === "object" &&
         "dashboardResult" in c.output,
     )?.output;
-    const structured = reply(view, turn.turnId).findLast(
+    const structured = answer.findLast(
       (p) => p.kind === "result",
     );
     const result = structured
@@ -89,7 +90,7 @@ export function projectTurns(
       version: identity.runtime?.eveVersion ?? "",
       input: { message: messages.join("\n") },
       ...(result !== undefined && result !== "" && { result }),
-      ...(turn.error && { error: turn.error.message }),
+      ...(status === "failed" && { error: failure(view, turn.turnId)?.message }),
     };
   });
 }
@@ -119,9 +120,8 @@ function activity(view: SessionView, turnId: string): Activity[] {
         },
       });
   }
-  for (const call of calls(view).filter(
-    (c) => c.turnId === turnId && !c.hidden,
-  )) {
+  for (const call of calls(view, { turnId })) {
+    if (call.hidden) continue;
     const data = { tool: call.name, callId: call.callId };
     if (call.startedAt)
       result.push({

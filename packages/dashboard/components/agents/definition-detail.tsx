@@ -17,10 +17,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useId, useState } from "react";
+import { definitionHref } from "../../lib/utils";
 import { api } from "../../lib/api";
 import { Documents } from "../workspace/documents";
 import { Markdown } from "../markdown";
-import { RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
+import { ToolInputs, RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
 function JsonPanel({ label, value }: { label: string; value: unknown }) {
@@ -141,24 +142,32 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
         )}
       </div>
       {selected ? (
-        <section className={styles.toolDetail} aria-label="Tool details">
+        <section key={selected.name} className={styles.toolDetail} aria-label="Tool details" tabIndex={0}>
           <h3>{toolLabel(selected.name, tools)}</h3>
-          {selected.name.includes("__") && (
-            <p className={styles.note}>Runtime ID <code>{selected.name}</code></p>
-          )}
-          {!role && !!def.roles?.length && (
+          <div className={styles.toolMeta}>
+            {selected.name.includes("__") && <code>{selected.name}</code>}
+            {selected.conditional && <span title="Availability depends on the session and caller">Conditional</span>}
+          </div>
+          <h4>Tool description</h4>
+          <p>{selected.description}</p>
+          {!!callers?.length && (
             <div className={styles.callers}>
-              {callers?.length
-                ? "Available to " + callers.map((r) => r.name).join(", ")
-                : "Tool access by role is unspecified"}
+              Instructions
+              {(role ? [role] : callers).map((caller) => (
+                <a key={caller.id} href={tabHash("Instructions", caller)}>
+                  {caller.name} <ChevronRight size={13} aria-hidden />
+                </a>
+              ))}
             </div>
           )}
-          {selected.conditional && (
-            <p className={styles.note}>Availability depends on the caller and the current assignment.</p>
-          )}
-          <p>{selected.description}</p>
           {selected.schema ? (
-            <JsonPanel key={selected.name} label="Input schema" value={selected.schema} />
+            <>
+              <ToolInputs schema={selected.schema} />
+              <details className={styles.rawSchema}>
+                <summary>View input schema</summary>
+                <JsonPanel label="Input schema" value={selected.schema} />
+              </details>
+            </>
           ) : (
             <p className={styles.note}>No input schema published for this tool.</p>
           )}
@@ -229,10 +238,6 @@ function Schemas({ def }: { def: Definition }) {
   );
 }
 
-function definitionHref(id: string) {
-  return "/agents/" + encodeURIComponent(id);
-}
-
 function Detail({
   def,
   defs,
@@ -275,7 +280,11 @@ function Detail({
     Steps: def.steps?.length,
   };
   return (
-    <section className={styles.detail} aria-labelledby={id + "-name"}>
+    <section
+      className={styles.detail}
+      data-pinned={active === "Workspace" || active === "Instructions" || undefined}
+      aria-labelledby={id + "-name"}
+    >
       <div className={styles.intro}>
         {role && (
           <a className={styles.parent} href={definitionHref(def.id) + "#overview"}>
@@ -341,8 +350,10 @@ function Detail({
         ))}
       </div>
       <div
+        key={active}
         className={styles.content}
         role="tabpanel"
+        data-workspace={active === "Workspace" || undefined}
         id={id + "-panel"}
         aria-labelledby={tabId(active)}
         tabIndex={0}
