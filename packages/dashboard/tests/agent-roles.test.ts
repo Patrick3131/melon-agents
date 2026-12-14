@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { RoleInstructions, rolePanels, selectedRole, tabHash, toolsForRole } from "../components/agent-roles";
+import { RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
 
 const def: Definition = {
   id: "minutes",
@@ -82,4 +82,11 @@ test("a role only shows its own scope and instructions, even if a sibling publis
   } finally {
     globals.React = previous;
   }
+});
+
+test("tool labels keep colliding runtime names distinguishable", () => {
+  const tools = [{ name: "first__search" }, { name: "second__search" }, { name: "grep" }];
+  assert.equal(toolLabel("first__search", tools), "first__search");
+  assert.equal(toolLabel("first__search", tools.slice(0, 1)), "search");
+  assert.equal(toolLabel("grep", tools), "grep");
 });

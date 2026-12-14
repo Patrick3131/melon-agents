@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { api } from "../lib/api";
-import type { ContextEntry } from "../lib/call-context";
+import { api } from "../../lib/api";
+import type { ContextEntry } from "../../lib/call-context";
 
 export function CallContext({ load }: { load: () => ContextEntry[] | Promise<ContextEntry[]> }) {
   const [rows, setRows] = useState<ContextEntry[]>();

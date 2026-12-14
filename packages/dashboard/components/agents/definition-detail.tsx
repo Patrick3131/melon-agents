@@ -17,9 +17,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useId, useState } from "react";
-import { api } from "../lib/api";
-import { Markdown } from "./markdown";
-import { RoleInstructions, rolePanels, selectedRole, tabHash, toolsForRole } from "./agent-roles";
+import { api } from "../../lib/api";
+import { Documents } from "../workspace/documents";
+import { Markdown } from "../markdown";
+import { RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
 function JsonPanel({ label, value }: { label: string; value: unknown }) {
@@ -109,7 +110,7 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
           )}
           {tools.map((tool) => (
             <option key={tool.name} value={tool.name}>
-              {tool.name}
+              {toolLabel(tool.name, tools)}
             </option>
           ))}
         </select>
@@ -132,7 +133,7 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
                 aria-pressed={tool === selected}
                 onClick={() => setName(tool.name)}
               >
-                {tool.name}
+                {toolLabel(tool.name, tools)}
                 <ChevronRight size={14} />
               </button>
             ))}
@@ -141,13 +142,19 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
       </div>
       {selected ? (
         <section className={styles.toolDetail} aria-label="Tool details">
-          <h3>{selected.name}</h3>
+          <h3>{toolLabel(selected.name, tools)}</h3>
+          {selected.name.includes("__") && (
+            <p className={styles.note}>Runtime ID <code>{selected.name}</code></p>
+          )}
           {!role && !!def.roles?.length && (
             <div className={styles.callers}>
               {callers?.length
                 ? "Available to " + callers.map((r) => r.name).join(", ")
                 : "Tool access by role is unspecified"}
             </div>
+          )}
+          {selected.conditional && (
+            <p className={styles.note}>Availability depends on the caller and the current assignment.</p>
           )}
           <p>{selected.description}</p>
           {selected.schema ? (
@@ -241,6 +248,7 @@ function Detail({
   const workflow = def.kind === "workflow";
   const Icon = role?.kind === "delegate" ? GitBranch : workflow ? Workflow : Bot;
   const linkedAgents = defs.filter((item) => def.agentIds?.includes(item.id));
+  const lead = def.roles?.find(item => item.kind === "lead");
   const overview = !!def.roles?.length || (!workflow && !!linkedAgents.length);
   const tabId = (panel: string) => id + "-" + panel.replaceAll(" ", "-");
   const panels = role
@@ -248,6 +256,7 @@ function Detail({
     : [
         ...(workflow && def.steps?.length ? ["Steps"] : []),
         ...(overview ? ["Overview"] : []),
+        ...(def.workspace ? ["Workspace"] : []),
         ...(def.entryPoints?.length ? ["Entry points"] : []),
         ...(def.hasProviderTools || def.capabilities?.length ? ["Tools"] : []),
         ...(!overview ? ["Instructions"] : []),
@@ -281,6 +290,7 @@ function Detail({
           {role && <span className={styles.activation}>{role.activation}</span>}
         </div>
         <p>{role?.description ?? def.description}</p>
+        {def.catalogNotice && <p role="status">{def.catalogNotice}</p>}
         {!role && (
           <div className={styles.meta}>
             <span>
@@ -337,6 +347,7 @@ function Detail({
         aria-labelledby={tabId(active)}
         tabIndex={0}
       >
+        {active === "Workspace" && <Documents agent={def.id}/>}
         {active === "Access" && (
           <div className={styles.reading}>
             {!def.access ? (
@@ -360,6 +371,10 @@ function Detail({
         {active === "Instructions" && role && (
           <div className={styles.reading}>
             <RoleInstructions role={role} />
+            {role.kind === "delegate" && lead && !panels.includes("Tools") &&
+              toolsForRole(def.capabilities ?? [], lead.id).length > 0 && (
+                <a href={tabHash("Tools",lead)}>View tools used by {lead.name}</a>
+              )}
           </div>
         )}
         {(active === "Overview" || (active === "Instructions" && !role)) && (

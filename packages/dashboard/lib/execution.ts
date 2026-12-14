@@ -46,7 +46,7 @@ export function projectExecution(items: Activity[], live: boolean) {
     const current = role === "lead" && continuation
       ? records.filter(e => e.time >= continuation.time) : records;
     const end = current.findLast(e => data(e).kind === "actor-end" ||
-      (e.id === id && (e.parent === "run" || e.parent === "audit")));
+      (e.id === id && e.parent === "run"));
     const failed = end
       ? data(end).status === "failed" || data(end).error
       : !live && current.some(e => data(e).kind === "model-error");

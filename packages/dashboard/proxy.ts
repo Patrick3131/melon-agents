@@ -9,7 +9,14 @@ async function forward(
   const stream = path.endsWith("/stream");
   const evidence = isEvidencePath(apiPath);
   if (
-    !(request.method === "GET" && (evidence || /^runs\/[\w-]+\/(stream|event)$/.test(path) || /^catalog\/[\w-]+\/tools$/.test(path))) &&
+    !(
+      request.method === "GET" &&
+      (path === "conversations" ||
+        /^conversations\/[a-f0-9-]{36}$/.test(path) ||
+        evidence ||
+        /^runs\/[\w-]+\/(stream|event)$/.test(path) ||
+        /^catalog\/[\w-]+\/tools$/.test(path))
+    ) &&
     !(request.method === "POST" && /^runs\/[\w-]+\/resume$/.test(path)) &&
     !/^(catalog|runs(?:\/[\w-]+(?:\/(activity|cancel))?)?)$/.test(path)
   )
@@ -33,14 +40,22 @@ async function forward(
         body: request.method === "POST" ? await request.text() : undefined,
       },
     );
-    if (stream && upstream.ok) return new Response(upstream.body, {
-      headers: { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" },
-    });
+    if (stream && upstream.ok)
+      return new Response(upstream.body, {
+        headers: {
+          "content-type": "text/event-stream",
+          "cache-control": "no-store",
+          "x-accel-buffering": "no",
+        },
+      });
     if (evidence) {
       if (!upstream.ok) return new Response(null, { status: upstream.status });
       const type = upstream.headers.get("content-type")?.split(";")[0].trim();
       if (type !== "image/png" && type !== "image/jpeg") {
-        return Response.json({ error: "Unsupported evidence format" }, { status: 502 });
+        return Response.json(
+          { error: "Unsupported evidence format" },
+          { status: 502 },
+        );
       }
       return new Response(upstream.body, {
         status: upstream.status,

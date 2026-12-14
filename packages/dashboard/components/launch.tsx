@@ -46,7 +46,9 @@ export function Launch({
     [key, setKey] = useState("");
   const def = defs.find((d) => d.id === id) ?? defs[0];
   const options = inputOptions(def);
-  const activeFields = fields(options[option] ?? options[0]);
+  const activeSchema = options[option] ?? options[0];
+  const activeFields = fields(activeSchema);
+  const required = new Set(Array.isArray(activeSchema?.required) ? activeSchema.required : []);
   function change(next: Record<string, string>) {
     setValues(next);
     setKey(crypto.randomUUID());
@@ -63,7 +65,10 @@ export function Launch({
     const next: Record<string, string> = {};
     for (const [name, schema] of fields(choices[index])) {
       const value = data[name];
-      if (value === undefined) continue;
+      if (value === undefined) {
+        if (Array.isArray(schema.enum) && (choices[index].required as string[] | undefined)?.includes(name)) next[name] = String(schema.enum[0]);
+        continue;
+      }
       if (isDomainList(schema) && Array.isArray(value)) {
         next[name] = value.join("\n");
       } else {
@@ -187,11 +192,17 @@ export function Launch({
                   })}
                 </div>
               )}
-              {activeFields.map(([name, schema]) => (
-                <div className="input-field" key={name}>
+              <div className="launch-fields">
+              {activeFields.filter(([,schema])=>!schema.hidden).map(([name, schema]) => (
+                <div className="input-field" key={name} data-wide={schema.type!=="string"||Number(schema.maxLength)>150}>
                   <label>
-                    {String(schema.description ?? name)}
-                    {isDomainList(schema) ? (
+                    <span>{String(schema.description ?? name)}{!required.has(name) && <small className="optional">Optional</small>}</span>
+                    {Array.isArray(schema.enum) ? (
+                      <select required={required.has(name)} value={values[name] ?? ""} onChange={e=>change({...values,[name]:e.target.value})}>
+                        <option disabled={required.has(name)} value="">Choose…</option>
+                        {schema.enum.map(item=><option key={String(item)} value={String(item)}>{String(item)}</option>)}
+                      </select>
+                    ) : isDomainList(schema) ? (
                       <textarea
                         rows={3}
                         required
@@ -202,8 +213,13 @@ export function Launch({
                         value={values[name] ?? ""}
                         onChange={(e) => change({ ...values, [name]: e.target.value })}
                       />
+                    ) : schema.type==="string" && Number(schema.maxLength)>500 ? (
+                      <textarea rows={6} placeholder={Array.isArray(schema.examples)?String(schema.examples[0]):undefined} required={required.has(name)} maxLength={Number(schema.maxLength)}
+                        value={values[name] ?? ""} onChange={e=>change({...values,[name]:e.target.value})} />
                     ) : schema.type === "string" ? (
-                      <input
+                      <input required={required.has(name)}
+                        placeholder={typeof schema.examples==="object" && Array.isArray(schema.examples) ? String(schema.examples[0]) : ""}
+                        maxLength={typeof schema.maxLength==="number"?schema.maxLength:undefined}
                         value={values[name] ?? ""}
                         onChange={(e) =>
                           change({ ...values, [name]: e.target.value })
@@ -225,6 +241,7 @@ export function Launch({
                   )}
                 </div>
               ))}
+              </div>
             </>
           )}
           {error && <p role="alert">{error}</p>}

@@ -37,7 +37,7 @@ export function groupActivity(items: Activity[], live: boolean) {
   const setup = new Set(Array.isArray(setupLabels) ? setupLabels : []);
   const groups = new Map<string, Activity[]>();
   for (const event of items) {
-    const key = historyEvent(event) || data(event).kind === "finish" || event.parent === "run" || event.parent === "audit" || event.id.startsWith("discovery-") && !event.parent
+    const key = historyEvent(event) || data(event).kind === "finish" || event.parent === "run" || event.id.startsWith("discovery-") && !event.parent
       ? event.id : event.parent ?? "run";
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(event);

@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Bot, ChevronRight, GitBranch } from "lucide-react";
 import type { Activity, Run } from "@melon/agent-contract";
-import { data, duration, humanize, type Entry } from "../lib/activity";
-import { type ExecutionNode, projectExecution } from "../lib/execution";
+import { data, duration, humanize, type Entry } from "../../lib/activity";
+import { type ExecutionNode, projectExecution } from "../../lib/execution";
 import type { ActivityFocus } from "./activity";
 import { RequestUsage } from "./request-usage";
-import { Badge } from "./ui/badge";
+import { Badge } from "../ui/badge";
 
 type Inspect = (focus: ActivityFocus) => void;
 

@@ -46,8 +46,8 @@ test("historical work is not delegation and orphaned sessions remain visible", (
 test("the shared run views render without an audit plugin", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { ExecutionView } = await import("../components/execution");
-  const { ActivityView, Progress } = await import("../components/activity");
+  const { ExecutionView } = await import("../components/runs/execution");
+  const { ActivityView, Progress } = await import("../components/runs/activity");
   const run = {
     id: "minutes",
     agentId: "minutes",

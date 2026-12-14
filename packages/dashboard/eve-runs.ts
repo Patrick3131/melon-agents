@@ -14,7 +14,12 @@ import {
 } from "eve/events";
 import { requestAfterCall } from "./lib/request-usage";
 import { callContext } from "./lib/call-context";
-import { redact, type Json, type Activity, type Run } from "@melon/agent-contract";
+import {
+  redact,
+  type Json,
+  type Activity,
+  type Run,
+} from "@melon/agent-contract";
 
 export interface SessionRef {
   id: string;
@@ -30,6 +35,10 @@ export function projectTurns(
   const agentId = identity.parent
     ? (identity.runtime?.agentId ?? "agent")
     : "coordinator";
+  const subject = deliveries(view)
+    .flatMap((d) => d.parts ?? [])
+    .find((p) => p.kind === "text")
+    ?.text.slice(0, 100);
   return turns(view).map((turn) => {
     const status = turn.outcome ?? "running";
     const messages = deliveries(view, { turnId: turn.turnId })
@@ -41,13 +50,33 @@ export function projectTurns(
       .filter((v) => typeof v === "string")
       .join("\n");
     // A tool opts into a result view explicitly. Never parse assistant prose as JSON.
-    const artifact = calls(view).findLast(c => c.turnId === turn.turnId && !c.hidden && c.endedAt &&
-      c.output && typeof c.output === "object" && "dashboardResult" in c.output)?.output;
-    const result = artifact && typeof artifact === "object" && "dashboardResult" in artifact
-      ? { message: text, data: redact(artifact.dashboardResult as Json) } : text;
+    const artifact = calls(view).findLast(
+      (c) =>
+        c.turnId === turn.turnId &&
+        !c.hidden &&
+        c.endedAt &&
+        c.output &&
+        typeof c.output === "object" &&
+        "dashboardResult" in c.output,
+    )?.output;
+    const structured = reply(view, turn.turnId).findLast(
+      (p) => p.kind === "result",
+    );
+    const result = structured
+      ? redact(structured.value as Json)
+      : artifact &&
+          typeof artifact === "object" &&
+          "dashboardResult" in artifact
+        ? { message: text, data: redact(artifact.dashboardResult as Json) }
+        : text;
     return {
       id: id + "--" + turn.turnId,
       workflowId: id,
+      turnId: turn.turnId,
+      ...(!identity.parent && {
+        conversationId: id,
+        subject: subject || rootName,
+      }),
       agentId,
       agentName: identity.parent
         ? identity.runtime?.agentName || agentId
@@ -59,7 +88,7 @@ export function projectTurns(
       total: 1,
       version: identity.runtime?.eveVersion ?? "",
       input: { message: messages.join("\n") },
-      ...(result && { result }),
+      ...(result !== undefined && result !== "" && { result }),
       ...(turn.error && { error: turn.error.message }),
     };
   });
@@ -107,7 +136,12 @@ function activity(view: SessionView, turnId: string): Activity[] {
         id: call.callId + "-end",
         time: call.endedAt,
         title: call.name + " · " + call.state,
-        data: { ...data, kind: "tool-end", status: call.state, nextRequest: next?.runId ?? null },
+        data: {
+          ...data,
+          kind: "tool-end",
+          status: call.state,
+          nextRequest: next?.runId ?? null,
+        },
       });
     }
   }
@@ -131,20 +165,19 @@ export function createEveRuns(
       let view = old?.view ?? emptySessionView();
       const events: SessionStreamEvent[] = [];
       try {
-        for await (const event of client.sessions
-          .attach(ref.id)
-          .stream({
-            startIndex: position(view),
-            follow: false,
-            reconnect: false,
-            signal: AbortSignal.timeout(30000),
-          }))
+        for await (const event of client.sessions.attach(ref.id).stream({
+          startIndex: position(view),
+          follow: false,
+          reconnect: false,
+          signal: AbortSignal.timeout(30000),
+        }))
           events.push(event);
         view = foldEvents(view, events);
       } catch (error) {
         if (!(error instanceof ClientError && error.status === 410))
           throw error;
-        view = emptySessionView();
+        // Retain already verified history when an older stream expires.
+        view = old?.view ?? emptySessionView();
       }
       cache.set(ref.id, { revision: ref.revision, view });
       return view;
@@ -172,13 +205,25 @@ export function createEveRuns(
       }
       return all
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map(({ id, agentId, agentName, createdAt, status }) => ({
-          id,
-          agentId,
-          agentName,
-          createdAt,
-          status,
-        }));
+        .map(
+          ({
+            id,
+            agentId,
+            agentName,
+            createdAt,
+            status,
+            conversationId,
+            subject,
+            turnId,
+          }) => ({
+            ...(conversationId && { conversationId, subject, turnId }),
+            id,
+            agentId,
+            agentName,
+            createdAt,
+            status,
+          }),
+        );
     },
     async detail(id: string, action?: string, callId?: string) {
       const [sessionId, turnId] = id.split("--");
@@ -191,7 +236,12 @@ export function createEveRuns(
       if (!run) return null;
       if (action === "context") {
         const target = callId && call(view, callId);
-        return target && target.turnId === turnId && target.endedAt && !target.hidden ? callContext(view, target) : null;
+        return target &&
+          target.turnId === turnId &&
+          target.endedAt &&
+          !target.hidden
+          ? callContext(view, target)
+          : null;
       }
       if (action === "activity") return activity(view, turnId);
       if (action === "cancel" && run.status === "running")

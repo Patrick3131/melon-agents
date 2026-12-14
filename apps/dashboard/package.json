@@ -5,24 +5,24 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint .",
     "build": "next build",
-    "dev": "next dev -p 3210",
-    "start": "next start -p 3210"
+    "dev": "next dev -H 127.0.0.1 -p 3210",
+    "start": "next start -H 127.0.0.1 -p 3210"
   },
   "dependencies": {
-    "@melon/ad-destination-audit": "*",
-    "@melon/dashboard": "0.1.17",
+    "@melon/dashboard": "0.1.24",
     "@tailwindcss/postcss": "^4.3.5",
-    "geist": "^1.5.1",
-    "next": "16.4.6",
+    "geist": "^1.10.0",
+    "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "@melon/installation": "*"
   },
   "devDependencies": {
-    "@types/react": "^19",
-    "@types/react-dom": "^19"
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0"
   }
 }

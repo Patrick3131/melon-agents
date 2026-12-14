@@ -1,8 +1,8 @@
 import { useMemo, useState, useEffect, useRef, type ReactNode } from "react";
 import { CircleHelp, ChevronDown, ListFilter } from "lucide-react";
 import type { Activity, Json, Run } from "@melon/agent-contract";
-import { api } from "../lib/api";
-import { data, duration, groupActivity, humanize, stepRows, totals, type Entry } from "../lib/activity";
+import { api } from "../../lib/api";
+import { data, duration, groupActivity, humanize, stepRows, totals, type Entry } from "../../lib/activity";
 import { RequestUsage } from "./request-usage";
 import { CallContext, loadRunContext } from "./call-context";
 
@@ -17,11 +17,18 @@ function Help({ children }: { children: ReactNode }) {
   </span>;
 }
 
-export function Progress({ run }: { run: Run }) {
+export function Progress({ run, latest }: { run: Run; latest?: string }) {
   const p = run.progress;
   const total = p?.total ?? run.total;
   const done = p ? p.completed + p.failed : run.done;
   const live = run.status === "running" || run.status === "queued";
+  if (run.conversationId) {
+    return <div className="progress-info" role="status">
+      <small>{live ? "Current activity" : "Conversation"}</small>
+      <b>{live ? latest || "Preparing your request…" : run.status === "completed" ? "Reply ready" : humanize(run.status)}</b>
+      {live && <progress aria-label="Preparing a reply" />}
+    </div>;
+  }
   const remaining = Math.max(0, total - done - (p?.running ?? 0));
   return <div className="progress-info">
     <small>Progress</small> <Help>{p?.help ?? "Finished work items out of the total scheduled for this run."}</Help>
@@ -75,7 +82,7 @@ function Inspector({ entry, items, runId, path, label }: {
   const requests = attempt.filter(e => data(e).kind === "model-start" && Number(data(e).step) <= step)
     .sort((a,b) => Number(data(a).step) - Number(data(b).step));
   const target = requests.find(e => data(e).step === step);
-  const task = last.parent === "run" || last.parent === "audit" ? items.filter(e => e.parent === last.id) : [];
+  const task = last.parent === "run" ? items.filter(e => e.parent === last.id) : [];
   const usage = totals(task);
   const first = entry.events[0];
   const elapsed = Number(d.durationMs ?? (Date.parse(last.time) - Date.parse(first.time)));

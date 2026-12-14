@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { CircleAlert, Play } from "lucide-react";
 import type { Run } from "@melon/agent-contract";
-import { api } from "../lib/api";
-import { Button } from "./ui/button";
+import { api } from "../../lib/api";
+import { Button } from "../ui/button";
 
 export function RunRecovery({ run, inspect, resumed, children }: {
   run: Run; inspect(): void; resumed(): void; children?: ReactNode;

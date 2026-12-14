@@ -7,8 +7,8 @@ export default async function Page({
 }) {
   const { view = [] } = await params;
   if (
-    view.length > 2 ||
-    (view.length && !["runs", "agents"].includes(view[0]))
+    view.length > 2 || (view[0]==="s" && !view[1]) ||
+    (view.length && !["runs", "agents", "chat", "s"].includes(view[0]))
   )
     notFound();
   return <Workbench section={view[0] ?? "agents"} selected={view[1]} />;

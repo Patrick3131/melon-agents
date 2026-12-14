@@ -1,8 +1,18 @@
 import type { AgentRole, Capability, Definition } from "@melon/agent-contract";
-import { Markdown } from "./markdown";
+import { Markdown } from "../markdown";
+
+export function toolLabel(name: string, tools: readonly { name: string }[]) {
+  const local = name.split("__").at(-1)!;
+  // A combined catalog may contain the same tool from multiple mounts.
+  return tools.some(tool => tool.name !== name && tool.name.split("__").at(-1) === local)
+    ? name : local;
+}
 
 export function toolsForRole(tools: Capability[], id?: string) {
-  return id === undefined ? tools : tools.filter((t) => t.roleIds?.includes(id));
+  if (id === undefined) return tools;
+  return tools.filter((t) => t.roleIds?.includes(id)).map((tool) =>
+    tool.byRole?.[id] ? { ...tool, ...tool.byRole[id] } : tool,
+  );
 }
 
 export function tabHash(panel: string, role?: AgentRole) {
@@ -31,13 +41,21 @@ export function RoleInstructions({ role }: { role: AgentRole }) {
         </section>
       )}
       <section>
-        <h3>Base instructions</h3>
-        {role.publicInstructions ? (
+        <h3>{role.systemInstructions ? "System instructions" : "Base instructions"}</h3>
+        {role.systemInstructions ? (
+          <Markdown text={role.systemInstructions} />
+        ) : role.publicInstructions ? (
           <Markdown text={role.publicInstructions} />
         ) : (
           <p>No base instructions published for this role.</p>
         )}
       </section>
+      {role.runtimeContext && (
+        <section>
+          <h3>Added at runtime</h3>
+          <p>{role.runtimeContext}</p>
+        </section>
+      )}
     </>
   );
 }

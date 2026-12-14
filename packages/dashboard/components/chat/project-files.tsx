@@ -1,10 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import { FileText, ArrowLeft, Download } from "lucide-react";
-import { Markdown } from "./markdown";
+import { Markdown } from "../markdown";
 
 type FileEntry = { name: string; href: string };
 type Revision = { revision: string; files: FileEntry[] };
+
+export function TextPreview({name,text}:{name:string;text:string}) {
+  return /\.md$/i.test(name) ? <Markdown text={text}/> : <pre>{text}</pre>;
+}
 
 function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {
   const [text, setText] = useState<string>();
@@ -27,7 +31,7 @@ function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {
       /\.png$/i.test(file.name) ? <img src={file.href} alt={file.name} onError={() => setError(true)}/> :
       !isText ? <p>Download this file to open it.</p> :
       text === undefined ? <p role="status">Loading preview…</p> :
-      /\.md$/i.test(file.name) ? <Markdown text={text}/> : <pre>{text}</pre>}
+      <TextPreview name={file.name} text={text}/>}
   </section>;
 }
 

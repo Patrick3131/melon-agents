@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Component, type ReactNode, useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ListChecks,
   Bot,
@@ -10,134 +10,26 @@ import {
   ArrowLeft,
   ChevronRight,
 } from "lucide-react";
-import type { Definition, Run, Activity, Json } from "@melon/agent-contract";
-import { api } from "../lib/api";
-import { isEvidencePath } from "../lib/evidence";
-import { Definitions } from "./definition-detail";
+import type { Definition, Run, Activity } from "@melon/agent-contract";
+import { api, readWhenReady } from "../lib/api";
+import { Definitions } from "./agents/definition-detail";
 import type { AgentView } from "../views";
-import { ExecutionView } from "./execution";
-import { RunRecovery } from "./run-recovery";
-import { ActivityView, Progress, type ActivityFocus } from "./activity";
+import { ExecutionView } from "./runs/execution";
+import { RunRecovery } from "./runs/run-recovery";
+import { ActivityView, Progress, type ActivityFocus } from "./runs/activity";
 import { duration } from "../lib/activity";
-import { Markdown } from "./markdown";
+import { Documents } from "./workspace/documents";
+import { RunResults } from "./runs/run-results";
 import { WorkspaceHeader } from "./workspace-header";
 import { Launch } from "./launch";
 import { Button } from "./ui/button";
 
-type RunSummary = Pick<
-  Run,
-  "id" | "agentId" | "agentName" | "status" | "createdAt"
->;
+import { groupRuns, stamp, type RunSummary } from "../lib/history";
+import { Conversation } from "./chat/conversation";
 import { Badge } from "./ui/badge";
 function Code({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
-function stamp(s: string) {
-  return new Date(s).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-function Result({ value, runId, field, describe }: { value: Json; runId: string; field?: string; describe?: AgentView["describeItem"] }) {
-  if (typeof value === "string" && field) {
-    const screenshot = field === "screenshotUrl" &&
-      value.startsWith(`/api/runs/${runId}/`) && isEvidencePath(value);
-    const webLink = field !== "screenshotUrl" && /url$/i.test(field) && /^https?:\/\//i.test(value);
-    if (screenshot || webLink) {
-      return (
-        <a className="result-link" href={value} target="_blank" rel="noreferrer">
-          {screenshot ? "View screenshot" : value}
-        </a>
-      );
-    }
-  }
-  if (Array.isArray(value) && !value.length)
-    return <span className="empty-value">None</span>;
-  if (Array.isArray(value))
-    return (
-      <div className="result">
-        {value.map((v, i) => {
-          const item = v && typeof v === "object" && !Array.isArray(v) ? v : {};
-          const { label, detail } = describe?.(v, i, field) ?? {
-            label: item.name ?? item.title ?? item.id ?? (typeof v === "string" ? v : undefined),
-            detail: typeof item.status === "string" ? item.status : "",
-          };
-          return (
-            <details key={i} open={value.length === 1}>
-              <summary>
-                {String(label ?? "Item " + (i + 1))}
-                {detail && <small className="result-detail">{detail}</small>}
-              </summary>
-              <Result describe={describe} value={v} runId={runId} />
-            </details>
-          );
-        })}
-      </div>
-    );
-  if (value && typeof value === "object")
-    return (
-      <dl>
-        {Object.entries(value).map(([k, v]) => (
-          <div
-            key={k}
-            className={
-              v && typeof v === "object" ? "result-section" : undefined
-            }
-          >
-            <dt>
-              {k.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ")}
-            </dt>
-            <dd>
-              <Result describe={describe} value={v} runId={runId} field={k} />
-            </dd>
-          </div>
-        ))}
-      </dl>
-    );
-  return <span>{String(value)}</span>;
-}
-class ViewBoundary extends Component<{ children: ReactNode; fallback: ReactNode }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? this.props.fallback : this.props.children; }
-}
-
-function RemoteDetail({ url, render }: { url: string; render: (data: Json) => ReactNode }) {
-  const [data, setData] = useState<Json>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    api<Json>(url, { signal: controller.signal }).then(setData).catch(() => {
-      if (!controller.signal.aborted) setError(true);
-    });
-    return () => controller.abort();
-  }, [url]);
-  if (error) return <p role="alert">Couldn’t load details. Reopen to retry.</p>;
-  return data === undefined ? <p>Loading details…</p> : render(data);
-}
-
-function RunResults({ view: entry, runId, value }: { view?: AgentView; runId: string; value: Json }) {
-  const [loaded, setLoaded] = useState<AgentView>();
-  useEffect(() => {
-    let active = true;
-    entry?.load?.().then(view => { if (active) setLoaded(view); })
-      .catch(() => { if (active) setLoaded({}); });
-    return () => { active = false; };
-  }, [entry]);
-  if (entry?.load && !loaded) return <p>Loading results…</p>;
-  const view = loaded ?? entry;
-  const View = view?.Results;
-  const detail = (item: Json) => <Result value={item} runId={runId} describe={view?.describeItem} />;
-  const fallback = <><h3>Results</h3><Result value={value} runId={runId} /></>;
-  return <ViewBoundary fallback={fallback}>
-    {View ? <View value={value} detail={(item, path) => Array.isArray(path)
-      ? <RemoteDetail key={path.join("/")} url={"runs/" + runId + "?path=" + encodeURIComponent(path.join("/"))} render={detail}/>
-      : detail(item)} /> : <><h3>Results</h3>{typeof value === "string" ? <Markdown text={value}/> : detail(value)}</>}
-  </ViewBoundary>;
-}
-
 export default function Workbench({
   section,
   selected,
@@ -174,7 +66,11 @@ export default function Workbench({
     setFocusEvent(focus);
     setTab("Activity");
   }
-  const tracing = tab === "Activity" || tab === "Execution";
+  const [flat, setFlat] = useState(false);
+  const tracing =
+    tab === "Activity" ||
+    tab === "Execution" ||
+    (current?.conversationId && current.status === "running");
   const isRuns = section === "runs";
   const detail = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -182,25 +78,31 @@ export default function Workbench({
     setFocusEvent(undefined);
   }, [selected, current?.id]);
   useEffect(() => {
-    let live = true;
-    api<Definition[]>("catalog")
-      .then((result) => {
-        if (live) {
-          setDefs(result);
-          setCatalogError("");
-        }
-      })
-      .catch(() => {
-        if (live) setCatalogError("Couldn’t load the catalog.");
-      });
+    let request: AbortController | undefined;
+    async function loadCatalog() {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      try {
+        const result = await readWhenReady<Definition[]>("catalog", signal, setCatalogError);
+        if (signal.aborted) return;
+        setDefs(result);
+        setCatalogError("");
+      } catch {
+        if (!signal.aborted) setCatalogError("Couldn’t load the catalog.");
+      }
+    }
+    void loadCatalog();
+    if (!isRuns) window.addEventListener("focus", loadCatalog);
     return () => {
-      live = false;
+      window.removeEventListener("focus", loadCatalog);
+      request?.abort();
     };
-  }, [rev, isRuns]);
+  }, [rev, isRuns, selected]);
   useEffect(() => {
     if (!isRuns) return;
     let live = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let loadedTerminalDetail = false;
     let lastStatus: Run["status"] | undefined;
     let stream: EventSource | undefined;
@@ -208,11 +110,23 @@ export default function Workbench({
     setItems([]);
     if (selected && tracing && streamActivity) {
       stream = new EventSource("/api/runs/" + selected + "/stream");
-      stream.onmessage = event => {
+      stream.onmessage = (event) => {
         if (!live) return;
-        const { batch, done } = JSON.parse(event.data) as { batch: Activity[]; done: boolean };
-        if (batch.length) setItems(previous => [...new Map([...previous, ...batch].map(event=>[event.id,event])).values()].sort((a, b) =>
-          a.time.localeCompare(b.time) || a.id.localeCompare(b.id)));
+        const { batch, done } = JSON.parse(event.data) as {
+          batch: Activity[];
+          done: boolean;
+        };
+        if (batch.length)
+          setItems((previous) =>
+            [
+              ...new Map(
+                [...previous, ...batch].map((event) => [event.id, event]),
+              ).values(),
+            ].sort(
+              (a, b) =>
+                a.time.localeCompare(b.time) || a.id.localeCompare(b.id),
+            ),
+          );
         if (done) stream?.close();
       };
       stream.onerror = () => {
@@ -223,8 +137,13 @@ export default function Workbench({
     }
     async function loadDetail() {
       if (!selected || loadedTerminalDetail) return;
-      const run = await api<Run>("runs/" + selected + (streamActivity ? "?summary=1" : ""));
-      const activity = tracing && (!stream || fallback) ? await api<Activity[]>("runs/" + selected + "/activity") : undefined;
+      const run = await api<Run>(
+        "runs/" + selected + (streamActivity ? "?summary=1" : ""),
+      );
+      const activity =
+        tracing && (!stream || fallback)
+          ? await api<Activity[]>("runs/" + selected + "/activity")
+          : undefined;
       return { run, activity };
     }
     async function load() {
@@ -235,9 +154,9 @@ export default function Workbench({
       if (!live) return;
       if (list.status === "fulfilled") {
         setRuns(list.value);
-        const listed = list.value.find(r => r.id === selected);
+        const listed = list.value.find((r) => r.id === selected);
         if (loadedTerminalDetail && listed && listed.status !== lastStatus) {
-          refresh(r => r + 1);
+          refresh((r) => r + 1);
           return;
         }
         setListError("");
@@ -251,7 +170,8 @@ export default function Workbench({
           return;
         }
         lastStatus = run?.status;
-        loadedTerminalDetail = !!run && ["completed", "failed", "cancelled"].includes(run.status);
+        loadedTerminalDetail =
+          !!run && ["completed", "failed", "cancelled"].includes(run.status);
         setCurrent(run);
         if (activity) setItems(activity);
         setError("");
@@ -262,36 +182,114 @@ export default function Workbench({
             : "Couldn’t load this run.",
         );
       }
-      if (live) timer = setTimeout(load, 2000);
+      if (
+        live &&
+        (list.status === "rejected" ||
+          list.value.some(
+            (row) => row.status === "running" || row.status === "queued",
+          ) ||
+          (selected && !loadedTerminalDetail))
+      )
+        timer = setTimeout(() => {
+          timer = undefined;
+          void load();
+        }, 2000);
     }
-    load();
+    const focus = () => {
+      if (!timer) void load();
+    };
+    window.addEventListener("focus", focus);
+    void load();
     return () => {
+      window.removeEventListener("focus", focus);
       live = false;
       stream?.close();
       clearTimeout(timer);
     };
   }, [selected, isRuns, tracing, rev, streamActivity, router]);
-  const visible = (runs ?? []).filter(
+  const conversational = defs?.filter((d) => d.conversation) ?? [];
+  const jobs = defs?.filter((d) => !d.conversation) ?? [];
+  const [includeChats, setIncludeChats] = useState(false);
+  const isChat = (row: RunSummary) =>
+    conversational.some((d) => d.id === row.agentId);
+  const showChats =
+    includeChats || !!runs?.some((r) => r.id === selected && isChat(r));
+  const historyRows = (runs ?? []).filter((r) => showChats || !isChat(r));
+  const visible = historyRows.filter(
     (r) =>
       (filter === "all" || r.status === filter) &&
-      (r.agentName + " " + r.id).toLowerCase().includes(query.toLowerCase()),
+      ((r.subject ?? "") + " " + r.agentName + " " + r.id)
+        .toLowerCase()
+        .includes(query.toLowerCase()),
   );
+  const chat =
+    conversational.find((d) => d.id === selected) ?? conversational[0];
+  const chatHref = sessionBase ? newRunHref : !defs ? "/chat" : chat && "/chat/" + chat.id;
+  const catalogNotice = catalogError && (
+    <p role="status">
+      {catalogError}{" "}
+      <button className="retry" onClick={() => refresh((r) => r + 1)}>
+        Try again
+      </button>
+    </p>
+  );
+  if (section === "chat" || section === "s") {
+    if (!defs)
+      return (
+        <main>
+          <WorkspaceHeader title={title} active="chat" agentsHref="/agents" runsHref="/runs" chatHref={chatHref} />
+          <div className="page">{catalogNotice || <p role="status">Opening conversations…</p>}</div>
+        </main>
+      );
+    return (
+      <Conversation
+        key={section + selected}
+        choices={conversational}
+        title={title}
+        views={views}
+        initial={section === "chat" ? selected : undefined}
+        id={section === "s" ? selected : undefined}
+      />
+    );
+  }
   return (
     <main>
-      <WorkspaceHeader title={title} active={isRuns ? "runs" : "agents"} agentsHref="/agents" runsHref="/runs" chatHref={sessionBase ? newRunHref : undefined} />
+      <WorkspaceHeader
+        title={title}
+        active={isRuns ? "runs" : "agents"}
+        agentsHref="/agents"
+        runsHref="/runs"
+        chatHref={chatHref}
+      />
       <div className={isRuns && selected ? "page run-page" : "page"}>
         <div className="title">
-          <h1>{isRuns && selected ? <Link className="back" href="/runs"><ArrowLeft size={14}/> All runs</Link> : isRuns ? "Runs" : "Agents"}</h1>
-          {newRunHref ? <Button asChild><Link href={newRunHref}>{newRunLabel}</Link></Button> : <Launch defs={defs ?? []} initial={isRuns ? undefined : selected} />}
+          <h1>
+            {isRuns && selected ? (
+              <Link className="back" href="/runs">
+                <ArrowLeft size={14} /> All runs
+              </Link>
+            ) : isRuns ? (
+              "Runs"
+            ) : (
+              "Agents"
+            )}
+          </h1>
+          {!isRuns &&
+          chat &&
+          (selected ?? defs?.find((d) => d.kind !== "workflow")?.id) ===
+            chat.id ? (
+            <Button asChild>
+              <Link href={"/chat/" + chat.id}>New chat</Link>
+            </Button>
+          ) : newRunHref ? (
+            <Button asChild>
+              <Link href={newRunHref}>{newRunLabel}</Link>
+            </Button>
+          ) : jobs.length ? (
+            <Launch defs={jobs} initial={isRuns ? undefined : selected} />
+          ) : null}
         </div>
-        {catalogError && (
-          <p role="alert">
-            {catalogError}{" "}
-            <button className="retry" onClick={() => refresh((r) => r + 1)}>
-              Try again
-            </button>
-          </p>
-        )}
+        {catalogNotice}
         {!isRuns ? (
           defs ? (
             <Definitions defs={defs} selected={selected} />
@@ -310,7 +308,7 @@ export default function Workbench({
                 <div className="run-list-heading">
                   <ListChecks size={16} />
                   <h2>Run history</h2>
-                  {runs && <span className="count">{runs.length}</span>}
+                  {runs && <span className="count">{historyRows.length}</span>}
                 </div>
                 <div className="filters">
                   <label className="search">
@@ -341,29 +339,70 @@ export default function Workbench({
                     ))}
                   </select>
                 </div>
-                {visible.map((r) => {
-                  const Icon =
-                    defs?.find((d) => d.id === r.agentId)?.kind === "workflow"
-                      ? Workflow
-                      : Bot;
+                {runs?.some(isChat) && !selected && (
+                  <button
+                    className="history-toggle"
+                    aria-pressed={showChats}
+                    onClick={() => setIncludeChats(!includeChats)}
+                  >
+                    {showChats
+                      ? "Hide conversation activity"
+                      : "Include conversation activity"}
+                  </button>
+                )}
+                {visible.some((r) => r.conversationId) && (
+                  <button
+                    className="history-toggle"
+                    aria-pressed={flat}
+                    onClick={() => setFlat(!flat)}
+                  >
+                    {flat ? "Group by conversation" : "Show individual runs"}
+                  </button>
+                )}
+                {groupRuns(visible, flat).map((group) => {
+                  const rows = group.map((r) => {
+                    const Icon =
+                      defs?.find((d) => d.id === r.agentId)?.kind === "workflow"
+                        ? Workflow
+                        : Bot;
+                    return (
+                      <Link
+                        key={r.id}
+                        href={"/runs/" + r.id}
+                        aria-current={r.id === selected ? "page" : undefined}
+                        className={
+                          "entry " + (r.id === selected ? "active" : "")
+                        }
+                      >
+                        <span className="run-symbol">
+                          <Icon size={17} />
+                        </span>
+                        <span className="run-identity">
+                          <strong>{r.subject || r.agentName}</strong>
+                          <small className="mono">{r.id.slice(0, 8)}</small>
+                        </span>
+                        <time dateTime={r.createdAt}>{stamp(r.createdAt)}</time>
+                        <Badge status={r.status} />
+                        <ChevronRight className="entry-arrow" size={15} />
+                      </Link>
+                    );
+                  });
+                  const first = group[0];
+                  if (group.length === 1) return rows[0];
                   return (
-                    <Link
-                      key={r.id}
-                      href={"/runs/" + r.id}
-                      aria-current={r.id === selected ? "page" : undefined}
-                      className={"entry " + (r.id === selected ? "active" : "")}
+                    <details
+                      className="history-group"
+                      key={first.conversationId}
+                      open={group.some((r) => r.id === selected)}
                     >
-                      <span className="run-symbol">
-                        <Icon size={17} />
-                      </span>
-                      <span className="run-identity">
-                        <strong>{r.agentName}</strong>
-                        <small className="mono">{r.id.slice(0, 8)}</small>
-                      </span>
-                      <time dateTime={r.createdAt}>{stamp(r.createdAt)}</time>
-                      <Badge status={r.status} />
-                      <ChevronRight className="entry-arrow" size={15} />
-                    </Link>
+                      <summary>
+                        {first.subject || first.agentName}
+                        <small>
+                          {group.length} turns · {first.status}
+                        </small>
+                      </summary>
+                      {rows}
+                    </details>
                   );
                 })}
                 {listError && (
@@ -377,13 +416,13 @@ export default function Workbench({
                     <h3>
                       {!runs
                         ? "Loading runs…"
-                        : runs.length
+                        : historyRows.length
                           ? "No matching runs"
                           : "No runs yet"}
                     </h3>
                     {runs && (
                       <p>
-                        {runs.length
+                        {historyRows.length
                           ? "Try another search or status."
                           : "Start a run to see its progress and results here."}
                       </p>
@@ -397,59 +436,140 @@ export default function Workbench({
                     <>
                       <div className="row">
                         <div className="run-heading">
-                          <h2 tabIndex={-1} ref={detail}>{current.agentName}</h2>
+                          <h2 tabIndex={-1} ref={detail}>
+                            {current.agentName}
+                          </h2>
                           {defs?.some((d) => d.id === current.agentId) && (
-                            <Link className="definition-link" href={"/agents/" + current.agentId}>
-                              {defs.find((d) => d.id === current.agentId)?.kind === "workflow"
-                                ? "Workflow details" : "Agent details"}
+                            <Link
+                              className="definition-link"
+                              href={"/agents/" + current.agentId}
+                            >
+                              {defs.find((d) => d.id === current.agentId)
+                                ?.kind === "workflow"
+                                ? "Workflow details"
+                                : "Agent details"}
                               <ChevronRight size={14} aria-hidden="true" />
                             </Link>
                           )}
                         </div>
-                      <div className="run-identity"><small className="mono">{current.id}</small>
-                      {sessionBase && current.workflowId && <Link className="definition-link" href={sessionBase+"/"+encodeURIComponent(current.workflowId)}>Open conversation <ChevronRight size={14}/></Link>}</div>
+                        <div className="run-identity">
+                          <small className="mono">{current.id}</small>
+                          {!current.conversationId && isChat(current) && (
+                            <Link
+                              className="definition-link"
+                              href={"/s/" + current.id}
+                            >
+                              Open archived report
+                            </Link>
+                          )}
+                          {current.conversationId && (
+                            <Link
+                              className="definition-link"
+                              href={
+                                (sessionBase ?? "/s") +
+                                "/" +
+                                encodeURIComponent(current.conversationId) +
+                                (current.turnId
+                                  ? "#turn-" + current.turnId
+                                  : "")
+                              }
+                            >
+                              Open conversation <ChevronRight size={14} />
+                            </Link>
+                          )}
+                        </div>
                         <Badge status={current.status} />
                       </div>
                       <div className="tabs">
-                        {["Overview", "Execution", "Activity"].map((t) => (
+                        {[
+                          "Overview",
+                          "Execution",
+                          "Activity",
+                          ...(defs?.find((d) => d.id === current.agentId)
+                            ?.workspace
+                            ? ["Files"]
+                            : []),
+                        ].map((t) => (
                           <button
                             key={t}
                             aria-pressed={t === tab}
-                            onClick={() => {setFocusEvent(undefined); setTab(t);}}
+                            onClick={() => {
+                              setFocusEvent(undefined);
+                              setTab(t);
+                            }}
                           >
                             {t}
                           </button>
                         ))}
                       </div>
-                      {tab !== "Activity" && (
-                        <RunRecovery key={"recovery-" + current.id + current.workflowId} run={current} resumed={() => refresh(r => r + 1)}
-                          inspect={() => inspect({ failure: current.status === "failed" })}>
-                          {!newRunHref && tab === "Overview" &&
-                            defs?.some(d => d.id === current.agentId) && (
+                      {tab !== "Activity" && tab !== "Files" && (
+                        <RunRecovery
+                          key={"recovery-" + current.id + current.workflowId}
+                          run={current}
+                          resumed={() => refresh((r) => r + 1)}
+                          inspect={() =>
+                            inspect({ failure: current.status === "failed" })
+                          }
+                        >
+                          {!newRunHref &&
+                            tab === "Overview" &&
+                            jobs.some((d) => d.id === current.agentId) && (
                               <Launch
-                                defs={defs.filter(d => d.id === current.agentId)}
+                                defs={jobs.filter(
+                                  (d) => d.id === current.agentId,
+                                )}
                                 initial={current.agentId}
                                 previous={current.input}
                               />
                             )}
                         </RunRecovery>
                       )}
-                      {tab === "Execution" ? (
-                        <ExecutionView key={current.id} run={current} items={items}
-                          inspect={inspect} />
+                      {tab === "Files" ? (
+                        <Documents
+                          key={current.id}
+                          agent={current.agentId}
+                          run={current.id}
+                        />
+                      ) : tab === "Execution" ? (
+                        <ExecutionView
+                          key={current.id}
+                          run={current}
+                          items={items}
+                          inspect={inspect}
+                        />
                       ) : tab === "Activity" ? (
-                        <ActivityView initial={focusEvent} stream={streamActivity} runId={current.id} key={current.id} items={items} live={current.status === "running" || current.status === "queued"} />
+                        <ActivityView
+                          initial={focusEvent}
+                          stream={streamActivity}
+                          runId={current.id}
+                          key={current.id}
+                          items={items}
+                          live={
+                            current.status === "running" ||
+                            current.status === "queued"
+                          }
+                        />
                       ) : (
                         <>
                           <div className="metrics">
-                            <Progress run={current}/>
+                            <Progress
+                              run={current}
+                              latest={items.at(-1)?.title}
+                            />
                             <div>
                               <small>Started</small>
                               <b>{stamp(current.createdAt)}</b>
                             </div>
                             <div>
                               <small>Duration</small>
-                              <b>{duration((current.status === "running" ? Date.now() : Date.parse(current.updatedAt)) - Date.parse(current.createdAt))}</b>
+                              <b>
+                                {duration(
+                                  (current.status === "running"
+                                    ? Date.now()
+                                    : Date.parse(current.updatedAt)) -
+                                    Date.parse(current.createdAt),
+                                )}
+                              </b>
                             </div>
                             <div>
                               <small>Version</small>
@@ -472,16 +592,25 @@ export default function Workbench({
                               Cancel run
                             </Button>
                           )}
-                          {current.error && !["failed", "cancelled"].includes(current.status) && <p role="alert">{current.error}</p>}
-                          {current.reportNote && <p role="status">{current.reportNote}</p>}
-                          {current.result !== undefined && (
-                            <RunResults key={current.id} view={views?.get(current.agentId)} runId={current.id} value={current.result} />
+                          {current.error &&
+                            !["failed", "cancelled"].includes(
+                              current.status,
+                            ) && <p role="alert">{current.error}</p>}
+                          {current.reportNote && (
+                            <p role="status">{current.reportNote}</p>
                           )}
-                          <section aria-label="Run input">
-                            <h3>Run input</h3>
+                          {current.result !== undefined && (
+                            <RunResults
+                              key={current.id}
+                              view={views?.get(current.agentId)}
+                              runId={current.id}
+                              value={current.result}
+                            />
+                          )}
+                          <details aria-label="Run input">
+                            <summary>Run input</summary>
                             <Code value={current.input} />
-                          </section>
-
+                          </details>
                         </>
                       )}
                     </>
