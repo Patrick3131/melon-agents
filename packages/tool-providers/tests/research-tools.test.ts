@@ -4,12 +4,30 @@ import assert from "node:assert/strict";
 import * as pi from "@melonlabs/melon-data";
 import { researchTools } from "../src/research";
 import { providerConfig } from "../src/config";
+import { piToolMetadata } from "../src/providers/melon-data/metadata";
+import { withWebTools } from "../src/web";
 const tools = researchTools(providerConfig({}));
 
-test("the public Eve registry derives names and descriptions from Pi", () => {
+test("new Pi tools inherit portable guidance without per-tool registration", () => {
+  const tool = {
+    name: "example", description: "Lookup.", parameters: { type: "object" },
+    namespace: { instructions: "Respect limits." }, promptSnippet: "Lookup by ID.",
+    promptGuidelines: ["Respect limits.", "Reuse results."],
+  };
+  assert.deepEqual(piToolMetadata(tool), {
+    name: "example", description: "Lookup. Respect limits. Reuse results.", inputSchema: tool.parameters,
+  });
+  assert.match(piToolMetadata({ ...tool, promptGuidelines: undefined }).description, /Lookup by ID/);
+});
+
+test("research and audit tools share the Pi metadata adapter", async () => {
+  const config = providerConfig({
+    DISCOVERY_BASE_URL: "https://discovery.test", SEARXNG_URL: "https://search.test",
+    MELON_CRAWL_URL: "https://crawl.test",
+  });
+  const registry = researchTools(config);
   const definitions = [
     pi.webAnswerToolDefinition,
-    pi.searxngToolDefinition,
     pi.redditDefinition,
     pi.adLibrarySearchDefinition,
     pi.socialProfileDefinition,
@@ -19,15 +37,24 @@ test("the public Eve registry derives names and descriptions from Pi", () => {
     pi.youtubeSearchDefinition,
     pi.youtubeVideoDefinition,
     pi.youtubeTranscriptDefinition,
+    pi.crawlToolDefinition,
+    pi.crawlReadToolDefinition,
+    pi.crawlInteractToolDefinition,
   ];
-  assert.deepEqual(tools.map((t) => t.name).sort(), definitions.map((t) => t.name).sort());
+  assert.deepEqual(registry.map((t) => t.name).sort(), definitions.map((t) => t.name).sort());
   for (const def of definitions) {
-    const t = tools.find((v) => v.name === def.name)!;
-    assert.equal(t.description, def.description);
+    const t = registry.find((v) => v.name === def.name)!;
+    assert.equal(t.description, piToolMetadata(def).description);
+    assert.ok(t.description.startsWith(def.description));
+    assert.ok(t.description.length > def.description.length, def.name);
     assert.equal(t.inputSchema.type, "object");
     assert.ok(t.inputSchema.properties);
   }
-  assert.equal(tools.length, 11);
+  await withWebTools("metadata", async audit => {
+    for (const tool of audit.filter(t => t.name !== "inspect_page")) {
+      assert.equal(tool.description, registry.find(t => t.name === tool.name)?.description);
+    }
+  }, config);
 });
 test("flattened Eve tool inputs still enforce Pi's exclusive variants before IO", async () => {
   const signal = new AbortController().signal;
@@ -119,4 +146,18 @@ test("Pi owns transcript defaults, timestamped windows and continuation", async 
   assert.equal(requests[2].start_ms, 450);
   assert.deepEqual([...first.transcript!.segments, ...second.transcript!.segments], segments);
   assert.equal(second.transcript?.truncated, false);
+});
+
+test("Eve receives Pi guidance with host-specific instructions adapted to the returned data", () => {
+  const description = (name: string) => tools.find(t => t.name === name)!.description;
+  for (const def of [pi.socialProfileDefinition, pi.socialPostDefinition, pi.redditDefinition]) {
+    const text = description(def.name);
+    assert.ok(text.includes(def.namespace.instructions));
+    for (const line of def.promptGuidelines) assert.ok(text.includes(line));
+  }
+  assert.match(description("social_profile_posts"), /scan_id alone/);
+  assert.match(description("social_post"), /missing from the sample/);
+  assert.match(description("youtube_transcript"), /transcript.next_start_ms/);
+  assert.ok(!tools.some(t => t.name === "web_search_searxng"));
+  assert.doesNotMatch(description("ad_library"), /receipt|batch/i);
 });

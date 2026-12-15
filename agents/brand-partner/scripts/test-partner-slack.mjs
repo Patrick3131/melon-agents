@@ -21,6 +21,7 @@ let task,
   calls = 0,
   children = 0;
 const started = new Set();
+const cancellingStudy = Promise.withResolvers();
 const phaseCalls = new Map();
 const markers = [
   "first-study-marker",
@@ -40,8 +41,9 @@ function respond({ messages, tools }) {
   assert.ok(count <= 14, "Unexpected fixture loop in phase " + phase);
   const root = names.includes("partner__brand_research");
   assert.ok(!names.includes("partner__research_partnership"));
-  for (const name of ["web_answer", "web_search_searxng"])
-    assert.equal(names.includes("partner__" + name), !root, name);
+  assert.equal(names.includes("partner__web_answer"), !root);
+  assert.ok(!names.includes("partner__web_search_searxng"));
+  assert.equal(names.includes("workflow"), !root, "Only researchers use Code Mode");
   if (root) {
     for (const name of ["brand_research", "creator_research", "contact_research"])
       assert.ok(names.includes("partner__" + name), name);
@@ -111,7 +113,6 @@ function respond({ messages, tools }) {
     assert.match(last, /meeting-update-812/);
     return "Shared note available.";
   }
-  assert.ok(names.includes("workflow"));
   for (const name of ["bash", "read_file", "write_file", "edit_file", "glob", "grep"]) {
     assert.deepEqual(names.filter(n => n.split("__").at(-1) === name), [root ? name : "partner__" + name]);
   }
@@ -356,6 +357,10 @@ const server = createServer(async (req, res) => {
       // Inspect the parent while the first researcher is waiting for its model.
       if (!posts.length && !started.has("answer") &&
           args.tools.some(t => t.function.name === "partner__web_answer")) {
+        const description = name => args.tools.find(t => t.function.name === "partner__" + name)?.function.description;
+        assert.match(description("social_profile"), /identity and counts/);
+        assert.match(description("social_profile_posts"), /Reuse sampled posts/);
+        assert.match(description("crawl"), /Prefer dedicated tools/);
         const headers = { origin: root, "x-melon-workbench": "dashboard" };
         const [row] = await fetch(root + "/api/conversations?agent=brand-partner", { headers }).then(r => r.json());
         const activity = await fetch(root + "/api/conversations/" + row.id + "?activity=1", { headers }).then(r => r.json());
@@ -368,8 +373,13 @@ const server = createServer(async (req, res) => {
         posts.length === 5 &&
         args.tools.some((t) => t.function.name === "partner__web_answer")
       ) {
+        cancellingStudy.resolve();
         await delay(4000);
         if (res.destroyed) return;
+      }
+      if (posts.length === 5 && started.has(5) && !started.has("cancel")) {
+        // Wait until Eve opens the child before testing retention after cancellation.
+        await Promise.race([cancellingStudy.promise, delay(5000)]);
       }
       return modelReply(args, res, respond(args));
     } catch (error) {
@@ -640,7 +650,6 @@ try {
     assert.equal(delegated[0].result, "first-study-marker");
     assert.doesNotMatch(JSON.stringify(report), /authorized-correction|<slack_message>|fixture-hunter|session_id|wrun_|Research assignment /);
     assert.equal((await fetch(detail + "?activity=1")).status, 404);
-    // Cancelling a task may expire its history. Inspect the successful task first.
     assert.ok((await send("Check my assignment too", "U22222222")).ok);
     await waitForReply(2);
     assert.equal(children, 4);
@@ -659,6 +668,8 @@ try {
     await waitForReply(4);
     assert.match(posts[4].text, /Roster comparison complete/);
     assert.equal(children, 6);
+    const study = (await recent()).find(row => row.id !== rows[0].id);
+    assert.ok(study);
     assert.ok(
       (await send("Start a brand review and immediately cancel it.")).ok,
     );
@@ -667,6 +678,10 @@ try {
     assert.ok((await send("Continue that task now.")).ok);
     await waitForReply(6);
     assert.match(posts[6].text, /Resumed after cancellation/);
+    const history = await fetch(root + "/api/conversations/" + study.id + "?activity=1", { headers }).then(r => r.json());
+    const studies = history.agents.filter(agent => agent.name === "brand_research");
+    assert.ok(studies.length >= 2, "Cancelled and replacement sessions remain distinct");
+    assert.ok(studies.every(agent => agent.status !== "unavailable"), "Closed research history remains inspectable");
     assert.ok((await send("Who handles creator partnerships in Germany?")).ok);
     await waitForReply(7);
     assert.match(posts[7].text, /Contact lookup complete/);
@@ -741,6 +756,11 @@ try {
     assert.equal((await fetch(resume, post)).status, 202);
     await waitForReply(14);
     assert.match(posts[14].text, /Resumed from checkpoint/);
+    const settled = await fetch(root + "/api/conversations/" + study.id + "?activity=1", { headers }).then(r => r.json());
+    const closed = settled.agents.filter(agent => agent.name === "brand_research");
+    console.log("Study history", closed.map(a => [a.name,a.status,a.assignments.length]));
+    assert.equal(closed.length, studies.length);
+    assert.ok(closed.every(agent => agent.assignments.length > 0), "Read history after the child has shut down");
   }
   console.log("Verified signature, access, duplicate and follow-up");
 } finally {

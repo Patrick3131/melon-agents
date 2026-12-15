@@ -43,25 +43,20 @@ export function SessionActivity({
       name,
       ...sessionStatus(view),
       metrics: sessionActivityMetrics(view),
-      assignments: rows.length
-        ? history.map(({ turnId }) => ({
-            question: deliveries(view, { turnId })
-              .flatMap(
-                (d) =>
-                  d.parts?.flatMap((p) =>
-                    p.kind === "text" ? [p.text] : [],
-                  ) ?? [],
-              )
-              .join("\n"),
-            answer: reply(view, turnId)
-              .flatMap((p) =>
-                p.kind === "text" || p.kind === "result"
-                  ? [visible(p.value)]
-                  : [],
-              )
-              .join("\n"),
-          }))
-        : [],
+      assignments: history.map(({ turnId }) => ({
+        question: deliveries(view, { turnId })
+          .flatMap(
+            (d) =>
+              d.parts?.flatMap((p) => (p.kind === "text" ? [p.text] : [])) ??
+              [],
+          )
+          .join("\n"),
+        answer: reply(view, turnId)
+          .flatMap((p) =>
+            p.kind === "text" || p.kind === "result" ? [visible(p.value)] : [],
+          )
+          .join("\n"),
+      })),
       tools: calls(view)
         .filter(visibleTool)
         .map((c) => ({

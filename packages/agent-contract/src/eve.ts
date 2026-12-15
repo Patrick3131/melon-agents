@@ -12,6 +12,13 @@ export function mountedName(mount: string | undefined, name: string) {
   return mount ? mount + "__" + name : name;
 }
 
+function toolSchema(input: unknown) {
+  const schema = input as {
+    "~standard": { jsonSchema: { input(options: { target: "draft-2020-12" }): Record<string, unknown> } };
+  };
+  return schema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
+}
+
 export function projectEve(
   def: Definition,
   options: NonNullable<Agent["eve"]>,
@@ -81,7 +88,7 @@ export function projectEve(
     tools.set(t.name, {
       name: t.name,
       description: t.description,
-      roleIds: t.name === "workflow" ? workspaceRoles : [lead.id],
+      roleIds: [lead.id],
       ...(schema && typeof schema === "object" && !Array.isArray(schema)
         ? { schema: schema as Record<string, unknown> }
         : {}),
@@ -107,22 +114,19 @@ export function projectEve(
       },
     });
   }
+  // The host publishes the same Code Mode definition its specialists mount.
+  // Eve's info endpoint only lists static tools on the root.
+  if (roles.length > 1) {
+    for (const [name, tool] of Object.entries(options.specialistTools ?? {})) {
+      add({ name, description: tool.description, schema: toolSchema(tool.inputSchema),
+        roleIds: roles.slice(1).map(role => role.id) });
+    }
+  }
   // Never run an authorization-dependent resolver on behalf of a catalog visitor.
   for (const { slug } of info.tools.dynamic) {
     if (workspaceTools && slug === "files") {
       for (const [name, tool] of Object.entries(workspaceTools)) {
-        const input = tool.inputSchema as {
-          "~standard": {
-            jsonSchema: {
-              input(options: {
-                target: "draft-2020-12";
-              }): Record<string, unknown>;
-            };
-          };
-        };
-        const schema = input["~standard"].jsonSchema.input({
-          target: "draft-2020-12",
-        });
+        const schema = toolSchema(tool.inputSchema);
         // A shared resolver exposes one capability. Only the extension's
         // runtime ID differs for delegates. Unrelated mounts stay distinct.
         add({

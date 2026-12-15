@@ -15,7 +15,6 @@ function providerName(name: string) {
     .replaceAll("_", " ")
     .replace(/youtube/i, "YouTube")
     .replace("linkedin", "LinkedIn")
-    .replace("web search searxng", "Web search")
     .replace(/^./, (c) => c.toUpperCase());
 }
 function Sources({ section: s }: { section: Packet }) {

@@ -1,3 +1,4 @@
+import { piToolMetadata, type PiTool } from "./metadata";
 import { advertiserSample } from "../../research/advertisers";
 import * as pi from "@melonlabs/melon-data";
 import type { Static, TSchema } from "typebox";
@@ -11,11 +12,12 @@ const join = (...values: unknown[]) => values.filter((v) => v != null && v !== "
 export function melonResearch(config: ProviderConfig) {
   function tool<T extends TSchema>(
     group: ResearchGroup,
-    definition: { name: string; description: string; parameters: T },
+    definition: PiTool<T>,
     execute: (input: Static<T>, options: Options) => Promise<Result>,
   ) {
-    const { name, description, parameters } = definition;
-    const schema = nativeSchema(parameters);
+    const { parameters } = definition;
+    const metadata = piToolMetadata(definition);
+    const schema = metadata.inputSchema;
     // OpenAI-compatible endpoints require an object at the root. Preserve the
     // original union for execution validation (URL vs handle vs video ID, etc.).
     const variants = Array.isArray(schema.anyOf)
@@ -31,8 +33,7 @@ export function melonResearch(config: ProviderConfig) {
       : schema;
     return {
       group,
-      name,
-      description,
+      ...metadata,
       inputSchema,
       async run(args: Record<string, unknown>, signal: AbortSignal): Promise<Result> {
         if (!Check(parameters, args))
@@ -40,10 +41,7 @@ export function melonResearch(config: ProviderConfig) {
             rows: [],
             note: "Invalid parameters. " + (inputSchema.description ?? "Check the tool schema."),
           };
-        const env: Record<string, string> =
-          name === pi.searxngToolDefinition.name
-            ? { SEARXNG_URL: serviceOrigin(config.searxngUrl ?? "", "SEARXNG_URL") }
-            : { DISCOVERY_BASE_URL: serviceOrigin(config.discoveryUrl ?? "", "DISCOVERY_BASE_URL") };
+        const env = { DISCOVERY_BASE_URL: serviceOrigin(config.discoveryUrl ?? "", "DISCOVERY_BASE_URL") };
         return execute(args as Static<T>, { signal, env });
       },
     };
@@ -59,20 +57,6 @@ export function melonResearch(config: ProviderConfig) {
           excerpt: r.answer.split("\n").find(line => line.includes(s.url) && line.length <= 700) ?? "",
         })),
         note: r.gaps.length ? "Partial web coverage" : undefined,
-      };
-    }),
-    tool("web", pi.searxngToolDefinition, async ({ max_results, time_range, ...p }, o) => {
-      const { details } = await pi.searchSearxng(
-        { ...p, maxResults: max_results, timeRange: time_range },
-        o,
-      );
-      return {
-        rows: details.results.map((s) => ({
-          url: s.url,
-          title: s.title,
-          excerpt: s.content ?? "Search match only",
-          published: s.publishedDate,
-        })),
       };
     }),
   ];

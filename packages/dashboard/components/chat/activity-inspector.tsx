@@ -118,31 +118,34 @@ function UsageSummary({
 function UsageDetails({
   agents,
   metrics: m,
-  root,
+  scope,
 }: {
   metrics: SessionMetrics;
   agents: AgentInspection[];
-  root: boolean;
+  scope: "Chat" | "Coordinator" | "Specialist";
 }) {
+  const root = scope === "Chat";
+  const coordinator = scope !== "Specialist";
+  const counts = root ? m.total : m.own;
   return (
     <div className={styles.breakdown}>
-      <h3>{root ? "Chat" : "Specialist"} usage</h3>
-      {m.total ? (
+      <h3>{scope} usage</h3>
+      {counts ? (
         <>
-          <strong>{number(total(m.total))} tokens</strong>
+          <strong>{number(total(counts))} tokens</strong>
 
           <dl>
             <div>
               <dt>Input</dt>
-              <dd>{number(m.total.inputTokens)}</dd>
+              <dd>{number(counts.inputTokens)}</dd>
             </div>
             <div>
               <dt>Cached input</dt>
-              <dd>{number(m.total.cacheReadTokens)}</dd>
+              <dd>{number(counts.cacheReadTokens)}</dd>
             </div>
             <div>
               <dt>Output</dt>
-              <dd>{number(m.total.outputTokens)}</dd>
+              <dd>{number(counts.outputTokens)}</dd>
             </div>
           </dl>
           <p>
@@ -151,7 +154,7 @@ function UsageDetails({
           </p>
           {root &&
             agents.length > 1 &&
-            usageByRole(agents).recorded !== total(m.total) && (
+            usageByRole(agents).recorded !== total(counts) && (
               <p>
                 Eve’s chat total differs from the sum of visible model
                 requests. Agent percentages use those requests only. The two
@@ -166,12 +169,12 @@ function UsageDetails({
       {m.latest && (
         <RequestUsage
           counts={m.latest}
-          title={root ? "Last coordinator request" : "Last specialist request"}
+          title={coordinator ? "Last coordinator request" : "Last specialist request"}
         />
       )}
       {m.latest && (
         <p>
-          The last {root ? "coordinator" : "specialist"} request used{" "}
+          The last {coordinator ? "coordinator" : "specialist"} request used{" "}
           {number(m.latest.inputTokens)} input tokens. Each agent has its own
           context.
           {m.window &&
@@ -377,7 +380,7 @@ function CallNavigation({
 
 type Selection = {
   index: number;
-  view: "tools" | "usage" | "work";
+  view: "tools" | "usage" | "work" | "summary";
   tool?: number;
   failedOnly?: boolean;
 };
@@ -442,7 +445,7 @@ export function ActivityInspector({
     if (selection) select({ ...selection, view: "tools", tool });
   };
   const agentTitle = agent?.assignments[0]?.title || name(agent?.name ?? "");
-  const showSummary = selection?.index === 0 && selection.view === "usage";
+  const showSummary = selection?.view === "summary";
   const close = () => {
     select(undefined);
     requestAnimationFrame(() =>
@@ -480,7 +483,7 @@ export function ActivityInspector({
             open={showSummary}
             onClick={(e) => {
               trigger.current = e.currentTarget;
-              select(showSummary ? undefined : { index: 0, view: "usage" });
+              select(showSummary ? undefined : { index: 0, view: "summary" });
             }}
           />
         )}
@@ -542,7 +545,13 @@ export function ActivityInspector({
             const title = agent.assignments[0]?.title;
             const role = name(agent.name);
             const failed = rows[i].failures.length;
-            const working = ["running", "thinking", "calling", "compacting", "waiting on tasks"].includes(agent.status);
+            const working = [
+              "running",
+              "thinking",
+              "calling",
+              "compacting",
+              "waiting on tasks",
+            ].includes(agent.status);
             const active = i === selection?.index && !showSummary;
             return (
               <div className={styles.agent} key={i}>
@@ -577,7 +586,12 @@ export function ActivityInspector({
                       ]
                         .filter(Boolean)
                         .join(" · ")}
-                      {failed > 0 && <span data-state="failed"> · {count(failed, "failed call")}</span>}
+                      {failed > 0 && (
+                        <span data-state="failed">
+                          {" "}
+                          · {count(failed, "failed call")}
+                        </span>
+                      )}
                     </small>
                   </span>
                   <span className={styles.rowUsage}>
@@ -592,7 +606,10 @@ export function ActivityInspector({
                         {compact.format(agent.metrics.ownTokens)} tokens
                       </span>
                     )}
-                    <small data-state={agent.status} className={working ? styles.working : undefined}>
+                    <small
+                      data-state={agent.status}
+                      className={working ? styles.working : undefined}
+                    >
                       {agent.status}
                     </small>
                   </span>
@@ -646,32 +663,28 @@ export function ActivityInspector({
           </div>
           {!showSummary && (
             <div className={styles.tabs}>
-              {!!agent.assignments.length && (
-                <button
-                  aria-pressed={selection.view === "work"}
-                  onClick={() =>
-                    select({ ...selection, view: "work", failedOnly: false })
-                  }
-                >
-                  Overview
-                </button>
-              )}
+              <button
+                aria-pressed={selection.view === "work"}
+                onClick={() =>
+                  select({ ...selection, view: "work", failedOnly: false })
+                }
+              >
+                Overview
+              </button>
               <button
                 aria-pressed={selection.view === "tools"}
                 onClick={() => select({ ...selection, view: "tools" })}
               >
                 Tool calls ({selected.tools.length})
               </button>
-              {selection.index !== 0 && agent.metrics && (
-                <button
-                  aria-pressed={selection.view === "usage"}
-                  onClick={() =>
-                    select({ ...selection, view: "usage", failedOnly: false })
-                  }
-                >
-                  Usage
-                </button>
-              )}
+              <button
+                aria-pressed={selection.view === "usage"}
+                onClick={() =>
+                  select({ ...selection, view: "usage", failedOnly: false })
+                }
+              >
+                Usage
+              </button>
             </div>
           )}
           {current && (
@@ -694,30 +707,50 @@ export function ActivityInspector({
             className={styles.body}
             key={[selection.index, selection.view, current?.index].join("/")}
           >
-            {selection.view !== "usage" && agent.failure && (
+            {!showSummary && selection.view !== "usage" && agent.failure && (
               <FailureDetail failure={agent.failure} />
             )}
             {current ? (
               <ToolDetail tool={current.item} />
-            ) : selection.view === "usage" && agent.metrics ? (
-              <UsageDetails
-                agents={report.agents}
-                metrics={agent.metrics}
-                root={showSummary}
-              />
+            ) : showSummary || selection.view === "usage" ? (
+              agent.metrics ? (
+                <UsageDetails
+                  agents={report.agents}
+                  metrics={agent.metrics}
+                  scope={
+                    showSummary
+                      ? "Chat"
+                      : selection.index === 0
+                        ? "Coordinator"
+                        : "Specialist"
+                  }
+                />
+              ) : (
+                <p>No token usage reported.</p>
+              )
             ) : selection.view === "work" ? (
-              agent.assignments.map((task, i) => (
-                <div className={styles.assignment} key={i}>
-                  {task.question && (
-                    <>
-                      <h3>Assignment</h3>
-                      <p>{task.question}</p>
-                    </>
-                  )}
-                  <h3>Findings</h3>
-                  <p>{task.answer || "No findings recorded."}</p>
-                </div>
-              ))
+              !agent.assignments.length ? (
+                <p>
+                  {agent.status === "unavailable"
+                    ? "Session history is unavailable."
+                    : "No messages recorded yet."}
+                </p>
+              ) : (
+                agent.assignments.map((task, i) => (
+                  <div className={styles.assignment} key={i}>
+                    {task.question && (
+                      <>
+                        <h3>
+                          {selection.index === 0 ? "Request" : "Assignment"}
+                        </h3>
+                        <p>{task.question}</p>
+                      </>
+                    )}
+                    <h3>{selection.index === 0 ? "Response" : "Findings"}</h3>
+                    <p>{task.answer || "No response recorded yet."}</p>
+                  </div>
+                ))
+              )
             ) : (
               <p>
                 {agent.status === "unavailable"

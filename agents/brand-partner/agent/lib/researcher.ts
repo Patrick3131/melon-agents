@@ -19,7 +19,10 @@ export function researcher(role: Role) {
         if (!profiles?.length || profiles.some(profile => profile.status === "hold")) return null;
       }
     }
-    return defineAgent({ description: descriptions[role], model: ctx.model.id });
+    return defineAgent({
+      description: descriptions[role],
+      model: ctx.model.id,
+    });
   });
 }
 

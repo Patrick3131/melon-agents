@@ -1,3 +1,4 @@
+import workflow from "@melon/agent-runtime/workflow";
 import { withWorkspace } from "@melon/agent-runtime/workspace";
 import { selectedModelId } from "@melon/agent-runtime";
 import { z } from "zod";
@@ -45,7 +46,7 @@ const [lead, investigator] = [
   },
 ] as const;
 const audit = defineAgent({
-  eve: { mount: "audit", lead, subagents: { investigator } },
+  eve: { mount: "audit", specialistTools: { workflow }, lead, subagents: { investigator } },
   selectedModel: selectedModelId,
   meta: {
     id: "ad-destination-audit",

@@ -1,3 +1,4 @@
+import workflow from "@melon/agent-runtime/workflow";
 import example from "./examples/input.json" with { type: "json" };
 import { partnerInstructions, specialistPrompt } from "./agent/lib/prompt";
 import { capabilities, descriptions } from "./agent/lib/research";
@@ -35,6 +36,7 @@ export function brandPartner(execute: (request: Launch, context: RunContext) => 
     },
     eve: {
       mount: "partner",
+      specialistTools: { workflow },
       dynamicTools: {
         roster: { roster: readerTools.roster },
       },

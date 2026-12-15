@@ -117,7 +117,7 @@ export async function inspectChannel(
       const report = await inspectActivity(
         sessionId,
         snapshot,
-        channel,
+        agentId ? { ...channel, participantText: (text) => text } : channel,
         signal,
       );
       return Response.json(report, { headers });

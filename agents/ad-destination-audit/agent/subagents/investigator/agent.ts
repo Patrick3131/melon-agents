@@ -1,7 +1,8 @@
 import { defineAgent } from "eve";
-import { model } from "@melon/agent-runtime";
+import { model, sessionHistory } from "@melon/agent-runtime";
 
 export default defineAgent({
+  experimental: { workflow: sessionHistory },
   model,
   tool: false,
   defaultTools: false,

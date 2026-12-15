@@ -53,7 +53,7 @@ test("Eve's reported total stays separate from last prompt and cache reads", asy
     { usage: latest, modelId: "first" },
     { modelId: "pending" },
   ]);
-  assert.deepEqual(measured, { requests: 2, total, ownTokens: 220, latest, model: "first" });
+  assert.deepEqual(measured, { requests: 2, total, own: latest, ownTokens: 220, latest, model: "first" });
   assert.equal(
     sessionMetrics({ ...total, inputTokens: 0, outputTokens: 0 }, []).total,
     undefined,

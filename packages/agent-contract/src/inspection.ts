@@ -8,6 +8,7 @@ export type TokenCounts = {
 export type SessionMetrics = {
   total?: TokenCounts;
   /** Model requests in this session only, excluding delegated calls. */
+  own?: TokenCounts;
   ownTokens?: number;
   latest?: TokenCounts;
   model?: string;
@@ -54,12 +55,29 @@ export function sessionMetrics(
   requests: readonly { modelId?: string; usage?: TokenCounts }[],
 ): SessionMetrics {
   const last = requests.findLast((request) => request.usage);
+  const own = last
+    ? requests.reduce<TokenCounts>(
+        (sum, { usage }) => {
+          if (usage) {
+            sum.inputTokens += usage.inputTokens;
+            sum.outputTokens += usage.outputTokens;
+            sum.cacheReadTokens += usage.cacheReadTokens;
+            sum.cacheWriteTokens += usage.cacheWriteTokens;
+          }
+          return sum;
+        },
+        {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      )
+    : undefined;
   return {
     total: last || total.inputTokens || total.outputTokens ? total : undefined,
-    ownTokens: last
-      ? requests.reduce((sum, { usage }) =>
-          usage ? sum + usage.inputTokens + usage.outputTokens : sum, 0)
-      : undefined,
+    own,
+    ownTokens: own && own.inputTokens + own.outputTokens,
     latest: last?.usage,
     model: last?.modelId ?? requests.at(-1)?.modelId,
     requests: requests.length,

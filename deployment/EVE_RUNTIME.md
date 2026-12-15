@@ -45,6 +45,10 @@ The [JustBash adapter](../packages/agent-runtime/offload.ts) changes only the in
 
 ## Conversation activity
 
+Delegate through native subagent tools and reuse the idle `taskId` for follow-ups. Keep Code Mode on specialists. A child invoked inside a workflow ends with that call. Only active and idle tasks can receive follow-ups.
+
+Eve resolves retention per agent. Static agents set `experimental.workflow` to the shared `sessionHistory`. Eve 1.11 rejects this field on dynamic researchers. The local workbench uses [Eve’s trace policy](https://eve.dev/docs/observability/otel) to keep their session streams under the world’s default retention. It has no trace exporter. Review content capture before adding any destination. Outside local mode Eve’s audience policy applies to dynamic agents.
+
 The trusted local dashboard reads an authorized root session when Activity opens. It checks the parent of each linked specialist before projecting assignments, findings and tool previews. Only the first 32 direct specialists are inspected. Shell, workspace and restricted tools expose limited metadata. Studio uses its existing Eve observations with the same inspector.
 
 Use [Eve selectors](https://eve.dev/docs/concepts/session-views-and-selectors) for live activity, failures and calls by turn. The [React hook](https://eve.dev/docs/guides/frontend/use-eve-agent) owns the session store. Remount it when the session or endpoint changes. Gate Stop and Steer with `activeTurn`, since a busy store can have background work alone.

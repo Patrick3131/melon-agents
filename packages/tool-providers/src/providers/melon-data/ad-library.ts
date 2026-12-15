@@ -1,3 +1,4 @@
+import { piToolMetadata } from "./metadata";
 import { defineTool, type DynamicToolSet } from "eve/tools";
 import {
   adLibrarySearchDefinition,
@@ -12,11 +13,7 @@ import {
 import { nativeSchema } from "../../schema";
 import { serviceOrigin, type ProviderConfig } from "../../config";
 
-export const melonAdDefinition = {
-  name: adLibrarySearchDefinition.name,
-  description: adLibrarySearchDefinition.description,
-  inputSchema: nativeSchema(adLibrarySearchDefinition.parameters),
-};
+export const melonAdDefinition = piToolMetadata(adLibrarySearchDefinition);
 
 // The standalone SDK publishes the native tool metadata and platform clients.
 // This is the single harness binding shared by Eve and the destination workflow.

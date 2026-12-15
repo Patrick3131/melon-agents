@@ -15,7 +15,6 @@ export function providerConfig(env = process.env) {
     adProvider: provider || env.AD_LIBRARY_PROVIDER?.trim() || "melon-data",
     webProvider: provider || env.WEB_TOOLS_PROVIDER?.trim() || "melon-data",
     discoveryUrl: env.DISCOVERY_BASE_URL?.trim(),
-    searxngUrl: env.SEARXNG_URL?.trim(),
     crawlUrl: env.MELON_CRAWL_URL?.trim(),
     crawlToken: env.CRAWL4AI_API_TOKEN?.trim(),
     deepseekKey: env.DEEPSEEK_API_KEY?.trim(),

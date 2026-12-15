@@ -157,38 +157,52 @@ function describe(
   root = false,
 ): AgentInspection {
   const { view } = snapshot;
-  const assignments = root
-    ? []
-    : turns(view).flatMap(({ turnId, outcome }) => {
-        const prompt = deliveries(view, { turnId })
-          .flatMap((d) => d.parts ?? [])
-          .find((p) => p.kind === "text");
-        const answer = reply(view, turnId);
-        // Some replayed turns have two settlements and no resolved reply.
-        // Never substitute a partial generation or another turn's output.
-        const result =
-          answer.find((p) => p.kind === "result") ??
-          answer.find((p) => p.kind === "text") ??
-          (outcome === "completed" && !answer.length
-            ? parts(view, { turnId, kind: "result" }).findLast(
-                (p) =>
-                  p.phase === "reply" &&
-                  !p.interrupted &&
-                  p.value !== undefined,
-              )
-            : undefined);
-        if (prompt?.kind !== "text") return [];
-        const detail = channel.assignment?.(name, prompt.text, result?.value);
-        return detail
-          ? [
-              {
-                title: preview(detail.title, 120),
-                question: preview(detail.question),
-                answer: preview(detail.answer, 4000),
-              },
-            ]
-          : [];
-      });
+  const assignments = turns(view).flatMap(({ turnId, outcome }) => {
+    const prompt = deliveries(view, { turnId })
+      .flatMap((d) => d.parts ?? [])
+      .flatMap((p) =>
+        p.kind === "text"
+          ? [root ? channel.participantText(p.text) : p.text]
+          : [],
+      )
+      .filter(Boolean)
+      .join("\n");
+    if (!prompt) return [];
+    const answer = reply(view, turnId);
+    // Some replayed turns have two settlements and no resolved reply.
+    // Never substitute a partial generation or another turn's output.
+    const result =
+      answer.find((p) => p.kind === "result") ??
+      answer.find((p) => p.kind === "text") ??
+      (outcome === "completed" && !answer.length
+        ? parts(view, { turnId, kind: "result" }).findLast(
+            (p) =>
+              p.phase === "reply" && !p.interrupted && p.value !== undefined,
+          )
+        : undefined);
+    if (root) {
+      const response = answer
+        .filter((p) => p.kind === "text")
+        .map((p) => p.value)
+        .join("\n");
+      return [
+        {
+          question: preview(prompt),
+          answer: preview(response || result?.value, 4000),
+        },
+      ];
+    }
+    const detail = channel.assignment?.(name, prompt, result?.value);
+    return detail
+      ? [
+          {
+            title: preview(detail.title, 120),
+            question: preview(detail.question),
+            answer: preview(detail.answer, 4000),
+          },
+        ]
+      : [];
+  });
   return {
     name,
     ...sessionStatus(view),

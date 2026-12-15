@@ -1,3 +1,4 @@
+import { piToolMetadata } from "./metadata";
 import { createHash } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -7,7 +8,6 @@ import {
   type Crawl4AIConfig, type CrawlReadParams, type CrawlToolParams, type CrawlInteractParams,
 } from "@melonlabs/melon-data";
 import { type ProviderConfig, serviceOrigin } from "../../config";
-import { nativeSchema } from "../../schema";
 import { assertPublicWebUrl } from "../../web/public-url";
 import type { ResearchTool } from "../../research/types";
 
@@ -58,16 +58,16 @@ export function crawlConfig(
   };
 }
 
-function crawlSchema(tool: typeof crawlToolDefinition | typeof crawlInteractToolDefinition | typeof crawlReadToolDefinition) {
-  if (tool === crawlReadToolDefinition) return nativeSchema(tool.parameters);
-  return nativeSchema({
+function crawlParameters(tool: typeof crawlToolDefinition | typeof crawlInteractToolDefinition | typeof crawlReadToolDefinition) {
+  if (tool === crawlReadToolDefinition) return tool.parameters;
+  return {
     ...tool.parameters,
     additionalProperties: false,
     properties: {
       ...tool.parameters.properties,
       save: { type: "boolean", description: "Save for crawl_read in this session (default true)." },
     },
-  });
+  };
 }
 
 async function fetchPages(
@@ -102,9 +102,7 @@ export function crawlTools(config: ProviderConfig, options: { interaction: boole
   if (config.webProvider !== "melon-data" || !config.crawlUrl) return [];
   const definitions = [crawlToolDefinition, crawlReadToolDefinition, ...(options.interaction ? [crawlInteractToolDefinition] : [])];
   return definitions.map(tool => ({
-    name: tool.name,
-    description: tool.description,
-    inputSchema: crawlSchema(tool),
+    ...piToolMetadata(tool, crawlParameters(tool)),
     async execute(input: Record<string, unknown>, scope: string, signal?: AbortSignal) {
       if (!scope) throw Error("A crawl session is required.");
       if (tool === crawlReadToolDefinition) return readPage(config, scope, input, signal);

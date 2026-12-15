@@ -39,7 +39,7 @@ const server = createServer(async (req, res) => {
             "glob",
             "grep",
             "bash",
-          ].map(name => root ? name : prefix + name).concat("workflow")
+          ].map(name => root ? name : prefix + name).concat(root ? [] : ["workflow"])
         : []),
       ...(root ? [prefix + "discover_ads", prefix + "delegate"] : []),
       prefix + "inspect_pages",

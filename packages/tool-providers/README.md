@@ -1,6 +1,6 @@
 # Tool providers
 
-Melon Data is the default. Configure `DISCOVERY_BASE_URL` and `SEARXNG_URL` for research, plus `MELON_CRAWL_URL` and optional `CRAWL4AI_API_TOKEN` for browser checks. Use complete HTTP(S) service origins. Self-hosted crawlers must restrict redirects and DNS resolution to public destinations.
+Melon Data is the default. Configure `DISCOVERY_BASE_URL` for research, plus `MELON_CRAWL_URL` and optional `CRAWL4AI_API_TOKEN` for browser checks. Use complete HTTP(S) service origins. Self-hosted crawlers must restrict redirects and DNS resolution to public destinations.
 
 To switch every workspace on this backend, set these server variables and restart. Recreate the backend container for Compose.
 
@@ -25,7 +25,7 @@ Set `CHEAP_VERIFIER_API_KEY` independently to enable `verify_email`. Each check 
 
 | Source | Melon Data | Monid |
 | --- | --- | --- |
-| Web | Web answers and SearXNG | Exa search with excerpts |
+| Web | Web Answer | Exa search with excerpts |
 | YouTube | Search, channels, videos and transcripts | Search, channel profiles, videos and transcripts |
 | Social | Instagram and TikTok profiles, posts and individual content | Instagram and TikTok profiles and recent posts, individual TikTok videos |
 | Reddit | Pi Reddit operations | Post search |
@@ -37,3 +37,7 @@ The [Monid client](src/providers/monid/client.ts) uses the [HTTP API](https://do
 [Meta keyword searches](https://monid.ai/blog/guides/facebook-ads-library) request at most ten ads per call. Audit evidence requires a matching destination domain and a structured active ad. Coverage remains partial. An empty sample cannot establish inactivity.
 
 [Deployment settings](../../deployment/.env.example)
+
+## Adding Pi tools
+
+Use [`piToolMetadata`](src/providers/melon-data/metadata.ts) for the name, description and input schema. Pass the original Pi definition so Eve and the dashboard receive namespace instructions and tool guidance. Adapt guidance here when the host changes permissions or returned fields. Keep execution and validation in the provider. Add the definition to the registry test.

@@ -1,3 +1,4 @@
+import { piToolMetadata } from "./metadata";
 import { randomUUID } from "node:crypto";
 import { defineTool, type DynamicToolSet } from "eve/tools";
 import {
@@ -5,17 +6,12 @@ import {
   formatWebAnswer,
   webAnswerToolDefinition,
   type WebAnswerParams,
-  searchSearxng,
-  searxngToolDefinition,
-  type SearxngSearchParams,
 } from "@melonlabs/melon-data";
-import { nativeSchema } from "../../schema";
 import type { NativeWebTool } from "../../web/types";
 import { type ProviderConfig, serviceOrigin } from "../../config";
 import { sessionDirectory, crawlTools } from "./crawl";
 
-type MelonTool = Omit<NativeWebTool, "execute" | "inputSchema"> & {
-  inputSchema: ReturnType<typeof nativeSchema>;
+type MelonTool = ReturnType<typeof piToolMetadata> & {
   execute(
     input: Record<string, unknown>,
     scope: string,
@@ -28,9 +24,7 @@ function melonDefinitions(config: ProviderConfig): MelonTool[] {
   if (config.discoveryUrl) {
     const origin = serviceOrigin(config.discoveryUrl, "DISCOVERY_BASE_URL");
     tools.push({
-      name: webAnswerToolDefinition.name,
-      description: webAnswerToolDefinition.description,
-      inputSchema: nativeSchema(webAnswerToolDefinition.parameters),
+      ...piToolMetadata(webAnswerToolDefinition),
       async execute(input, _scope, signal) {
         const started = Date.now();
         const answer = await askWeb(input as unknown as WebAnswerParams, {
@@ -38,27 +32,6 @@ function melonDefinitions(config: ProviderConfig): MelonTool[] {
           signal,
         });
         return formatWebAnswer(answer, Date.now() - started);
-      },
-    });
-  }
-  if (config.searxngUrl) {
-    const origin = serviceOrigin(config.searxngUrl, "SEARXNG_URL");
-    tools.push({
-      name: searxngToolDefinition.name,
-      description: searxngToolDefinition.description,
-      inputSchema: nativeSchema(searxngToolDefinition.parameters),
-      async execute(input, _scope, signal) {
-        const { max_results, time_range, ...rest } = input;
-        const params = {
-          ...rest,
-          maxResults: max_results,
-          timeRange: time_range,
-        } as SearxngSearchParams;
-        const response = await searchSearxng(params, {
-          env: { SEARXNG_URL: origin },
-          signal,
-        });
-        return response.text;
       },
     });
   }

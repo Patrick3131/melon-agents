@@ -194,7 +194,7 @@ test("published prompts reference local tool names across mounts", () => {
 
 test("research providers are available only on specialist roles", () => {
   const view = projectEve(agent.definition, agent.eve!, info());
-  for (const name of ["web_answer", "web_search_searxng", "youtube_search", "youtube_channel", "social_profile"]) {
+  for (const name of ["web_answer", "youtube_search", "youtube_channel", "social_profile"]) {
     const matches = (view.capabilities ?? []).filter(t => t.name === "partner__" + name);
     assert.equal(matches?.length, 1, name);
     assert.deepEqual(matches[0].roleIds, ["brand"]);
@@ -214,4 +214,10 @@ test("dynamic researchers appear once on the coordinator with Eve continuation i
   assert.deepEqual(matches[0].roleIds, ["coordinator"]);
   assert.deepEqual(matches[0].schema?.required, ["message"]);
   assert.ok(Object.hasOwn(matches[0].schema?.properties as object, "taskId"));
+});
+
+test("Code Mode belongs to the specialists and raw search is absent", () => {
+  const view = projectEve(agent.definition, agent.eve!, info(["files"]));
+  assert.deepEqual(view.capabilities?.find(t => t.name === "workflow")?.roleIds, ["brand"]);
+  assert.ok(!view.capabilities?.some(t => t.name.includes("searxng")));
 });

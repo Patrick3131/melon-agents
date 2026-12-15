@@ -21,7 +21,7 @@ Use one connection per app. The development backend starts Socket Mode on port 3
 
 For direct HTTPS webhooks, disable Socket Mode, use Slack's actual signing secret and route events and interactions to `/eve/v1/slack`. Keep the dashboard and other Eve routes private.
 
-The manifest grants mentions, replies and DM history. Eve loads up to 20 authorized human messages since the previous reply when available. Review [Slack thread permissions](https://docs.slack.dev/reference/methods/conversations.replies/) before adding `channels:history` or `groups:history`. Reinstall after scope changes.
+The manifest grants mentions, replies, DM history and private-channel history (`groups:history`). Eve loads up to 20 authorized human messages since the previous reply when available. For public-channel threads, add [`channels:history`](https://docs.slack.dev/reference/methods/conversations.replies/). Reinstall the app after changing scopes.
 
 Eve keeps one session per Slack thread. Mention the app on every channel follow-up. Include exact quotes when history is unavailable. The same speaker can continue a specialist task. A new speaker gets a separate researcher.
 

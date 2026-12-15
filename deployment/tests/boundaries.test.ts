@@ -57,7 +57,7 @@ test("Eve stages only the selected installation", () => {
       ]);
       assert.deepEqual(globSync("agent/subagents/**/*.ts", { cwd: app }), []);
       assert.deepEqual(globSync("agent/tools/*.ts", { cwd: app }).sort(), [
-        "agent/tools/files.ts", "agent/tools/workflow.ts",
+        "agent/tools/files.ts",
       ]);
     } finally {
       rmSync(app, { recursive: true, force: true });

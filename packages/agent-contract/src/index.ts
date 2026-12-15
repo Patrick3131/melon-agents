@@ -141,6 +141,7 @@ export interface Agent {
     lead?: Partial<Omit<AgentRole, "kind">>;
     /** Public descriptions keyed by Eve resolver slug, then by tool name. */
     dynamicTools?: Record<string, Record<string, { description: string; inputSchema: z.ZodType }>>;
+    specialistTools?: Record<string, { description: string; inputSchema: unknown }>;
     subagents?: Record<string, Partial<Omit<AgentRole, "kind">>>;
   };
   previousVersion?(version: string): Agent | undefined;
@@ -311,7 +312,7 @@ export function redact(value: Json): Json {
   });
 }
 
-export * from "./inspection";
+export * from "./inspection.ts";
 
 export type ChannelConversation = {
   source: string;
@@ -323,6 +324,6 @@ export type InspectedConversation = ChannelConversation & {
   workspaceView?: string;
   agentId: string;
   messages: { author: "participant" | "agent"; text: string }[];
-  metrics: import("./inspection").SessionMetrics;
+  metrics: import("./inspection.ts").SessionMetrics;
   busy: boolean;
 };

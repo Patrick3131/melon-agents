@@ -26,7 +26,7 @@ const browser = async (requested: string, opts?: { screenshot?: boolean }): Prom
 
 const web: typeof withWebTools = async (_scope, run) =>
   run([
-    ...["web_search_searxng", "web_answer", "monid_search"].map(name => ({
+    ...["web_answer", "monid_search"].map(name => ({
       name, description: name, inputSchema: {}, execute: async () => assert.fail("Unexpected search"),
     })),
     {

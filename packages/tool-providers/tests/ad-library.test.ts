@@ -42,7 +42,8 @@ test("Melon exposes the publisher's schema, a domain-to-page restart, and round-
     "shop.example",
     async ([tool]) => {
       assert.equal(tool.name, adLibrarySearchDefinition.name);
-      assert.equal(tool.description, adLibrarySearchDefinition.description);
+      assert.ok(tool.description.startsWith(adLibrarySearchDefinition.description));
+      assert.match(tool.description, /sample limits/);
       assert.deepEqual(
         tool.inputSchema,
         JSON.parse(JSON.stringify(adLibrarySearchDefinition.parameters)),
