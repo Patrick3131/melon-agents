@@ -8,7 +8,7 @@ if (!/^[a-z]+(?:-[a-z0-9]+)*$/.test(name ?? "")) throw new Error("Expected an ag
 const dir = mkdtempSync(join(tmpdir(), "melon-install-"));
 const workspace = "agents/" + name;
 try {
-  execFileSync("npm", ["run", "build", "-w", workspace], { stdio: "inherit" });
+  execFileSync("turbo", ["run", "build", "--filter=@melon/" + name], { stdio: "inherit" });
   const file = execFileSync(
     "npm",
     ["pack", "./" + workspace + "/dist/standalone", "--silent", "--pack-destination", dir],

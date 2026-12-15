@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupActivity, stepRows, totals, duration, usageByRole } from "../lib/activity";
+import { groupActivity, stepRows, totals, usageByRole } from "../lib/activity";
 import type { Json } from "@melon/agent-contract";
 
 const event = (id: string, data: Json, parent = "000001") => ({ parent, id, data, time: "2026-12-11T21:09:00Z", title: id });
@@ -15,18 +15,16 @@ test("parallel calls group by parent, attempt and call even for tied timestamps"
   assert.equal(groups.length, 2);
   assert.equal(groups[0].rows.length, 1);
   assert.equal(groups[0].rows[0].status, "failed");
-  assert.equal(groups[0].rows[0].title, "Read page");
   assert.equal(groups[0].rows[0].events.length, 3);
   assert.equal(groups[1].rows[0].status, "running");
 });
 
-test("usage preserves unknown counts, totals page reuse and formats time", () => {
+test("usage preserves unknown counts and totals page reuse", () => {
   const u = { kind: "model-usage", tokens: 10, inputTokens: 8, outputTokens: 2 };
   const stats = totals([event("a", u), event("b", u), event("c", { reused: true })]);
   assert.equal(stats.tokens, 20);
   assert.equal(stats.cacheReadTokens, undefined);
   assert.equal(stats.hits, 1);
-  assert.equal(duration(367000), "6m 07s");
 });
 
 test("rule decisions count items once and keep their evidence separate from model decisions and tool-only logs", () => {

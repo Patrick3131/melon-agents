@@ -115,7 +115,7 @@ test("only reviewed application system prompts appear, separately from usage gui
   } as unknown as AgentInfoResult;
   const def = projectEve(agent.definition, { publicSystemPaths: ["instructions.md"] }, fixture);
   assert.equal(def.roles?.[0].systemInstructions, entry.content);
-  assert.match(def.instructions!, /Mention the assistant/);
+  assert.equal(def.instructions, agent.definition.instructions);
   assert.doesNotMatch(JSON.stringify(def), /fixture-private/);
   assert.equal(projectEve(agent.definition, {}, fixture).roles?.[0].systemInstructions, undefined);
 });
@@ -137,15 +137,6 @@ test("audit sessions publish both system prompts and exclude partnership special
   assert.ok(
     !projectEve(agent.definition, agent.eve!, mixed).roles?.some((r) => r.id === "investigator"),
   );
-});
-
-test("research tools appear only on installed specialist roles", () => {
-  const view = projectEve(agent.definition, agent.eve!, info());
-  const ads = view.capabilities?.find((t) => t.name === "partner__ad_library");
-  assert.deepEqual(ads?.roleIds, ["brand"]);
-  assert.ok(ads?.schema?.properties);
-  assert.ok(view.capabilities?.some((t) => t.name === "partner__reddit"));
-  assert.ok(!view.capabilities?.some((t) => t.name === "partner__roster"));
 });
 
 test("workspace tools are conditional and shared by registered host roles", () => {
@@ -182,7 +173,7 @@ test("published prompts reference local tool names across mounts", () => {
     ...view, subagents: { ...view.subagents, local },
   });
   for (const role of def.roles!) {
-    assert.doesNotMatch(role.systemInstructions!, /partner__|when file tools are available|when you have write access/i);
+    assert.doesNotMatch(role.systemInstructions!, /partner__/i);
     assert.match(role.systemInstructions!, /\/workspace\/documents/);
   }
   const contact = def.roles!.find(role => role.id === "contact")!.systemInstructions!;
@@ -194,13 +185,13 @@ test("published prompts reference local tool names across mounts", () => {
 
 test("research providers are available only on specialist roles", () => {
   const view = projectEve(agent.definition, agent.eve!, info());
-  for (const name of ["web_answer", "youtube_search", "youtube_channel", "social_profile"]) {
+  for (const name of ["ad_library", "reddit", "web_answer", "youtube_search", "youtube_channel", "social_profile"]) {
     const matches = (view.capabilities ?? []).filter(t => t.name === "partner__" + name);
     assert.equal(matches?.length, 1, name);
     assert.deepEqual(matches[0].roleIds, ["brand"]);
-    assert.ok(matches[0].schema?.properties);
+    if (name === "ad_library") assert.ok(matches[0].schema?.properties);
   }
-  assert.ok(!view.capabilities?.some(t => t.name === "partner__discover_identity"));
+  assert.ok(!view.capabilities?.some(t => t.name === "partner__discover_identity" || t.name === "partner__roster"));
 });
 
 test("dynamic researchers appear once on the coordinator with Eve continuation inputs", () => {

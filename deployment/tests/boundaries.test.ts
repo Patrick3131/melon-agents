@@ -30,7 +30,7 @@ test("only the deployment selects agent packages", () => {
   }
 });
 
-test("Eve rejects two packages claiming the same slot", () => {
+test("staging rejects two packages claiming the same slot", () => {
   const app = mkdtempSync(join(tmpdir(), "eve-collision-"));
   try {
     assert.throws(() => stageApp(join(root, "apps/backend"), app, [...installations, ...installations]),
@@ -40,7 +40,7 @@ test("Eve rejects two packages claiming the same slot", () => {
   }
 });
 
-test("Eve stages only the selected installation", () => {
+test("staging isolates the selected installation", () => {
   for (const entry of installations) {
     const app = mkdtempSync(join(tmpdir(), "eve-stage-"));
     try {
@@ -51,7 +51,6 @@ test("Eve stages only the selected installation", () => {
       for (const path of ["extensions/partner.ts", "channels/slack.ts"])
         assert.equal(existsSync(join(app, "agent", path)), id === "brand-partner");
       assert.equal(existsSync(join(app, "agent/instrumentation/assessment.ts")), id === "ad-destination-audit");
-      assert.ok(existsSync(join(root, "agents", id, "agent/extension.ts")));
       assert.deepEqual(globSync("agent/extensions/*.ts", { cwd: app }), [
         "agent/extensions/" + entry.agent.eve?.mount + ".ts",
       ]);

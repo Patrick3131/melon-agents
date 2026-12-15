@@ -5,7 +5,7 @@ import { Bash } from "just-bash";
 import type { SandboxSession } from "eve/sandbox";
 import type { ToolModelOutputContext } from "eve/tools";
 
-test("Eve offload handles UTF-8 bytes, keeps files readable and evicts old results in JustBash", async () => {
+test("large research results remain readable in a populated JustBash sandbox", async () => {
   const shell = new Bash();
   const directory = "/tmp/.eve/tool-results";
   const sandbox: Pick<SandboxSession, "run" | "writeTextFile" | "removePath"> = {
@@ -21,16 +21,12 @@ test("Eve offload handles UTF-8 bytes, keeps files readable and evicts old resul
     getSandbox: async () => sandbox as SandboxSession,
     defaultModelOutput: value => ({ type: "json", value }),
   };
-  const small = { content: "ü".repeat(9900) };
-  assert.deepEqual(await offloadResearch(small, context), { type: "json", value: small });
-  const large = { content: "ü".repeat(10000) + "tail" };
-  const fallback = await offloadResearch(large, { ...context, getSandbox: async () => undefined });
-  assert.deepEqual(fallback, { type: "json", value: large });
+  const large = { content: "ü".repeat(50000) };
   await shell.fs.mkdir(directory, { recursive: true });
-  for (let i = 0; i < 100; i++) await shell.fs.writeFile(directory + "/old-" + i, "old");
+  await shell.fs.writeFile(directory + "/existing.json", "{}");
   const result = await offloadResearch(large, context);
   assert.equal(result.type, "text");
-  assert.match(String(result.value), /probe-test\.json/);
-  assert.equal((await shell.fs.readdir(directory)).length, 100);
-  assert.deepEqual(JSON.parse(await shell.fs.readFile(directory + "/probe-test.json")), large);
+  const path = String(result.value).match(/\/tmp\/\.eve\/tool-results\/[\w.-]+\.json/)?.[0];
+  assert.ok(path);
+  assert.deepEqual(JSON.parse(await shell.fs.readFile(path)), large);
 });

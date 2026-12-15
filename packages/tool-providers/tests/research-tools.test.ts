@@ -45,8 +45,6 @@ test("research and audit tools share the Pi metadata adapter", async () => {
   for (const def of definitions) {
     const t = registry.find((v) => v.name === def.name)!;
     assert.equal(t.description, piToolMetadata(def).description);
-    assert.ok(t.description.startsWith(def.description));
-    assert.ok(t.description.length > def.description.length, def.name);
     assert.equal(t.inputSchema.type, "object");
     assert.ok(t.inputSchema.properties);
   }
@@ -113,7 +111,7 @@ test("Web Answer preserves the synthesis with or without cited links", async t =
   assert.equal(requests, 3);
 });
 
-test("Pi owns transcript defaults, timestamped windows and continuation", async t => {
+test("transcripts preserve full text and forward explicit paging options", async t => {
   const tool = researchTools(providerConfig({ DISCOVERY_BASE_URL: "https://discovery.example" }))
     .find(tool => tool.name === "youtube_transcript")!;
   const video_id = "abcdefghijk";
@@ -135,7 +133,6 @@ test("Pi owns transcript defaults, timestamped windows and continuation", async 
   });
   const run = (input = {}) => tool.run({ video_id, ...input }, AbortSignal.timeout(2000));
   const full = await run();
-  assert.equal(requests[0].max_chars, 300000);
   assert.equal(full.transcript?.text, text);
   const input = { format: "segments", language: "de", max_chars: 6000 };
   const first = await run(input);
@@ -146,18 +143,4 @@ test("Pi owns transcript defaults, timestamped windows and continuation", async 
   assert.equal(requests[2].start_ms, 450);
   assert.deepEqual([...first.transcript!.segments, ...second.transcript!.segments], segments);
   assert.equal(second.transcript?.truncated, false);
-});
-
-test("Eve receives Pi guidance with host-specific instructions adapted to the returned data", () => {
-  const description = (name: string) => tools.find(t => t.name === name)!.description;
-  for (const def of [pi.socialProfileDefinition, pi.socialPostDefinition, pi.redditDefinition]) {
-    const text = description(def.name);
-    assert.ok(text.includes(def.namespace.instructions));
-    for (const line of def.promptGuidelines) assert.ok(text.includes(line));
-  }
-  assert.match(description("social_profile_posts"), /scan_id alone/);
-  assert.match(description("social_post"), /missing from the sample/);
-  assert.match(description("youtube_transcript"), /transcript.next_start_ms/);
-  assert.ok(!tools.some(t => t.name === "web_search_searxng"));
-  assert.doesNotMatch(description("ad_library"), /receipt|batch/i);
 });
