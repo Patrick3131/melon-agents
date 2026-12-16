@@ -75,15 +75,31 @@ See [Eve's Vercel deployment guide](https://eve.dev/docs/guides/deployment/verce
 
 ## Workspace access
 
-Open **Chats → Workspace** for shared notes, **Runs → Files** for one turn’s activity or **Agents → Workspace** for all authorized collections. Anyone reaching the trusted dashboard can read and edit exposed documents.
+Open **Chats → Workspace** for shared notes, **Runs → Files** for current files in the run or its conversation or **Agents → Workspace** for all authorized collections. Anyone reaching the trusted dashboard can read and edit exposed documents.
 
-When a collection opens, missing starter files are added if space permits. Edit `AGENTS.md` for suggested paths and `CONTEXT.md` for a short index of public notes and open questions. Neither file grants permissions.
+When a collection opens, missing starter files are added. Edit `AGENTS.md` for suggested paths and `CONTEXT.md` for a short index of public notes and open questions. Neither file grants permissions.
 
 - **Development** shows one **Shared Slack files** collection on a trusted local machine with one approved Slack member. DMs and approved channels can read and write the same team notes.
 - **Compose** exposes dashboard chats and runs only, binds to loopback and keeps the backend private. Authenticate the entire dashboard before remote access. Never expose the backend. Other deployments require trusted workbench mode for document access.
 
-Search opens matching folders. Toggle Markdown source with the code icon or edit with the pencil. Select the version number to compare or restore an earlier revision. Direct reads appear when content matches a revision. Shell reads can go unrecorded. On conflicts, preserve your draft and merge against the latest version. Agent conflicts go under `conflicts/`.
+Search opens matching folders. Toggle Markdown source with the code icon or edit with the pencil. The dashboard edits UTF-8 files up to 1 MiB. If a file changed, copy your draft before reopening it to merge the edit.
 
-Limit each collection to 250 files and 8 MiB total, with up to 1 MiB per UTF-8 file.
+The agent uses its ordinary Eve shell, grep, glob and file tools in `/workspace/documents`. The dashboard sees the same files. Writes, renames and deletions take effect immediately. Refresh the file list to see changes. There is no revision browser or automatic undo. Other sandbox paths are scratch space.
+
+Run one backend per installation. The existing `agent-history` volume holds the files under `documents/local/` or `documents/postgres/`, in a separate directory for each agent and audience. PostgreSQL stores workflow and app records when enabled. Back up the volume even when using PostgreSQL. Use a separate volume for each installation.
+
+## Upgrade from SQL document history
+
+Skip this section for fresh installs. Finish active turns, preserve any unsaved drafts and stop both services. Back up the workflow directory, sandbox sessions and database together. Keep the old image for rollback. Use the same storage settings as before. From `deployment/` with the new checkout, run the following before starting the new backend.
+
+```sh
+docker compose build
+docker compose run --rm --no-deps backend node --import tsx scripts/import-documents.ts
+docker compose run --rm --no-deps backend node --import tsx scripts/import-documents.ts --apply
+docker compose up -d
+```
+
+For local development run the same two Node commands from `apps/backend/`. The first previews the count. The second copies and verifies the latest file at every path, including conflict drafts. Equal files are safe to retry. Resolve any differing destination before proceeding. The old SQL tables remain intact. Never reimport after editing the new files, since deleted files would reappear. Check the count, then reopen a known note and test an isolated conversation. For rollback, stop writes, preserve newer files separately and restore the old image, volume and database together.
+
 
 See the [runtime guide](https://github.com/Patrick3131/melon-agents/blob/main/deployment/EVE_RUNTIME.md) for rollback and verification.

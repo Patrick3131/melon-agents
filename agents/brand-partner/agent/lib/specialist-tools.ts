@@ -1,6 +1,5 @@
-import { offloadResearch } from "@melon/agent-runtime/offload";
 import { createHash } from "node:crypto";
-import { defineTool, defineDynamic } from "eve/tools";
+import { defineTool, defineDynamic, offloadContent } from "eve/tools";
 import { recordedResearch, research, researchOutput, transcriptOutput, researchScope } from "./research";
 import type { Role } from "../../contracts";
 import partner from "../extension";
@@ -28,7 +27,7 @@ export function specialistTools(role: Role) {
         description: tool.description,
         inputSchema: tool.inputSchema,
         outputSchema: tool.name === "youtube_transcript" ? transcriptOutput : researchOutput,
-        toModelOutput: offloadResearch,
+        toModelOutput: offloadContent(),
         async execute(args: Record<string, unknown>, context) {
           const { workspaceGrant } = partner.config;
           const active = async () => !context.abortSignal.aborted &&

@@ -4,7 +4,7 @@ import { z } from "zod";
 
 export type WorkspaceHost = {
   files: Parameters<typeof defineDynamic>[0];
-  hooks: HookDefinition<"turn.started" | "call.settled">;
+  hooks: HookDefinition<"turn.started">;
 };
 
 export const workspaceHost = z.custom<WorkspaceHost>(host =>
@@ -19,7 +19,6 @@ export function workspaceBindings(host: () => WorkspaceHost) {
     hooks: defineHook({
       events: {
         "turn.started": (event, ctx) => host().hooks.events["turn.started"]!(event, ctx),
-        "call.settled": (event, ctx) => host().hooks.events["call.settled"]!(event, ctx),
       },
     }),
   };

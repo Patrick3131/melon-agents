@@ -1,7 +1,7 @@
 {
   "name": "@melon/agent-contract",
   "license": "Apache-2.0",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "files": ["src"],
   "type": "module",
@@ -10,7 +10,7 @@
     "lint": "eslint ."
   },
   "exports": { ".": "./src/index.ts", "./pipeline": "./src/pipeline.ts", "./eve": "./src/eve.ts", "./eve-events": "./src/eve-events.ts" },
-  "peerDependencies": { "eve": "^1.11.0" },
+  "peerDependencies": { "eve": "^1.16.0" },
   "dependencies": {
     "zod": "4.6.7"
   }

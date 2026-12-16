@@ -8,7 +8,6 @@ import {
   Search,
   CodeXml,
   Pencil,
-  ChevronDown,
 } from "lucide-react";
 import { api } from "../../lib/api";
 import { FileTree } from "./file-tree";
@@ -20,16 +19,12 @@ type Viewer = {
   writable: boolean;
   views: { id: string; label: string; alias?: boolean }[];
 };
-type Revision = {
+type Doc = {
   path: string;
+  body: string;
   revision: string;
-  version: number;
   saved: string;
-  author: string;
-  run_id: string | null;
-  reads?: { author: string; observed: string }[];
 };
-type Doc = Revision & { body: string };
 type Access = { agent: string; revoke?: () => void };
 function request<T>(
   { agent, revoke }: Access,
@@ -54,17 +49,6 @@ function request<T>(
     throw err;
   });
 }
-function stamp(entry: Revision) {
-  return (
-    "v" +
-    entry.version +
-    " · " +
-    entry.author +
-    " · " +
-    new Date(entry.saved).toLocaleString()
-  );
-}
-
 type DocumentProps = {
   agent: string;
   run?: string;
@@ -167,7 +151,7 @@ function Workspace({ agent, run, scope }: DocumentProps) {
               ? session.views.find((v) => v.id === view)?.label
               : scope === "conversation"
                 ? "Chat files"
-                : "Run documents"}
+                : "Current files"}
           </strong>
         ) : (
           <select
@@ -198,14 +182,11 @@ function Workspace({ agent, run, scope }: DocumentProps) {
           key={view}
           session={session}
           view={view}
-          run={scope ? undefined : run}
           protect={protect}
           proceed={proceed}
         />
       ) : (
-        <p>
-          No collections available. Start a run or chat to create one.
-        </p>
+        <p>No collections available. Start a run or chat to create one.</p>
       )}
     </section>
   );
@@ -214,39 +195,33 @@ function Workspace({ agent, run, scope }: DocumentProps) {
 function Collection({
   session,
   view,
-  run,
   protect,
   proceed,
 }: {
   session: Viewer & Access;
   view: string;
-  run?: string;
   protect: (value: boolean) => void;
   proceed: () => boolean;
 }) {
   const reader = useRef<HTMLElement>(null);
   const lastFile = useRef<HTMLButtonElement | null>(null);
-  const [files, list] = useState<Revision[]>();
+  const [files, list] = useState<{ path: string }[]>();
   const [query, search] = useState("");
   const [page, go] = useState(0);
   const [refresh, reload] = useState(0);
   const [error, fail] = useState("");
   const [current, open] = useState<Doc>();
-  const [history, versions] = useState<Revision[]>([]);
-  const [past, compare] = useState<Doc>();
   const [draft, edit] = useState<string>();
   const [path, name] = useState("");
   const [raw, source] = useState(false);
   const [busy, wait] = useState(false);
-  const [activity, toggle] = useState(!!run);
   useEffect(() => {
     let stale = false;
     const timer = setTimeout(() => {
-      request<Revision[]>(session, {
+      request<{ path: string }[]>(session, {
         view,
         q: query,
         offset: String(page * 100),
-        ...(activity ? { activity: "1" } : {}),
       })
         .then((result) => {
           if (!stale) list(result);
@@ -259,7 +234,7 @@ function Collection({
       stale = true;
       clearTimeout(timer);
     };
-  }, [session, query, page, refresh, view, activity]);
+  }, [session, query, page, refresh, view]);
   const editing = draft !== undefined;
   const reading = !!current || editing;
   useEffect(() => {
@@ -286,25 +261,13 @@ function Collection({
   function clear() {
     protect(false);
     edit(undefined);
-    compare(undefined);
-    versions([]);
     source(false);
   }
-  async function select(file: Revision) {
-    const [latest, prior] = await Promise.all([
-      request<Doc>(session, { view, file: file.path }),
-      activity
-        ? request<Doc>(session, {
-            view,
-            file: file.path,
-            revision: file.revision,
-          })
-        : undefined,
-    ]);
+  async function select(file: { path: string }) {
+    const latest = await request<Doc>(session, { view, file: file.path });
     clear();
     open(latest);
     name(file.path);
-    if (prior && prior.revision !== latest.revision) compare(prior);
   }
   function save(body: string) {
     return act(async () => {
@@ -334,17 +297,6 @@ function Collection({
             }}
           />
         </label>
-        {run && (
-          <button
-            aria-pressed={activity}
-            onClick={() => {
-              toggle(!activity);
-              go(0);
-            }}
-          >
-            Run activity
-          </button>
-        )}
         <button
           aria-label="Refresh file list"
           onClick={() => {
@@ -391,28 +343,18 @@ function Collection({
           {!files ? (
             <p>Loading…</p>
           ) : !files.length ? (
-            <p>
-              {query
-                ? "No matches."
-                : activity
-                  ? "No file activity recorded."
-                  : "No saved documents yet."}
-            </p>
+            <p>{query ? "No matches." : "No saved documents yet."}</p>
           ) : (
             <FileTree
               files={files}
               searching={!!query}
               renderFile={(f) => (
                 <button
-                  key={f.revision}
+                  key={f.path}
                   title={f.path}
-                  aria-label={activity ? undefined : f.path}
+                  aria-label={f.path}
+                  aria-pressed={current?.path === f.path}
                   disabled={busy}
-                  aria-pressed={
-                    activity
-                      ? (past ?? current)?.revision === f.revision
-                      : current?.path === f.path
-                  }
                   onClick={(event) => {
                     if (!proceed()) return;
                     lastFile.current = event.currentTarget;
@@ -422,13 +364,6 @@ function Collection({
                   <FileText size={15} />
                   <span>
                     <span>{f.path.split("/").pop()}</span>
-                    {activity && <small>{stamp(f)}</small>}
-                    {f.reads?.map((r) => (
-                      <small key={r.author}>
-                        Read by {r.author} ·{" "}
-                        {new Date(r.observed).toLocaleString()}
-                      </small>
-                    ))}
                   </span>
                 </button>
               )}
@@ -480,7 +415,7 @@ function Collection({
                   className={s.primary}
                   disabled={busy || !path || current?.body === draft}
                 >
-                  Save revision
+                  Save
                 </button>
                 <button
                   type="button"
@@ -498,36 +433,7 @@ function Collection({
               <div className={s.fileHeader}>
                 <div>
                   <h3>{path}</h3>
-                  <small>
-                    {current.version > 1 && (
-                      <button
-                        className={s.version}
-                        title="Version history"
-                        aria-label="Version history"
-                        aria-expanded={history.length > 0}
-                        disabled={busy}
-                        onClick={() => {
-                          if (history.length) {
-                            versions([]);
-                            compare(undefined);
-                          } else {
-                            void act(async () =>
-                              versions(
-                                await request<Revision[]>(session, {
-                                  view,
-                                  history: path,
-                                }),
-                              ),
-                            );
-                          }
-                        }}
-                      >
-                        v{current.version} <ChevronDown size={12} />
-                      </button>
-                    )}
-                    {current.author} ·{" "}
-                    {new Date(current.saved).toLocaleString()}
-                  </small>
+                  <small>{new Date(current.saved).toLocaleString()}</small>
                 </div>
                 {/\.md$/i.test(path) && (
                   <button
@@ -540,7 +446,7 @@ function Collection({
                     <CodeXml size={17} />
                   </button>
                 )}
-                {session.writable && !past && (
+                {session.writable && (
                   <button
                     className={s.icon}
                     aria-label="Edit"
@@ -555,96 +461,7 @@ function Collection({
                   </button>
                 )}
               </div>
-              {history.length > 0 && (
-                <div className={s.bar}>
-                  <select
-                    aria-label="Compare revision"
-                    disabled={busy}
-                    value={past?.revision ?? ""}
-                    onChange={(e) => {
-                      const revision = e.target.value;
-                      if (!revision) return compare(undefined);
-                      void act(async () =>
-                        compare(
-                          await request<Doc>(session, {
-                            view,
-                            file: path,
-                            revision,
-                          }),
-                        ),
-                      );
-                    }}
-                  >
-                    <option value="">Compare revision</option>
-                    {history
-                      .filter((h) => h.revision !== current.revision)
-                      .map((h) => (
-                        <option key={h.revision} value={h.revision}>
-                          {stamp(h)}
-                        </option>
-                      ))}
-                  </select>
-
-                  {history.length < current.version && (
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          const older = await request<Revision[]>(session, {
-                            view,
-                            history: path,
-                            offset: String(history.length),
-                          });
-                          versions([
-                            ...history,
-                            ...older.filter(
-                              (r) =>
-                                !history.some((h) => h.revision === r.revision),
-                            ),
-                          ]);
-                        })
-                      }
-                    >
-                      Load older versions
-                    </button>
-                  )}
-                </div>
-              )}
-              {session.writable && past && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "Restore version " +
-                          past.version +
-                          " as a new revision?",
-                      )
-                    )
-                      void save(past.body);
-                  }}
-                >
-                  Restore v{past.version}
-                </button>
-              )}
-              <div className={past ? s.compare : undefined}>
-                {past && (
-                  <div>
-                    <strong>Version {past.version}</strong>
-                    <small>{stamp(past)}</small>
-                    <TextPreview name={raw ? "" : path} text={past.body} />
-                  </div>
-                )}
-                <div>
-                  {past && (
-                    <>
-                      <strong>Current · v{current.version}</strong>
-                      <small>{stamp(current)}</small>
-                    </>
-                  )}
-                  <TextPreview name={raw ? "" : path} text={current.body} />
-                </div>
-              </div>
+              <TextPreview name={raw ? "" : path} text={current.body} />
             </>
           ) : (
             <div className={s.empty}>
@@ -654,12 +471,6 @@ function Collection({
           )}
         </article>
       </div>
-      {activity && (
-        <small>
-          Activity covers saved text files. Temporary files and shell reads may
-          be absent.
-        </small>
-      )}
     </>
   );
 }

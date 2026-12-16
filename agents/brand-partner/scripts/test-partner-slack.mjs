@@ -140,6 +140,10 @@ function respond({ messages, tools }) {
       return ["partner__brand_research", { message: "Research the example.com campaign timeline in the US." }];
     }
     if (phase === 5) {
+      if (!started.has("before-cancel")) {
+        started.add("before-cancel");
+        return ["read_file", { filePath: "documents/brands/example.com.md" }];
+      }
       if (!started.has("cancel")) {
         const taskId = text.match(/partner__brand_research-[a-z0-9]+/i)?.[0];
         assert.ok(taskId);
@@ -268,6 +272,9 @@ function respond({ messages, tools }) {
     }];
   }
   task ??= text.match(/partner__brand_research-[a-z0-9]+/i)?.[0];
+  // The rejected cross-speaker probe can settle after the fresh researcher.
+  // Wait for both before the Slack reply advances the scripted conversation.
+  if (phase === 2 && last.includes('status="working"')) return ["eve__task_wait", {}];
   if (!text.includes(markers[phase])) {
     assert.doesNotMatch(last, /error|failed/i);
     return ["eve__task_wait", {}];
@@ -374,11 +381,11 @@ const server = createServer(async (req, res) => {
         args.tools.some((t) => t.function.name === "partner__web_answer")
       ) {
         cancellingStudy.resolve();
-        await delay(4000);
+        await delay(6000);
         if (res.destroyed) return;
       }
       if (posts.length === 5 && started.has(5) && !started.has("cancel")) {
-        // Wait until Eve opens the child before testing retention after cancellation.
+        // Give Eve a step to record the child before testing retention after cancellation.
         await Promise.race([cancellingStudy.promise, delay(5000)]);
       }
       return modelReply(args, res, respond(args));
@@ -670,6 +677,7 @@ try {
     assert.equal(children, 6);
     const study = (await recent()).find(row => row.id !== rows[0].id);
     assert.ok(study);
+    const studyUrl = root + "/api/conversations/" + study.id + "?activity=1";
     assert.ok(
       (await send("Start a brand review and immediately cancel it.")).ok,
     );
@@ -678,7 +686,7 @@ try {
     assert.ok((await send("Continue that task now.")).ok);
     await waitForReply(6);
     assert.match(posts[6].text, /Resumed after cancellation/);
-    const history = await fetch(root + "/api/conversations/" + study.id + "?activity=1", { headers }).then(r => r.json());
+    const history = await fetch(studyUrl, { headers }).then(r => r.json());
     const studies = history.agents.filter(agent => agent.name === "brand_research");
     assert.ok(studies.length >= 2, "Cancelled and replacement sessions remain distinct");
     assert.ok(studies.every(agent => agent.status !== "unavailable"), "Closed research history remains inspectable");
@@ -756,7 +764,7 @@ try {
     assert.equal((await fetch(resume, post)).status, 202);
     await waitForReply(14);
     assert.match(posts[14].text, /Resumed from checkpoint/);
-    const settled = await fetch(root + "/api/conversations/" + study.id + "?activity=1", { headers }).then(r => r.json());
+    const settled = await fetch(studyUrl, { headers }).then(r => r.json());
     const closed = settled.agents.filter(agent => agent.name === "brand_research");
     console.log("Study history", closed.map(a => [a.name,a.status,a.assignments.length]));
     assert.equal(closed.length, studies.length);

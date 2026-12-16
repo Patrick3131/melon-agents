@@ -46,6 +46,11 @@ function respond({ messages, tools }) {
     last.slice(0, 95),
   );
   if (phase === "new" || phase === "other") {
+    if (phase === "new" && !seen.has("grep")) {
+      seen.add("grep");
+      return ["bash", { command: "cd documents && grep -rE 'Hum[a-z]+ edit' ." }];
+    }
+    if (phase === "new" && !seen.has(phase)) assert.match(last, /Human edit/);
     if (!seen.has(phase)) {
       seen.add(phase);
       return ["read_file", { filePath: docs }];
@@ -133,7 +138,7 @@ try {
   await symlink(resolve("node_modules"), join(cwd, "node_modules"), "dir");
   await mkdir(join(cwd, "src/workspace"), { recursive: true });
   for (const f of [
-    "workspace/sync",
+    "workspace/session",
     "workspace/tools",
     "store",
     "config",
@@ -176,7 +181,7 @@ try {
     );
     await put(
       base + "hooks/files.ts",
-      `import {workspaceHooks} from "${src}workspace/sync";import {grant} from "${src}access";export default workspaceHooks(grant);`,
+      `import {workspaceHooks} from "${src}workspace/session";import {grant} from "${src}access";export default workspaceHooks(grant);`,
     );
     await put(
       base + "tools/workflow.ts",
@@ -293,13 +298,13 @@ try {
   phase = "new";
   await ask(session);
   seen.delete("new");
+  seen.delete("grep");
   phase = "new";
   await ask(await create());
   phase = "other";
   await ask(await create("second"));
   assert.equal((await store.read(file.path)).body, "Human edit");
-  const [head] = await store.list({ path: file.path });
-  assert.equal(head.reads[0]?.author, "fixture");
+  assert.deepEqual(await store.list({ query: "Human edit" }), [{ path: file.path }]);
   console.log(
     "Verified native child continuity, human edit, sandbox persistence, Code Mode and denied access",
   );

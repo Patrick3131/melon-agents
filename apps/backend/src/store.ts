@@ -48,23 +48,6 @@ async function connect(): Promise<Query> {
     await query("ALTER TABLE melon_coordination ADD COLUMN workflow TEXT");
   }
   await query("CREATE INDEX IF NOT EXISTS melon_activity_time ON melon_activity(run_id,time,id)");
-  // One successor per revision is the compare-and-swap boundary, including first creation.
-  await query(`CREATE TABLE IF NOT EXISTS melon_documents (
-    agent TEXT NOT NULL, audience TEXT NOT NULL, path TEXT NOT NULL,
-    revision TEXT NOT NULL, parent TEXT NOT NULL, version INTEGER NOT NULL,
-    author TEXT NOT NULL, saved TEXT NOT NULL, session_id TEXT, run_id TEXT, body TEXT NOT NULL,
-    PRIMARY KEY (agent, audience, path, revision),
-    UNIQUE (agent, audience, path, parent),
-    UNIQUE (agent, audience, path, version)
-  )`);
-  await query("CREATE INDEX IF NOT EXISTS melon_documents_run ON melon_documents(agent,audience,run_id)");
-  await query(`CREATE TABLE IF NOT EXISTS melon_document_reads (
-    agent TEXT NOT NULL, audience TEXT NOT NULL, path TEXT NOT NULL,
-    revision TEXT NOT NULL, author TEXT NOT NULL, observed TEXT NOT NULL,
-    session_id TEXT NOT NULL, call_id TEXT NOT NULL, run_id TEXT,
-    PRIMARY KEY (agent, audience, session_id, call_id)
-  )`);
-  await query("CREATE INDEX IF NOT EXISTS melon_reads_history ON melon_document_reads(agent,audience,path,revision)");
   await query(`CREATE TABLE IF NOT EXISTS melon_turns (
     run_id TEXT PRIMARY KEY, conversation TEXT NOT NULL, predecessor TEXT UNIQUE,
     agent TEXT NOT NULL, subject TEXT NOT NULL, delivery TEXT, turn TEXT,

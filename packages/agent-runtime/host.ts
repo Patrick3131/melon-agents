@@ -6,7 +6,7 @@ export type Query = (statement: string, args?: (string | number)[]) => Promise<R
 
 type Session = Pick<HookContext["session"], "id" | "auth" | "parent">;
 type Scope = { run: string; owner?: string } | {
-  audience: string; author: string; writable: boolean; runId?: string; sessionId?: string;
+  audience: string; author: string; writable: boolean;
 };
 export type Access = (session: Session) => Scope | null | Promise<Scope | null>;
 export type Installation = {
@@ -14,7 +14,6 @@ export type Installation = {
   dev?: (port: string) => Promise<void>;
   layout?: string;
   legacyActivityRoots?: Record<string, string>;
-  delegates?: string[];
   access?: Access;
   conversations?: {
     workspaceView?: string;
@@ -26,6 +25,5 @@ export type Installation = {
     participantText(text: string): string | undefined;
   };
   views?: (mode: string) => { id: string; label: string; audience: string }[];
-  activityLabel?: (id: string) => string | undefined;
   authenticate?: AuthFn<Request>;
 };

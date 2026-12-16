@@ -22,16 +22,10 @@ export const access: Access = session => {
     return { audience: research(address.split("/")[0]!), author: "local-operator", writable: true };
   }
   if (caller.authenticator === "slack-webhook") {
-    const { user, dm, team } = slackMember(caller);
-    const thread = String(caller.attributes.thread_ts ?? "");
+    const { user, team } = slackMember(caller);
     return {
       audience: research(team),
       author: (session.parent ? "specialist/" : "coordinator/") + user,
-      // Share the note without linking back to a DM or recording private reads.
-      ...(!dm && {
-        sessionId: session.id,
-        ...(/^\d{10}\.\d{1,9}$/.test(thread) && { runId: "thread/" + thread }),
-      }),
       writable: true,
     };
   }

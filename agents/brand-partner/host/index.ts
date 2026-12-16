@@ -28,10 +28,6 @@ export function install(sql: Host["sql"]): Installation {
         return JSON.parse(value).sessionId;
       },
     },
-    activityLabel(id) {
-      const match = /^thread\/(\d{10}\.\d{1,9})$/.exec(id);
-      if (match) return "Thread activity · " + new Date(Number(match[1]) * 1000).toISOString();
-    },
     dev: startLocal,
     authenticate: async request => authenticate(request.headers.get("authorization")),
   };

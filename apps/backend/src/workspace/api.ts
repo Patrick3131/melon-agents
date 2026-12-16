@@ -24,7 +24,9 @@ export async function workspaceRequest(request: Request, agent: string) {
         request.headers.get("content-type") !== "application/json")
     )
       throw new DocumentError(403);
-    const entry = installations.find(({ agent: installed }) => installed.definition.id === agent);
+    const entry = installations.find(
+      ({ agent: installed }) => installed.definition.id === agent,
+    );
     const externalViews = () => entry?.views?.(mode) ?? [];
     const id = params.get("view");
     if (!id && !write) {
@@ -33,29 +35,11 @@ export async function workspaceRequest(request: Request, agent: string) {
         [agent],
       );
       const external = externalViews();
-      const activityViews = await Promise.all(
-        external.map(async (view) => {
-          if (!entry?.activityLabel) return [];
-          const rows = await sql(
-            `SELECT run_id FROM melon_documents
-          WHERE agent=$1 AND audience=$2 AND run_id IS NOT NULL
-          UNION SELECT run_id FROM melon_document_reads
-          WHERE agent=$1 AND audience=$2 AND run_id IS NOT NULL
-          ORDER BY run_id DESC LIMIT 50`,
-            [agent, view.audience],
-          );
-          return rows.flatMap(({ run_id }) => {
-            const label = entry.activityLabel?.(String(run_id));
-            return label ? [{ id: view.id + "/" + run_id, label: view.label + " · " + label }] : [];
-          });
-        }),
-      );
       return json({
         viewer: "Dashboard",
         writable: true,
         views: [
           ...external.map(({ id, label }) => ({ id, label })),
-          ...activityViews.flat(),
           ...runs.map((r) => ({
             id: r.id,
             ...(r.predecessor ? { alias: true } : {}),
@@ -70,15 +54,9 @@ export async function workspaceRequest(request: Request, agent: string) {
       });
     }
     if (!id) throw new DocumentError(400);
-    const separator = id.indexOf("/");
-    const activity = separator < 0 ? undefined : id.slice(separator + 1);
-    if (activity !== undefined && !entry?.activityLabel?.(activity)) throw new DocumentError(403);
-    const viewId = activity ? id.slice(0, separator) : id;
     const authorize = async () => {
       if (operator(request) !== mode) return null;
-      let audience = externalViews().find(
-        (v) => v.id === viewId,
-      )?.audience;
+      let audience = externalViews().find((v) => v.id === id)?.audience;
       if (!audience && z.uuid().safeParse(id).success) {
         const [run] = await sql(
           "SELECT COALESCE(t.conversation,r.id) AS id FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id WHERE r.agent=$1 AND r.id=$2",
@@ -91,13 +69,13 @@ export async function workspaceRequest(request: Request, agent: string) {
         : null;
     };
     const store = documents(authorize);
+    if (!(await authorize())) throw new DocumentError(403);
+    if (["activity", "history", "revision"].some((key) => params.has(key)))
+      throw new DocumentError(400);
     let result;
     if (
       !write &&
-      !activity &&
-      !params.has("activity") &&
-      !params.has("history") &&
-      !params.has("revision") &&
+      !params.has("file") &&
       !params.get("q") &&
       !Number(params.get("offset"))
     ) {
@@ -108,20 +86,10 @@ export async function workspaceRequest(request: Request, agent: string) {
       if (body.length > 6 * 1024 * 1024) throw new DocumentError(413);
       result = await store.save(JSON.parse(body));
     } else if (params.has("file")) {
-      result = await store.read(
-        params.get("file")!,
-        params.get("revision") ?? undefined,
-      );
+      result = await store.read(params.get("file")!);
     } else {
       result = await store.list({
         query: params.get("q") ?? undefined,
-        path: params.get("history") ?? undefined,
-        runId:
-          activity && !params.has("history")
-            ? activity
-            : params.has("activity")
-              ? id
-              : undefined,
         offset: Number(params.get("offset") ?? 0),
       });
     }

@@ -5,7 +5,9 @@ import write_file from "eve/tools/write_file";
 import edit_file from "eve/tools/edit_file";
 import glob from "eve/tools/glob";
 import grep from "eve/tools/grep";
-import type { WorkspaceResolver } from "./sync";
+import { withDocuments } from "@melon/agent-runtime/document-mount";
+import { directoryFor } from "./documents";
+import type { WorkspaceResolver } from "./session";
 
 export const workspaceTools = {
   bash,
@@ -21,6 +23,8 @@ async function permission(resolve: WorkspaceResolver, session: Session) {
   if (!grant) return null;
   const { agent, audience, author, writable } = grant;
   return {
+    agent,
+    audience,
     binding: JSON.stringify([agent, audience, author, writable]),
     writable,
   };
@@ -52,7 +56,9 @@ export function scopedTools(resolve: WorkspaceResolver) {
   return defineDynamic(fileResolver(resolve));
 }
 
-export function fileResolver(resolve: WorkspaceResolver): Parameters<typeof defineDynamic>[0] {
+export function fileResolver(
+  resolve: WorkspaceResolver,
+): Parameters<typeof defineDynamic>[0] {
   return async (ctx) => {
     const caller = ctx.session.auth.current;
     const grant = await ctx.memo(
@@ -74,12 +80,14 @@ export function fileResolver(resolve: WorkspaceResolver): Parameters<typeof defi
         {
           ...tool,
           execute(input: never, context: ToolContext) {
-            return checked(
-              resolve,
-              context.session,
-              grant.binding,
-              context.abortSignal,
-              async () => tool.execute(input, context),
+            return withDocuments(directoryFor(grant), () =>
+              checked(
+                resolve,
+                context.session,
+                grant.binding,
+                context.abortSignal,
+                async () => tool.execute(input, context),
+              ),
             );
           },
         },

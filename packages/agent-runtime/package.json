@@ -12,8 +12,8 @@
     "./assessment-instrumentation": "./assessment/instrumentation.ts",
     "./assessment-tools": "./assessment/tools.ts",
     "./workspace": "./workspace.ts",
-    "./offload": "./offload.ts",
     "./workflow": "./workflow.ts",
+    "./document-mount": "./document-mount.ts",
     "./sandbox": "./sandbox.ts",
     "./eve-delivery": "./eve-delivery.ts",
     "./extension": "./extension.ts"
@@ -26,7 +26,7 @@
     "@ai-sdk/openai-compatible": "3.0.105",
     "ai": "7.1.5",
     "@melon/agent-contract": "*",
-    "eve": "1.11.0",
+    "eve": "1.16.0",
     "zod": "4.6.7",
     "just-bash": "3.6.4"
   }

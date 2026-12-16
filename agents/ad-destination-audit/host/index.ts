@@ -4,7 +4,7 @@ import { activeAssessmentRun, isAssessment, assessmentAuth } from "@melon/agent-
 import type { Installation } from "@melon/agent-runtime/host";
 
 export const installation: Installation = {
-  agent, layout, delegates: ["delegate"],
+  agent, layout,
   legacyActivityRoots: { "1.0.0": "audit" },
   authenticate: async request => assessmentAuth(request),
   async access(session) {

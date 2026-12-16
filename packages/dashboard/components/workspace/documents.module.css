@@ -88,8 +88,7 @@
   padding-left: 34px;
   width: 100%;
 }
-.layout,
-.compare {
+.layout {
   display: grid;
   grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
   margin: 14px 0;
@@ -175,20 +174,6 @@
   flex: 1;
   min-width: 0;
 }
-.fileHeader .version {
-  gap: 2px;
-  color: var(--muted);
-  font-size: 12px;
-  padding: 2px 3px;
-  margin: 0 6px 0 -3px;
-  min-height: 24px;
-  vertical-align: baseline;
-  background: transparent;
-  border: none;
-}
-.fileHeader .version[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
 .fileHeader .icon {
   width: 34px;
   min-height: 34px;
@@ -231,15 +216,6 @@
   resize: vertical;
   min-height: 320px;
   width: 100%;
-}
-.compare {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--border);
-}
-.compare > div {
-  background: var(--card);
-  padding: 14px;
 }
 .empty {
   display: grid;
@@ -294,8 +270,7 @@
   resize: none;
 }
 @container (max-width: 580px) {
-  .layout,
-  .compare {
+  .layout {
     grid-template-columns: minmax(0, 1fr);
   }
   .bar[data-reading="true"],

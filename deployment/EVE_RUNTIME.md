@@ -15,7 +15,7 @@ Finish active audits before deploying the extension migration. In-flight workflo
 ## Shared code
 
 - Keep [workflow entry points](../apps/backend/src/execute.ts) at stable paths. Eve includes paths in workflow and step IDs. Put coordination and recovery in [runs](../apps/backend/src/runs).
-- Keep document storage, permissions, tools and sandbox sync together in [workspace](../apps/backend/src/workspace).
+- Keep document storage, permissions, tools and the session guard together in [workspace](../apps/backend/src/workspace).
 - Share model configuration across agents. Keep assessment tools, callbacks and instrumentation in [assessment](../packages/agent-runtime/assessment).
 - Group [dashboard components](../packages/dashboard/components) by feature. Hosts import the public package exports so internal moves stay local.
 
@@ -31,7 +31,7 @@ Finish active audits before deploying the extension migration. In-flight workflo
 | Workflows, streams and selectors | `eve-delivery` supplies retry keys missing from the JS client via HTTP. Persist client state, reports, approvals, ownership, paid calls and redacted events. | Management and resume tests |
 | Channel inspection | Eve 1.11 reads known sessions without listing them. Index root references on `delivery.consumed` locally. Recheck access, then project a read-only snapshot with `sessions.attach` and `conversationOf`. | `conversations.test.ts`, signed Slack fixture |
 | Slack webhook and thread context | Bridge local Socket Mode, filter history and enforce team, user and channel access. | `reviews.test.ts`, `test:eve-partner` |
-| Sandbox, file tools and hooks | Reconcile working copies under `documents`. Keep SQL revisions, attribution, conflicts and audience checks. Verify write origin at the proxy. | `documents.test.ts`, proxy tests |
+| Sandbox, file tools and hooks | Mount only the authorized directory at `/workspace/documents`. Verify write origin at the proxy. | `documents.test.ts`, proxy tests |
 | Research tools | [Providers](../packages/tool-providers/README.md) normalize sources and protect credentials. Enforce approvals outside prompts. | Provider and Brand Partner tests |
 | CLI and MCP | The standalone audit shares hosted execution code but has no dashboard or hosted document access. | `verify:agent`, `test:eve-audit` |
 
@@ -41,7 +41,7 @@ Dynamic Eve 1.11 subagents take a model ID and cannot set `defaultTools` at runt
 
 Eve’s `offloadContent()` saves large tool returns in the session sandbox. Keep only selected findings in shared documents. Strip sensitive fields before returning from `execute` because Code Mode sees the structured output directly.
 
-The [JustBash adapter](../packages/agent-runtime/offload.ts) changes only the internal file listing. JustBash 3.6.4 prints a literal `%Y` for Eve 1.11’s `stat` command, which triggers inline fallback. Remove the adapter when the [offload test](tests/offload.test.ts) and signed Slack fixture pass with plain `offloadContent()`.
+Eve 1.13 fixed JustBash file listing. Use native `offloadContent()` and check it with the [offload test](tests/offload.test.ts) and signed Slack fixture.
 
 ## Conversation activity
 
@@ -57,17 +57,19 @@ Use Eve’s session total once. It includes reported child usage and cache reads
 
 ## Storage and recovery
 
-Eve 1.11 starts local recovery before registering the direct queue handler. [Local development](../apps/backend/scripts/local-recovery.mjs) delays only initial loopback workflow deliveries until the server listens. The guard removes itself at listen or after 15 seconds. Keep native retries and recovery enabled. Remove this workaround when the signed Slack restart test passes without it.
+Eve 1.16’s [JustBash filesystem hook](https://eve.dev/docs/sandbox/just-bash) creates a shell without caller identity. The [mount adapter](../packages/agent-runtime/document-mount.ts) resolves its filesystem inside each authorized file tool call. Without that context it denies access. The [resolver](../apps/backend/src/workspace/tools.ts) checks grants before and after the operation, including Code Mode. The turn hook stops a session when its audience or write permission changes. Existing session copies remain hidden under the mount.
+
+The dashboard uses the same ReadWriteFs root. Symlinks are disabled there. One backend serializes individual operations per directory so dashboard saves can check a content hash. Separate shell commands do not form a transaction. A later shell write can replace an earlier edit. Read before editing and use targeted changes. Keep writes inside this backend and never share the volume across replicas.
 
 Use one trusted customer per deployment. Restrict dashboard access to trusted operators and keep confidential terms out of shared notes. JustBash runs a virtual filesystem inside the server process. Never mount secrets. Arbitrary binaries, complete shell read tracking and cloud sync are unsupported.
 
-Confirm persistence in revision history. Interruptions can lose scratch work. Deleting a working copy preserves durable history. Before rollback, stop both services and back up the workflow volume and database together. Preserve revisions when replacing images.
+Follow the [upgrade and recovery instructions](GETTING_STARTED.md#upgrade-from-sql-document-history) before starting on an existing installation. Back up the workflow volume and database together.
 
 ## Test an installation
 
 1. In [local development](GETTING_STARTED.md#workspace-access), save a team note from a DM and verify it in an approved channel. Keep DM transcripts and legacy personal files out of shared notes. The local operator can inspect DMs only in a single-user setup.
 2. Mention Brand Partner with a brand domain and creator link. Request a sourced note, follow up in-thread, edit the note in Workspace and reopen it in a new channel thread.
-3. Check author, Markdown and source. Restore a revision and verify a new revision appears. A stale save should preserve the draft.
+3. Check Markdown and source. Find the edit with recursive grep from a new authorized session. A stale save should preserve the draft.
 4. Open **Files** on a dashboard run. Restart with the same volume and verify persistence. Access through another agent must fail.
 
 Run from the repository root. Slack tests simulate signed events on loopback. Audit checks cover hosted and standalone tools.

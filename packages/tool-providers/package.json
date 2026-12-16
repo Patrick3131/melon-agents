@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@melonlabs/melon-data": "0.2.2",
-    "eve": "1.11.0",
+    "eve": "1.16.0",
     "ipaddr.js": "^2.5.0",
     "parse5": "8.1.1",
     "typebox": "1.4.9",

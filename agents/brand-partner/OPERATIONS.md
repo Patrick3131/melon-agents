@@ -76,7 +76,7 @@ Optional fields include `profile`, `aliases`, `formats`, `categories`, `markets`
 
 Specify a market for ad sampling. A sample shows what appeared in that search, not market share or hiring intent. The dashboard reads provider links and gaps from the linked Eve sessions. Slack uses conversational replies. Both channels share the same specialist instructions.
 
-Researchers can save selected public evidence under `research/` and link it from creator and brand notes. Examples include dated ad and post records in JSONL, transcript passages with timestamps and page excerpts with URLs. Saving is selective. A crawl cache path or temporary Eve file is usable only in its original session while retained. The shared workspace accepts up to 250 text files, 1 MiB per file and 8 MiB total.
+Researchers can save selected public evidence under `research/` and link it from creator and brand notes. Examples include dated ad and post records in JSONL, transcript passages with timestamps and page excerpts with URLs. Saving is selective. A crawl cache path or temporary Eve file is usable only in its original session while retained. The dashboard editor handles UTF-8 files up to 1 MiB. Agents can use normal file tools and shell pipelines directly in `/workspace/documents`.
 
 For a repeatable check without external research or a live Slack post, run `npm run test:eve-partner` from the repository root. The simulator extracts a long transcript, saves a timed segment through Code Mode, then checks both from another thread.
 

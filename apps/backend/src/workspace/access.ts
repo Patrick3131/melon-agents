@@ -1,6 +1,6 @@
 import { installations } from "../installation";
 import { readRun } from "../store";
-import type { WorkspaceResolver } from "./sync";
+import type { WorkspaceResolver } from "./session";
 
 export const workspaceGrant: WorkspaceResolver = async session => {
   if (!session.auth.current) return null;
@@ -16,8 +16,6 @@ export const workspaceGrant: WorkspaceResolver = async session => {
       agent: id,
       audience: "run/" + (run.conversationId ?? run.id),
       author: session.parent ? "specialist" : "coordinator",
-      sessionId: session.id,
-      runId: run.id,
       writable: true,
     };
   }

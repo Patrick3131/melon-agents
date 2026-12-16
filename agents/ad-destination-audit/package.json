@@ -33,7 +33,7 @@
   "description": "Audit ad landing pages and advertised offers with a standalone Eve agent.",
   "devDependencies": {
     "esbuild": "0.28.2",
-    "eve": "1.11.0"
+    "eve": "1.16.0"
   },
   "peerDependencies": {
     "react": "^19.3.1",

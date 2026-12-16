@@ -13,12 +13,11 @@ const grant = {
   audience: "team",
   author: "editor",
   writable: true,
-  runId: "first",
 };
 const bind = (agent = grant.agent, audience = grant.audience) =>
   documents(async () => ({ ...grant, agent, audience }));
 const path = "notes/Österreich.md";
-test("separate agents and audiences cannot infer, overwrite or restore another document", async () => {
+test("separate agents and audiences cannot infer or overwrite another document", async () => {
   const secret = await bind().save({ path, parent: null, body: "only here" });
   for (const other of [
     bind("brand-partner"),
@@ -26,8 +25,7 @@ test("separate agents and audiences cannot infer, overwrite or restore another d
     bind("comparison", "other"),
   ]) {
     assert.deepEqual(await other.list({ query: "only" }), []);
-    assert.deepEqual(await other.list({ runId: "first" }), []);
-    await assert.rejects(other.read(path, secret.revision), { status: 404 });
+    await assert.rejects(other.read(path), { status: 404 });
     await assert.rejects(
       other.save({ path, parent: secret.revision, body: "copy" }),
       { status: 404 },
@@ -36,7 +34,7 @@ test("separate agents and audiences cannot infer, overwrite or restore another d
     assert.equal((await bind().read(path)).body, "only here");
   }
 });
-test("working copies can replay, detect conflicts and restore a revision after a human edit", async () => {
+test("dashboard saves are idempotent and reject a stale draft", async () => {
   const first = {
     path: "reviews/brief.md",
     parent: null,
@@ -53,18 +51,11 @@ test("working copies can replay, detect conflicts and restore a revision after a
   assert.equal(edits.filter((e) => e.status === "fulfilled").length, 1);
   assert.equal(edits.find((e) => e.status === "rejected")?.reason.status, 409);
   const head = await reader.read(first.path);
-  assert.equal(head.version, 2);
+  assert.notEqual(head.revision, a.revision);
   assert.deepEqual(await reader.list({ query: "50%" }), []);
   const restored = await reader.save({ ...first, parent: head.revision });
-  assert.equal(restored.version, 3);
-  assert.deepEqual(
-    (await reader.list({ path: first.path })).map((r) => r.version),
-    [3, 2, 1],
-  );
-  assert.equal(
-    (await reader.list({ query: "_ 50%" }))[0].revision,
-    restored.revision,
-  );
+  assert.equal(restored.body, first.body);
+  assert.deepEqual(await reader.list({ query: "_ 50%" }), [{ path: first.path }]);
 });
 test("scope loss, invalid names and oversized writes fail closed", async () => {
   let access: typeof grant | null = { ...grant, writable: false };
@@ -149,12 +140,11 @@ test("local workbench validates audience, mode and origin without a second sign-
     ...grant,
     agent: brand,
     audience: "slack/T123/research",
-    runId: thread,
   }));
   await channel.save({ path: "public.md", body: "Shared", parent: null });
   const views = (await (await call("")).json()).views;
-  assert.deepEqual(views.map((v: { id: string }) => v.id), ["slack", "slack/" + thread]);
-  assert.equal((await (await call("view=slack/" + thread)).json()).length, 1);
+  assert.deepEqual(views.map((v: { id: string }) => v.id), ["slack"]);
+  assert.equal((await call("view=slack/" + thread)).status, 403);
   assert.equal((await call("view=dm")).status, 403);
   assert.equal((await call("view=C123/" + thread)).status, 403);
   const listing = await (await call("view=slack&q=&offset=0")).json();
@@ -174,14 +164,11 @@ test("local workbench validates audience, mode and origin without a second sign-
     (await (await call("view=slack&file=AGENTS.md")).json()).body,
     "Custom layout",
   );
-  assert.equal(
-    (await (await call("view=slack&history=AGENTS.md")).json()).length,
-    2,
-  );
+  assert.equal((await call("view=slack&history=AGENTS.md")).status, 400);
   const saved = await call("view=slack", file);
   assert.match(saved.headers.get("cache-control")!, /no-store/);
   const revision = await saved.json();
-  assert.equal(revision.author, "dashboard");
+  assert.equal(revision.body, file.body);
   assert.equal((await call("view=slack", { ...file, body: "Overwritten" })).status, 409);
   process.env.PARTNER_SLACK_USERS = "U123,U456";
   assert.equal((await call("view=slack&file=notes.md")).status, 403);
@@ -191,42 +178,6 @@ test("local workbench validates audience, mode and origin without a second sign-
   assert.equal((await call("view=" + run, file, audit)).status, 200);
   delete process.env.MELON_WORKBENCH;
   assert.equal((await call("view=" + run, undefined, audit)).status, 403);
-});
-
-test("reconciliation preserves concurrent drafts and accepts clean human changes", async () => {
-  const { reconcile } = await import("../../apps/backend/src/workspace/sync");
-  const db = bind("comparison", "drafts");
-  const local = new Map<string, string>();
-  const sandbox = {
-    run: async () => ({ exitCode: 0, stdout: [...local.keys()].join("\0") }),
-    readBinaryFile: async ({ path }: { path: string }) =>
-      Buffer.from(local.get(path)!),
-    writeTextFile: async ({
-      path,
-      content,
-    }: {
-      path: string;
-      content: string;
-    }) => local.set(path, content),
-  } as unknown as Parameters<typeof reconcile>[0];
-  const path = "comparison.md";
-  const first = await db.save({ path, body: "Initial", parent: null });
-  const initial = await reconcile(sandbox, db, {}, false);
-  const edited = await db.save({
-    path,
-    body: "Human edit",
-    parent: first.revision,
-  });
-  const clean = await reconcile(sandbox, db, initial.files, false);
-  assert.equal(local.get("documents/" + path), "Human edit");
-  local.set("documents/" + path, "Agent draft");
-  await db.save({ path, body: "Human revision", parent: edited.revision });
-  const conflict = await reconcile(sandbox, db, clean.files, true);
-  assert.equal(conflict.conflicts.length, 1);
-  assert.equal(local.get("documents/" + path), "Human revision");
-  const [saved] = await db.list({ query: "Agent draft" });
-  assert.match(saved.path, /^conflicts\//);
-  assert.equal((await db.read(saved.path)).body, "Agent draft");
 });
 
 test("revoking a tool's access in flight withholds its result", async () => {
@@ -247,31 +198,9 @@ test("revoking a tool's access in flight withholds its result", async () => {
   );
 });
 
-test("JustBash scratch and symlinks never enter the document store", async () => {
-  const { Bash } = await import("just-bash");
-  const { reconcile } = await import("../../apps/backend/src/workspace/sync");
-  const shell = new Bash({ cwd: "/workspace" });
-  const db = bind("comparison", "links");
-  const sandbox = {
-    run: ({ command }: { command: string }) => shell.exec(command),
-    readBinaryFile: async () => {
-      throw Error("unexpected file access");
-    },
-  } as unknown as Parameters<typeof reconcile>[0];
-  await shell.exec("mkdir -p documents && echo temporary > scratch");
-  await reconcile(sandbox, db, {}, true);
-  assert.equal((await db.list()).length, 0);
-  await shell.exec("ln -s ../scratch documents/draft.md");
-  await assert.rejects(
-    reconcile(sandbox, db, {}, true),
-    /Cannot inspect workspace/,
-  );
-  assert.equal((await db.list()).length, 0);
-});
-
 test("Slack DMs and channels share writable research without sharing private transcripts or roster grants", async () => {
   const { workspaceGrant } = await import("../../apps/backend/src/workspace/access");
-  const { workingScope } = await import("../../apps/backend/src/workspace/sync");
+  const { workingScope } = await import("../../apps/backend/src/workspace/session");
   const { rosterScope } = await import("../../agents/brand-partner/host/roster");
   Object.assign(process.env, {
     PARTNER_SLACK_TEAM: "T1",
@@ -311,8 +240,7 @@ test("Slack DMs and channels share writable research without sharing private tra
   const channel = await resolve("C1");
   const dm = await resolve("D1");
   assert.ok(channel?.writable && dm?.writable);
-  assert.equal(dm.sessionId, undefined);
-  assert.equal(dm.runId, undefined);
+  assert.ok(!("sessionId" in dm) && !("runId" in dm));
   assert.equal(workingScope(dm), workingScope(channel));
   assert.equal(solo.audience, channel.audience);
   assert.equal((await resolve("G2", "U2"))?.audience, channel.audience);
@@ -321,10 +249,6 @@ test("Slack DMs and channels share writable research without sharing private tra
   const note = await shared.save({ path, parent: update.revision, body: "Channel update" });
   const reader = documents(async () => dm);
   assert.equal((await reader.read(path)).body, "Channel update");
-  await reader.recordRead(path, note.revision, "dm-only");
-  const [history] = await shared.list({ path });
-  assert.ok("reads" in history);
-  assert.deepEqual(history.reads, []);
   await reader.save({ path, parent: note.revision, body: "DM update" });
   assert.equal((await shared.read(path)).body, "DM update");
   assert.equal(rosterScope(caller("D1")).root, rosterScope(caller("C1")).root);
@@ -334,4 +258,36 @@ test("Slack DMs and channels share writable research without sharing private tra
   await assert.rejects(resolve("C1", "U3"), /Unapproved/);
   process.env.PARTNER_SLACK_TEAM = "T2";
   await assert.rejects(resolve("C1"), /Unapproved/);
+});
+
+test("one live shell selects the granted directory for each call and shadows old copies", async () => {
+  const { Bash, InMemoryFs } = await import("just-bash");
+  const { mountDocuments, withDocuments } = await import("@melon/agent-runtime/document-mount");
+  const { directoryFor } = await import("../../apps/backend/src/workspace/documents");
+  const base = new InMemoryFs();
+  await base.mkdir("/workspace/documents", { recursive: true });
+  await base.writeFile("/workspace/documents/old.md", "old draft");
+  const fs = await mountDocuments({
+    justBash: await import("just-bash"), defaultFilesystem: base,
+    resolveProjectPath: (path) => path, storagePath: dir,
+  });
+  const shell = new Bash({ fs, cwd: "/workspace" });
+  const run = (audience: string, command: string) =>
+    withDocuments(directoryFor({ ...grant, audience }), () => shell.exec(command));
+  await assert.rejects(fs.readFile("/workspace/documents/old.md"), /workspace grant/);
+  const a = bind(grant.agent, "a");
+  const b = bind(grant.agent, "b");
+  await Promise.all([a,b].map((store, i) => store.save({ path: "one.md", parent: null, body: "value-" + i })));
+  const before = await a.read("one.md");
+  assert.equal((await run("a", "cat documents/one.md")).stdout, "value-0");
+  assert.equal((await run("b", "cat documents/one.md")).stdout, "value-1");
+  assert.equal((await run("b", "cat documents/old.md")).exitCode, 1);
+  assert.equal(await base.readFile("/workspace/documents/old.md"), "old draft");
+  assert.equal((await run("a", "cd documents && echo updated >> one.md && mv one.md two.md")).exitCode, 0);
+  assert.equal((await a.read("two.md")).body, "value-0updated\n");
+  assert.equal((await b.read("one.md")).body, "value-1");
+  await assert.rejects(a.save({ path: "one.md", parent: before.revision, body: "stale" }), {status:404});
+  assert.notEqual((await run("b", "ln -s /etc/passwd documents/link")).exitCode, 0);
+  assert.equal((await run("a", "rm documents/two.md")).exitCode, 0);
+  assert.deepEqual(await a.list(), []);
 });
