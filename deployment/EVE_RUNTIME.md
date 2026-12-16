@@ -39,6 +39,8 @@ Dynamic Eve 1.11 subagents take a model ID and cannot set `defaultTools` at runt
 
 ## Large tool results
 
+An installation can register one `sharedWorkspace`. Melon resolves its audience after checking the caller and run ownership. Eve still isolates sessions and scratch files. Only `/workspace/documents` is shared. The dashboard accepts only the registered view for these installations. Other agents keep run or conversation folders.
+
 Eve’s `offloadContent()` saves large tool returns in the session sandbox. Keep only selected findings in shared documents. Strip sensitive fields before returning from `execute` because Code Mode sees the structured output directly.
 
 Eve 1.13 fixed JustBash file listing. Use native `offloadContent()` and check it with the [offload test](tests/offload.test.ts) and signed Slack fixture.

@@ -29,17 +29,20 @@ test("conversation has one successor, stable audience, scoped write authority", 
       id: "session",
       auth: { current: authenticate("Bearer " + credential(run, owner)) },
     } as Parameters<typeof workspaceGrant>[0]);
-  assert.equal((await grant(root, root))?.audience, "run/" + root);
+  assert.equal((await grant(root, root))?.audience, "agency");
   await settle(root, "completed");
   await claim(next, "second");
   assert.equal(await grant(root, root), null);
   assert.equal(await grant(next, next), null);
-  assert.equal((await grant(next, root))?.audience, "run/" + root);
+  assert.equal((await grant(next, root))?.audience, "agency");
   assert.equal((await readConversation(root)).length, 2);
   assert.equal((await readConversation(next)).length, 0);
   const { listConversations } = await import("../../apps/backend/src/store");
   const old = randomUUID();
   await reserve(old, agent, "Partner", "1", { question: "Older report" }, 1);
+  await claim(old, "independent");
+  assert.equal((await grant(old, old))?.audience, "agency");
+  assert.equal(await grant(old, root), null);
   await reserve(randomUUID(), "audit", "Audit", "1", {}, 1);
   const history = await listConversations(agent, "question");
   assert.equal(history.length, 2);

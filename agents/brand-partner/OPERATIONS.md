@@ -33,9 +33,9 @@ Open a row to read messages and inspect activity. Refresh to see new replies or 
 
 ## Slack research
 
-One Slack connection has one shared research workspace. Approved users can read and write the same notes in DMs and channels, even when no channel is configured. Adding a teammate gives them access to existing notes. Use one connection per trusted team. Keep message transcripts, confidential terms and private records out of shared files.
+One installation serves one trusted organization. Dashboard users and approved Slack members can read, edit and delete the same files, including notes saved from a DM. Enabling Slack later gives approved members access to the existing folder. Use a fresh volume for a different organization. Keep private messages, confidential terms and credentials out of shared files.
 
-After upgrading, start a new DM thread if the old session reports a workspace change. Legacy personal and per-channel files remain in storage and are never automatically shared. See [Workspace access](../../deployment/GETTING_STARTED.md#workspace-access) for local inspection.
+Start a new chat or Slack thread after the upgrade. The workspace starts with fresh guides. Old sessions with a different workspace stop before using tools. See [Workspace access](../../deployment/GETTING_STARTED.md#workspace-access) for local inspection.
 
 ### Team outreach
 
@@ -47,7 +47,7 @@ Use the existing `brands/<domain>.md` note. Ask the coordinator in a DM or appro
 - 2026-12-10 — Sarah pitched Max. The buyer asked for a follow-up in January.
 ```
 
-Team members can consult this note across creators. Drafts do not establish that outreach was sent. No separate roster is required. Existing workspace guides are preserved on upgrade. If a custom guide still limits files to public information, update it to allow team outreach before recording any.
+Team members can consult this note across creators. Drafts do not establish that outreach was sent. No separate roster is required. Record only team-visible outreach.
 
 For a future Sheets integration, map brand domain, creator, owner, date and outcome from a dedicated team workbook. Use a read-only server identity and a fixed range. Keep the sheet authoritative and report unavailable history on failure. No connector is installed by default.
 

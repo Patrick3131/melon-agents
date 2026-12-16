@@ -67,4 +67,4 @@ The shared Markdown notes work without a CRM. If your agency already tracks outr
 
 Follow the [setup guide](OPERATIONS.md#run-locally), open [Chats](http://127.0.0.1:3210/chat/brand-partner) and try the [example question](examples/input.json). [Research providers](../../packages/tool-providers/README.md#research-specialists) and models can incur uncapped charges.
 
-DMs and approved channels use the same team files. Everyone with workspace access can see saved research and outreach notes. The DM conversation stays separate. See [Slack and roster permissions](OPERATIONS.md) before connecting a team.
+Dashboard chats, researchers, Slack DMs and approved channels use **Brand Partnerships · Shared files**. Teammates can read, edit or delete saved research and outreach notes, including notes saved from a DM. Each chat keeps its own history and scratch files. See [Slack and roster permissions](OPERATIONS.md) before connecting a team.

@@ -4,7 +4,7 @@ import type { WorkspaceResolver } from "./session";
 
 export const workspaceGrant: WorkspaceResolver = async session => {
   if (!session.auth.current) return null;
-  for (const { agent, access } of installations) {
+  for (const { agent, access, sharedWorkspace } of installations) {
     const scope = await access?.(session);
     if (!scope) continue;
     const id = agent.definition.id;
@@ -14,7 +14,7 @@ export const workspaceGrant: WorkspaceResolver = async session => {
         (scope.owner !== undefined && scope.owner !== (run.conversationId ?? run.id))) return null;
     return {
       agent: id,
-      audience: "run/" + (run.conversationId ?? run.id),
+      audience: sharedWorkspace?.audience ?? "run/" + (run.conversationId ?? run.id),
       author: session.parent ? "specialist" : "coordinator",
       writable: true,
     };

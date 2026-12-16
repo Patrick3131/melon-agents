@@ -27,19 +27,26 @@ export async function workspaceRequest(request: Request, agent: string) {
     const entry = installations.find(
       ({ agent: installed }) => installed.definition.id === agent,
     );
-    const externalViews = () => entry?.views?.(mode) ?? [];
+    const shared = entry?.sharedWorkspace;
     const id = params.get("view");
     if (!id && !write) {
+      if (shared) {
+        const { id, label } = shared;
+        return json({
+          viewer: "Dashboard",
+          writable: true,
+          sharedView: id,
+          views: [{ id, label }],
+        });
+      }
       const runs = await sql(
         "SELECT r.id,r.created,t.subject,t.predecessor FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id WHERE r.agent=$1 ORDER BY r.created DESC",
         [agent],
       );
-      const external = externalViews();
       return json({
         viewer: "Dashboard",
         writable: true,
         views: [
-          ...external.map(({ id, label }) => ({ id, label })),
           ...runs.map((r) => ({
             id: r.id,
             ...(r.predecessor ? { alias: true } : {}),
@@ -56,8 +63,8 @@ export async function workspaceRequest(request: Request, agent: string) {
     if (!id) throw new DocumentError(400);
     const authorize = async () => {
       if (operator(request) !== mode) return null;
-      let audience = externalViews().find((v) => v.id === id)?.audience;
-      if (!audience && z.uuid().safeParse(id).success) {
+      let audience = shared?.id === id ? shared.audience : undefined;
+      if (!shared && z.uuid().safeParse(id).success) {
         const [run] = await sql(
           "SELECT COALESCE(t.conversation,r.id) AS id FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id WHERE r.agent=$1 AND r.id=$2",
           [agent, id],

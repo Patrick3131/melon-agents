@@ -124,12 +124,9 @@ export async function inspectChannel(
     }
     if (!row || !entry) return;
     const { view, messages } = snapshot;
-    const shared = entry.channel.workspaceView;
-    const workspaceView = shared && entry.installation?.views?.("local")
-      .find((view) => view.id === shared)?.id;
     const result: InspectedConversation = {
       ...entry.info,
-      workspaceView,
+      workspaceView: entry.installation?.sharedWorkspace?.id,
       agentId: String(row.agent),
       busy: !!activeTurn(view),
       control: turnControl(view),

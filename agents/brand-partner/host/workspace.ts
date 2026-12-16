@@ -3,15 +3,11 @@ import { slackMember } from "./roster";
 import { partnershipConfig } from "./config";
 import type { Access } from "@melon/agent-runtime/host";
 
-const research = (team: string) => "slack/" + team + "/research";
-
-export const teamView = "slack";
-
-export function views(mode: string) {
-  const cfg = partnershipConfig();
-  if (mode !== "local" || !cfg.team || cfg.users.length !== 1) return [];
-  return [{ id: teamView, label: "Shared Slack files", audience: research(cfg.team) }];
-}
+export const sharedWorkspace = {
+  id: "shared",
+  label: "Brand Partnerships · Shared files",
+  audience: "agency",
+};
 
 export const access: Access = session => {
   const caller = session.auth.current;
@@ -19,12 +15,12 @@ export const access: Access = session => {
   if (caller.authenticator === "workbench-resume") {
     const address = String(caller.attributes.address);
     if (!slackConversations(partnershipConfig).describe(address)) return null;
-    return { audience: research(address.split("/")[0]!), author: "local-operator", writable: true };
+    return { audience: sharedWorkspace.audience, author: "local-operator", writable: true };
   }
   if (caller.authenticator === "slack-webhook") {
-    const { user, team } = slackMember(caller);
+    const { user } = slackMember(caller);
     return {
-      audience: research(team),
+      audience: sharedWorkspace.audience,
       author: (session.parent ? "specialist/" : "coordinator/") + user,
       writable: true,
     };

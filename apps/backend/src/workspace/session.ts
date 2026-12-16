@@ -28,7 +28,7 @@ export function workspaceHooks(
         const previous = working.get();
         const scope = workingScope(grant);
         if (previous.scope && previous.scope !== scope) {
-          ctx.end("Workspace access changed");
+          ctx.end("Workspace access changed. Start a new chat or Slack thread.");
           throw new DocumentError(403);
         }
         if (!grant) return;

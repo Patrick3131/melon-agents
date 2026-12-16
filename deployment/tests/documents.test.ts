@@ -126,55 +126,63 @@ test("local workbench validates audience, mode and origin without a second sign-
   const run = randomUUID();
   await reserve(run, audit, "Audit", "0.1.0", {}, 1);
   assert.equal((await call("", undefined, brand, "")).status, 403);
-  assert.equal((await call("view=slack", undefined, audit)).status, 403);
+  assert.equal((await call("view=shared", undefined, audit)).status, 403);
   assert.equal((await call("view=" + run)).status, 403);
   const file = { path: "notes.md", body: "Research draft", parent: null };
   assert.equal(
-    (await call("view=slack", file, brand, "dashboard", "https://outside.invalid")).status,
+    (await call("view=shared", file, brand, "dashboard", "https://outside.invalid")).status,
     403,
   );
-  for (const old of ["dm/U123", "channel/C123"])
+  for (const old of ["dm/U123", "channel/C123", "research"])
     await bind(brand, "slack/T123/" + old).save({ ...file, body: "Legacy private note" });
   const thread = "thread/1797204100.123456";
   const channel = documents(async () => ({
     ...grant,
     agent: brand,
-    audience: "slack/T123/research",
+    audience: "agency",
   }));
   await channel.save({ path: "public.md", body: "Shared", parent: null });
-  const views = (await (await call("")).json()).views;
-  assert.deepEqual(views.map((v: { id: string }) => v.id), ["slack"]);
+  const legacy = randomUUID();
+  await reserve(legacy, brand, "Partner", "1", {}, 1);
+  for (const id of ["slack", legacy, "agency"]) {
+    assert.equal((await call("view=" + id)).status, 403);
+    assert.equal((await call("view=" + id, file)).status, 403);
+  }
+  const viewer = await (await call("")).json();
+  assert.equal(viewer.sharedView, "shared");
+  assert.deepEqual(viewer.views, [{ id: "shared", label: "Brand Partnerships · Shared files" }]);
   assert.equal((await call("view=slack/" + thread)).status, 403);
   assert.equal((await call("view=dm")).status, 403);
   assert.equal((await call("view=C123/" + thread)).status, 403);
-  const listing = await (await call("view=slack&q=&offset=0")).json();
+  const listing = await (await call("view=shared&q=&offset=0")).json();
   assert.deepEqual(
     listing.map((r: { path: string }) => r.path),
     ["AGENTS.md", "CONTEXT.md", "public.md"],
   );
-  const guide = await (await call("view=slack&file=AGENTS.md")).json();
+  const guide = await (await call("view=shared&file=AGENTS.md")).json();
   assert.match(guide.body, /creators/);
-  const updated = await call("view=slack", {
+  const updated = await call("view=shared", {
     path: "AGENTS.md",
     parent: guide.revision,
     body: "Custom layout",
   });
   assert.equal(updated.status, 200);
   assert.equal(
-    (await (await call("view=slack&file=AGENTS.md")).json()).body,
+    (await (await call("view=shared&file=AGENTS.md")).json()).body,
     "Custom layout",
   );
-  assert.equal((await call("view=slack&history=AGENTS.md")).status, 400);
-  const saved = await call("view=slack", file);
+  assert.equal((await call("view=shared&history=AGENTS.md")).status, 400);
+  const saved = await call("view=shared", file);
   assert.match(saved.headers.get("cache-control")!, /no-store/);
   const revision = await saved.json();
   assert.equal(revision.body, file.body);
-  assert.equal((await call("view=slack", { ...file, body: "Overwritten" })).status, 409);
+  assert.equal((await call("view=shared", { ...file, body: "Overwritten" })).status, 409);
   process.env.PARTNER_SLACK_USERS = "U123,U456";
-  assert.equal((await call("view=slack&file=notes.md")).status, 403);
+  assert.equal((await call("view=shared&file=notes.md")).status, 200);
   process.env.PARTNER_SLACK_USERS = "U123";
   process.env.MELON_WORKBENCH = "private";
-  assert.equal((await call("view=slack&history=notes.md")).status, 403);
+  delete process.env.PARTNER_SLACK_TEAM;
+  assert.equal((await (await call("view=shared&file=notes.md")).json()).body, file.body);
   assert.equal((await call("view=" + run, file, audit)).status, 200);
   delete process.env.MELON_WORKBENCH;
   assert.equal((await call("view=" + run, undefined, audit)).status, 403);
@@ -224,6 +232,7 @@ test("Slack DMs and channels share writable research without sharing private tra
     });
   const solo = await resolve("D1");
   assert.ok(solo?.writable);
+  assert.equal(solo.audience, "agency");
   const original = await documents(async () => solo).save({ path, parent: null, body: "Research" });
   await documents(async () => ({ ...solo, audience: "slack/T1/dm/U1" }))
     .save({ path, parent: null, body: "Legacy private note" });

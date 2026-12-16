@@ -17,6 +17,7 @@ import s from "./documents.module.css";
 type Viewer = {
   viewer: string;
   writable: boolean;
+  sharedView?: string;
   views: { id: string; label: string; alias?: boolean }[];
 };
 type Doc = {
@@ -100,9 +101,10 @@ function Workspace({ agent, run, scope }: DocumentProps) {
     request<Viewer>({ agent }, {})
       .then((user) => {
         if (stale) return;
-        if (run && !user.views.some((v) => v.id === run))
+        const target = user.sharedView ?? run;
+        if (target && !user.views.some((v) => v.id === target))
           throw Error("Workspace unavailable");
-        choose(run ?? user.views.find((v) => !v.alias)?.id ?? "");
+        choose(target ?? user.views.find((v) => !v.alias)?.id ?? "");
         connect({
           ...user,
           agent,
@@ -145,9 +147,9 @@ function Workspace({ agent, run, scope }: DocumentProps) {
     <section className={s.browser} aria-label="Workspace documents">
       <div className={s.bar}>
         <FolderOpen size={17} />
-        {run ? (
+        {session.sharedView || run ? (
           <strong>
-            {scope === "shared"
+            {session.sharedView || scope === "shared"
               ? session.views.find((v) => v.id === view)?.label
               : scope === "conversation"
                 ? "Chat files"

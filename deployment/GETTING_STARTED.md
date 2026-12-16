@@ -79,14 +79,21 @@ Open **Chats → Workspace** for shared notes, **Runs → Files** for current fi
 
 When a collection opens, missing starter files are added. Edit `AGENTS.md` for suggested paths and `CONTEXT.md` for a short index of public notes and open questions. Neither file grants permissions.
 
-- **Development** shows one **Shared Slack files** collection on a trusted local machine with one approved Slack member. DMs and approved channels can read and write the same team notes.
-- **Compose** exposes dashboard chats and runs only, binds to loopback and keeps the backend private. Authenticate the entire dashboard before remote access. Never expose the backend. Other deployments require trusted workbench mode for document access.
+**Brand Partnerships · Shared files** opens from all three locations, even before the first run. Dashboard chats, their researchers, approved Slack DMs and channels can read, edit or delete the same files. Connecting Slack later exposes existing files to approved members. Keep credentials, private messages and confidential terms out of this folder. Use a separate volume for each organization.
+
+File access grants no additional transcript access. Slack inspection stays local and DM inspection requires a single approved user. Compose binds to loopback and keeps the backend private. Authenticate the entire dashboard before remote access. Never expose the backend.
 
 Search opens matching folders. Toggle Markdown source with the code icon or edit with the pencil. The dashboard edits UTF-8 files up to 1 MiB. If a file changed, copy your draft before reopening it to merge the edit.
 
 The agent uses its ordinary Eve shell, grep, glob and file tools in `/workspace/documents`. The dashboard sees the same files. Writes, renames and deletions take effect immediately. Refresh the file list to see changes. There is no revision browser or automatic undo. Other sandbox paths are scratch space.
 
 Run one backend per installation. The existing `agent-history` volume holds the files under `documents/local/` or `documents/postgres/`, in a separate directory for each agent and audience. PostgreSQL stores workflow and app records when enabled. Back up the volume even when using PostgreSQL. Use a separate volume for each installation.
+
+## Brand Partnerships cutover
+
+Finish active work, pause writes and check dashboard and Slack membership. Start a new chat or thread after switching versions. Old sessions with changed access stop before running tools. Keep their history and scratch files under the existing retention rules. Do not copy previous documents into the shared folder or reset Eve sessions.
+
+Verify a fresh folder with only the starter guides, then test a shared edit from a second chat. If verification fails, stop writes and roll back before cleanup. With services stopped, remove only confirmed old Brand Partner folders derived via `directoryFor` from the previous run or conversation IDs and verified Slack research audience. Skip unknown directories and symlinks. Preserve the `agency` audience, roster imports, reports and other agents. If legacy SQL tables exist, delete only rows with `agent = 'brand-partner'` from `melon_document_reads` and `melon_documents` before using the importer below. Skip the importer if no other agents need it.
 
 ## Upgrade from SQL document history
 

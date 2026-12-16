@@ -249,6 +249,7 @@ function respond({ messages, tools }) {
     }
     if (!started.has("saved-clip")) {
       assert.match(last, /buyer-followup-731/);
+      assert.match(last, /dashboard-edit-935/);
       started.add("saved-clip");
       return ["bash", { command: "cat documents/research/clip.md documents/research/segments.jsonl documents/research/signals.jsonl" }];
     }
@@ -640,7 +641,17 @@ try {
     const detail = root + "/api/conversations/" + rows[0].id;
     assert.equal((await fetch(detail)).status, 404);
     const snapshot = await fetch(detail, { headers }).then(r => r.json());
-    assert.equal(snapshot.workspaceView, undefined);
+    assert.equal(snapshot.workspaceView, "shared");
+    const files = root + "/api/workspaces/brand-partner?view=shared";
+    const path = "brands/example.com.md";
+    const note = await fetch(files + "&file=" + path, { headers }).then(r => r.json());
+    assert.match(note.body, /buyer-followup-731/);
+    const edit = await fetch(files, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ path, parent: note.revision, body: note.body + "\ndashboard-edit-935" }),
+    });
+    assert.equal(edit.status, 200);
     assert.equal(snapshot.source, "Slack");
     assert.equal(snapshot.messages.filter(m => m.author === "participant").length, 2);
     assert.match(JSON.stringify(snapshot.messages), /boost our Reel/);
@@ -714,7 +725,7 @@ try {
     await ready();
     const before = calls;
     const reopened = await fetch(detail, { headers }).then(r => r.json());
-    assert.equal(reopened.workspaceView, "slack");
+    assert.equal(reopened.workspaceView, "shared");
     assert.deepEqual(reopened.messages, afterSpeaker.messages);
     assert.equal(calls, before);
     thread = String(Date.now() / 1000);
@@ -724,7 +735,7 @@ try {
     const direct = (await recent()).find(row => row.label === "Slack DM");
     assert.ok(direct);
     const result = await fetch(root + "/api/conversations/" + direct.id, { headers }).then(r => r.json());
-    assert.equal(result.workspaceView, "slack");
+    assert.equal(result.workspaceView, "shared");
     assert.equal(transportFailure, false, "local recovery should wait for the listener");
     assert.deepEqual(result.messages.map(m => m.text), ["Inspect this new DM", "DM inspection ready."]);
     for (const [i, message] of [

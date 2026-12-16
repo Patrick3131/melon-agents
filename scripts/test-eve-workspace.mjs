@@ -159,7 +159,11 @@ try {
   );
   await put(
     "src/access.ts",
-    `export async function grant(session){return {agent:session.auth.current.principalId,audience:"team",author:"fixture",writable:true,sessionId:session.id}}`,
+    `import {existsSync} from "node:fs";
+    export async function grant(session){
+      const audience = existsSync("cutover") ? "new-team" : "team";
+      return {agent:session.auth.current.principalId,audience,author:"fixture",writable:true,sessionId:session.id};
+    }`,
   );
   for (const child of [false, true]) {
     const base = child ? "agent/subagents/compare/" : "agent/",
@@ -305,6 +309,13 @@ try {
   await ask(await create("second"));
   assert.equal((await store.read(file.path)).body, "Human edit");
   assert.deepEqual(await store.list({ query: "Human edit" }), [{ path: file.path }]);
+  const beforeCutover = count;
+  await writeFile(join(cwd, "cutover"), "");
+  const stale = await (await session.send("Use the new folder")).result({
+    signal: AbortSignal.timeout(15000),
+  });
+  assert.notEqual(stale.status, "completed", JSON.stringify(stale));
+  assert.equal(count, beforeCutover, "A session with a changed grant reached the model");
   console.log(
     "Verified native child continuity, human edit, sandbox persistence, Code Mode and denied access",
   );

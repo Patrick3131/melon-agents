@@ -20,6 +20,10 @@ const model = createServer(async (req, res) => {
   for await (const chunk of req) raw += chunk;
   const input = JSON.parse(raw);
   const text = JSON.stringify(input.messages);
+  if (phase === 4 && calls === 5 && input.messages.at(-1).role !== "tool")
+    return modelReply(input, res, ["bash", {
+      command: "test ! -e private.txt && grep -r saved-value documents",
+    }]);
   console.log(
     "Fixture phase",
     phase,
@@ -58,7 +62,7 @@ const model = createServer(async (req, res) => {
   if (phase === 1 && calls === 1)
     return modelReply(input, res, [
       "bash",
-      { command: "mkdir -p documents && echo saved-value > documents/test.md" },
+      { command: "echo secret > private.txt && mkdir -p documents && echo saved-value > documents/test.md" },
     ]);
   if (phase === 2 && calls === 3)
     return modelReply(input, res, [
@@ -69,7 +73,7 @@ const model = createServer(async (req, res) => {
     phase === 1
       ? "First reply"
       : phase === 4
-        ? text.includes("first-note")
+        ? text.includes("first-note") || !input.messages.at(-1).content.includes("test.md:saved-value")
           ? "Leak"
           : "Clean"
         : text.includes("first-note") && text.includes("saved-value")

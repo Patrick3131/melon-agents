@@ -16,7 +16,6 @@ export type Installation = {
   legacyActivityRoots?: Record<string, string>;
   access?: Access;
   conversations?: {
-    workspaceView?: string;
     dashboardSession?(conversation: string): Promise<string | undefined>;
     identify(session: Session): string | undefined;
     describe(address: string): ChannelConversation | undefined;
@@ -24,6 +23,6 @@ export type Installation = {
     tool?(name: string, input: unknown, output: unknown): Pick<ToolInspection, "summary" | "request" | "result"> | undefined;
     participantText(text: string): string | undefined;
   };
-  views?: (mode: string) => { id: string; label: string; audience: string }[];
+  sharedWorkspace?: { id: string; label: string; audience: string };
   authenticate?: AuthFn<Request>;
 };
