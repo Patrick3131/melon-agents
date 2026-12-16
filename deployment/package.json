@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@melon/brand-partner": "*",
+    "@melon/linkedin-competitor-tracker": "*",
     "@melon/ad-destination-audit": "*",
     "@melon/agent-runtime": "*",
     "@melon/agent-contract": "*",

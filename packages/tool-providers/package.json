@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./ad-library": "./src/ad-library/index.ts",
     "./web": "./src/web/index.ts",
+    "./linkedin": "./src/providers/monid/linkedin.ts",
     "./research-web": "./src/research-web.ts",
     "./research": "./src/research/index.ts",
     "./discovery": "./src/discovery.ts"

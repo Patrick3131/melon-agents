@@ -29,13 +29,17 @@ Finish active audits before deploying the extension migration. In-flight workflo
 | Declared researchers and tasks | Continue with Eve’s task ID. Resolve instructions and tools from the same turn scope using [dynamic capabilities](https://eve.dev/docs/guides/dynamic-capabilities). Read evidence from recorded provider calls. | `test:eve-partner`, `test:eve-conversation` |
 | Dashboard cancellation | Melon owns run status outside Eve. Check it once at a time and use Eve cancellation for the affected turn or dedicated assessment session. | `run-cancellation.test.ts`, audit fixture |
 | Workflows, streams and selectors | `eve-delivery` supplies retry keys missing from the JS client via HTTP. Persist client state, reports, approvals, ownership, paid calls and redacted events. | Management and resume tests |
-| Channel inspection | Eve 1.11 reads known sessions without listing them. Index root references on `delivery.consumed` locally. Recheck access, then project a read-only snapshot with `sessions.attach` and `conversationOf`. | `conversations.test.ts`, signed Slack fixture |
-| Slack webhook and thread context | Bridge local Socket Mode, filter history and enforce team, user and channel access. | `reviews.test.ts`, `test:eve-partner` |
+| Channel inspection | Index root references on `delivery.consumed` locally. Recheck access, then project a read-only snapshot with `sessions.attach` and `conversationOf`. | `conversations.test.ts`, signed Slack fixture |
+| Slack webhook and thread context | Use shared `agentSlack` for every installation. Match the explicit mount before exposing a conversation, tool or workspace. Start a fresh thread when upgrading an untagged Slack session. Bridge local Socket Mode, filter history and enforce team, user and channel access. A mention starts a thread. For ordinary replies from authorized users in permitted channels, use Eve’s `isSubscribed()`, deferred status and Slack-only `no_reply`. | `reviews.test.ts`, `tracker-slack.mjs`, `test:eve-partner` |
 | Sandbox, file tools and hooks | Mount only the authorized directory at `/workspace/documents`. Verify write origin at the proxy. | `documents.test.ts`, proxy tests |
 | Research tools | [Providers](../packages/tool-providers/README.md) normalize sources and protect credentials. Enforce approvals outside prompts. | Provider and Brand Partner tests |
 | CLI and MCP | The standalone audit shares hosted execution code but has no dashboard or hosted document access. | `verify:agent`, `test:eve-audit` |
 
-Dynamic Eve 1.11 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible ID with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
+Dynamic Eve 1.16 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible ID with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
+
+## Recurring checks
+
+The tracker uses Eve’s [fixed schedule](https://eve.dev/docs/schedules) as a one-minute clock. It reads the shared installation schedule from SQL and only collects when due. A saved occurrence ID lets Slack delivery retry without buying the same data again. Eve’s [dynamic schedules](https://eve.dev/docs/dynamic-schedules) use a creator identity and require a provider for automatic self-hosted delivery. The built-in development provider has no background clock under `eve dev`. Keep the SQL timing adapter until those deployment requirements change.
 
 ## Large tool results
 

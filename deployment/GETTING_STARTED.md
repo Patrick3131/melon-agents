@@ -1,6 +1,8 @@
 # Run a Melon agent
 
-[Start the dashboard](#dashboard) for all hosted agents. Ad Destination Audit also supports CLI and MCP.
+[Start the dashboard](#dashboard) to inspect hosted agents. Ad Destination Audit also supports CLI and MCP. Brand Partnerships supports dashboard chat and [Slack](../agents/brand-partner/OPERATIONS.md).
+
+[LinkedIn Competitor Tracker](../agents/linkedin-competitor-tracker/OPERATIONS.md) runs through Slack. For a local installation, follow its Socket Mode instructions with a private root `.env` and `npm run dev`. The dashboard shows monitoring status and the shared focus. Collection requires Monid and can incur charges. The standalone CLI and MCP instructions below apply only to agents with a standalone package.
 
 ## Setup prompt for Claude or Codex
 

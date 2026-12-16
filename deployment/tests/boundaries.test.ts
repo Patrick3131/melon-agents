@@ -48,8 +48,9 @@ test("staging isolates the selected installation", () => {
       assert.ok(existsSync(join(app, "agent/instructions.ts")));
       assert.ok(existsSync(join(app, "src/execute.ts")), "Preserve the deployed workflow path");
       const id = entry.agent.definition.id;
-      for (const path of ["extensions/partner.ts", "channels/slack.ts"])
-        assert.equal(existsSync(join(app, "agent", path)), id === "brand-partner");
+      assert.equal(existsSync(join(app, "agent/channels/slack.ts")), id === "brand-partner");
+      assert.equal(existsSync(join(app, "agent/channels/tracker-slack.ts")), id === "linkedin-competitor-tracker");
+      assert.equal(existsSync(join(app, "agent/extensions/partner.ts")), id === "brand-partner");
       assert.equal(existsSync(join(app, "agent/instrumentation/assessment.ts")), id === "ad-destination-audit");
       assert.deepEqual(globSync("agent/extensions/*.ts", { cwd: app }), [
         "agent/extensions/" + entry.agent.eve?.mount + ".ts",
@@ -57,9 +58,16 @@ test("staging isolates the selected installation", () => {
       assert.deepEqual(globSync("agent/subagents/**/*.ts", { cwd: app }), []);
       assert.deepEqual(globSync("agent/tools/*.ts", { cwd: app }).sort(), [
         "agent/tools/files.ts",
+        "agent/tools/no_reply.ts",
       ]);
     } finally {
       rmSync(app, { recursive: true, force: true });
     }
   }
+});
+
+test("each installed Slack app has a separate Eve endpoint", () => {
+  const routes = installations.flatMap(entry => entry.slack ? [entry.slack().route] : []);
+  assert.equal(new Set(routes).size, routes.length);
+  assert.deepEqual(routes.sort(), ["/eve/v1/slack", "/eve/v1/slack/tracker"]);
 });

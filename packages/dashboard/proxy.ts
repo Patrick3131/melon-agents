@@ -15,7 +15,7 @@ async function forward(
         /^conversations\/[a-f0-9-]{36}$/.test(path) ||
         evidence ||
         /^runs\/[\w-]+\/(stream|event)$/.test(path) ||
-        /^catalog\/[\w-]+\/tools$/.test(path))
+        /^catalog\/[\w-]+\/(tools|status)$/.test(path))
     ) &&
     !(request.method === "POST" && /^runs\/[\w-]+\/resume$/.test(path)) &&
     !/^(catalog|runs(?:\/[\w-]+(?:\/(activity|cancel))?)?)$/.test(path)

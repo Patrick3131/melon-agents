@@ -1,10 +1,12 @@
 "use client";
 
-import type { AgentRole, Definition, ToolCatalog } from "@melon/agent-contract";
+import type { AgentRole, AgentStatus, Definition, ToolCatalog } from "@melon/agent-contract";
 import {
   Bot,
   Braces,
   Check,
+  Clock3,
+  ExternalLink,
   ChevronRight,
   ChevronDown,
   GitBranch,
@@ -19,13 +21,39 @@ import Link from "next/link";
 import { Fragment, useEffect, useId, useState } from "react";
 import { definitionHref } from "../../lib/utils";
 import { api } from "../../lib/api";
-import { Documents } from "../workspace/documents";
+import { Documents, WorkspaceSummary } from "../workspace/documents";
 import { Markdown } from "../markdown";
 import { ToolInputs, RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
-function JsonPanel({ label, value }: { label: string; value: unknown }) {
+function CopyButton({ text, label }: { text: string; label: string }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (copyState !== "copied") return;
+    const timer = setTimeout(() => setCopyState("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [copyState]);
+  return (
+    <button
+      type="button" aria-label={label}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopyState("copied");
+        } catch {
+          setCopyState("failed");
+        }
+      }}
+    >
+      {copyState === "copied" ? <Check size={13} /> : <Copy size={13} />}
+      <span aria-live="polite">
+        {copyState === "copied" ? "Copied" : copyState === "failed" ? "Retry copy" : "Copy"}
+      </span>
+    </button>
+  );
+}
+
+function JsonPanel({ label, value }: { label: string; value: unknown }) {
   const json = JSON.stringify(value, null, 2);
   return (
     <div className={styles.codePanel}>
@@ -34,22 +62,7 @@ function JsonPanel({ label, value }: { label: string; value: unknown }) {
           <Braces size={15} />
           {label}
         </span>
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(json);
-              setCopyState("copied");
-            } catch {
-              setCopyState("failed");
-            }
-          }}
-        >
-          {copyState === "copied" ? <Check size={13} /> : <Copy size={13} />}
-          <span aria-live="polite">
-            {copyState === "copied" ? "Copied" : copyState === "failed" ? "Retry copy" : "Copy"}
-          </span>
-        </button>
+        <CopyButton text={json} label={"Copy " + label} />
       </div>
       <pre tabIndex={0} aria-label={label + " JSON"}>
         <code>{json}</code>
@@ -238,6 +251,74 @@ function Schemas({ def }: { def: Definition }) {
   );
 }
 
+function scheduleLabel(cron: string) {
+  const daily = /^(\d+) (\d+) \* \* (\*|1-5|[0-6])$/.exec(cron);
+  const days = daily?.[3];
+  const label = days === "*" ? "Daily" : days === "1-5" ? "Weekdays" :
+    ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][Number(days)];
+  return daily ? label + " at " + daily[2].padStart(2, "0") + ":" + daily[1].padStart(2, "0") : cron;
+}
+
+function LiveStatus({ id }: { id: string }) {
+  const [status, setStatus] = useState<AgentStatus>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let controller: AbortController;
+    function refresh() {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      api<AgentStatus>("catalog/" + encodeURIComponent(id) + "/status", { signal })
+        .then(data => {
+          if (signal.aborted) return;
+          setStatus(data);
+          setFailed(false);
+        })
+        .catch(() => { if (!signal.aborted) setFailed(true); });
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+      clearInterval(timer);
+    };
+  }, [id]);
+  return (
+    <section>
+      {failed && <p role="status">Couldn’t refresh status. Reload to retry.</p>}
+      {!status && !failed && <p role="status">Loading status…</p>}
+      {status && <>
+        <h3 className={styles.statusHeading}>
+          {status.title} ({status.items.length})
+          <span>{status.state}</span>
+        </h3>
+        {status.items.map(item => (
+          <a key={item.description + ":" + item.href} href={item.href} target="_blank" rel="noreferrer" className={styles.statusItem}>
+            {item.label}<small>{item.description}</small><ExternalLink size={14} aria-hidden />
+          </a>
+        ))}
+        {status.schedules && <>
+          <h3>Schedule</h3>
+          {!status.schedules.length && <p className={styles.caption}>No recurring checks scheduled</p>}
+          {status.schedules.map(({ name, cron, timezone, next, last }) => {
+            const format = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "medium", timeStyle: "short" });
+            return <div key={name}>
+              <div className={styles.schedule} title={cron}>
+                {scheduleLabel(cron)} · {timezone}
+              </div>
+              <p className={styles.caption}>{name} · {next === null ? "Paused" : "Next check " + format.format(next)}
+                {last ? " · Last check " + format.format(last) : " · No checks yet"}</p>
+            </div>;
+          })}
+        </>}
+        {status.detail && <p className={styles.caption}>{status.detail}</p>}
+      </>}
+    </section>
+  );
+}
+
 function Detail({
   def,
   defs,
@@ -254,7 +335,7 @@ function Detail({
   const Icon = role?.kind === "delegate" ? GitBranch : workflow ? Workflow : Bot;
   const linkedAgents = defs.filter((item) => def.agentIds?.includes(item.id));
   const lead = def.roles?.find(item => item.kind === "lead");
-  const overview = !!def.roles?.length || (!workflow && !!linkedAgents.length);
+  const overview = !!def.channelOnly || !!def.roles?.length || (!workflow && !!linkedAgents.length);
   const tabId = (panel: string) => id + "-" + panel.replaceAll(" ", "-");
   const panels = role
     ? rolePanels(def, role)
@@ -266,7 +347,7 @@ function Detail({
         ...(def.hasProviderTools || def.capabilities?.length ? ["Tools"] : []),
         ...(!overview ? ["Instructions"] : []),
         ...(!overview || def.access?.length ? ["Access"] : []),
-        "Schemas",
+        ...(!def.channelOnly ? ["Schemas"] : []),
       ];
   const active = panels.find((panel) => tabHash(panel, role) === hash) ?? panels[0];
   function openPanel(panel: string) {
@@ -390,9 +471,24 @@ function Detail({
         )}
         {(active === "Overview" || (active === "Instructions" && !role)) && (
           <div className={styles.reading}>
+            {def.channelOnly && def.workspace && <WorkspaceSummary key={"workspace-" + def.id} agent={def.id} />}
+            {def.hasStatus && <LiveStatus key={def.id} id={def.id} />}
+            {!!def.schedules?.length && (
+              <section>
+                <h3>Schedule</h3>
+                {def.schedules.map(({ name, cron, timezone }) => (
+                  <div key={name} className={styles.schedule} title={cron}>
+                    <Clock3 size={15} aria-hidden />
+                    {def.schedules!.length > 1 && <span>{name}</span>}
+                    {scheduleLabel(cron)}
+                    {timezone && <small>{timezone}</small>}
+                  </div>
+                ))}
+              </section>
+            )}
             {def.instructions ? (
               <section>
-                <h3>{overview ? "How to use" : "Instructions"}</h3>
+                <h3>{def.channelOnly ? "Start in " + def.channelOnly.channel : overview ? "How to use" : "Instructions"}</h3>
                 <Markdown text={def.instructions} />
               </section>
             ) : (
@@ -403,6 +499,19 @@ function Detail({
                     : "Instruction text is unavailable for this agent."}
                 </p>
               )
+            )}
+            {def.channelOnly && (
+              <section>
+                <h3>Try a message</h3>
+                <div className={styles.examples}>
+                  {def.channelOnly.examples.map((text, i) => (
+                    <div key={text}>
+                      <span>{text}</span>
+                      <CopyButton text={text} label={"Copy message " + (i + 1)} />
+                    </div>
+                  ))}
+                </div>
+              </section>
             )}
             {!!def.roles?.length && (
               <section>
@@ -416,9 +525,9 @@ function Detail({
                     </a>
                   ))}
                 </div>
-                <p className={styles.caption}>
+                {!def.channelOnly && <p className={styles.caption}>
                   Open a run’s <strong>Execution</strong> tab to see who took part.
-                </p>
+                </p>}
               </section>
             )}
             {!workflow && !!linkedAgents.length && (

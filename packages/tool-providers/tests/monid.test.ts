@@ -258,3 +258,15 @@ test("social tools bind only inspected fields and preserve public citations", as
     assert.equal(result.rows[0].excerpt, excerpt);
   }
 });
+
+test("rate-limited polling retries only the GET, never the paid run", async () => {
+  const methods: string[] = [];
+  const client = monid(config, undefined, async (_, options) => {
+    methods.push(String(options?.method));
+    if (methods.length === 1) return Response.json({runId:"x"}, {status:202});
+    if (methods.length === 2) return new Response(null, {status:429, headers:{"Retry-After":"1"}});
+    return completed({ok:true});
+  });
+  assert.deepEqual(await client.run("anyapi", "/test", {}), {ok:true});
+  assert.deepEqual(methods, ["POST","GET","GET"]);
+});

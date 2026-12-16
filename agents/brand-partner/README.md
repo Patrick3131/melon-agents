@@ -22,7 +22,7 @@ Open **Workspace** to see saved findings and source material. In a later thread,
 
 ## From a creator to a meeting
 
-Try this fictional conversation in Slack. Mention **Brand Partner** on each turn.
+Try this fictional conversation in Slack. Mention **Brand Partner** once, then reply in the thread.
 
 > Laura films her bike commute. Find three brands advertising bike bags in Germany and link their ads. What could she show that the ads leave out?
 
@@ -57,7 +57,7 @@ In this fictional example, the brand features a waterproof pack in UK ads and a 
 - **Meeting prep** · “What are they promoting lately? Which creator posts disclose paid partnerships, and what should we ask on the call?”
 - **Outreach** · “Find the UK partnerships lead. A public LinkedIn profile or official application page works if there’s no published work email.”
 
-Mention the app in the same channel thread to revisit research or refine a draft. You send the outreach.
+Reply in the same channel thread to revisit research or refine a draft. You send the outreach.
 
 ## Optional extensions
 

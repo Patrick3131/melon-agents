@@ -1,1 +1,4 @@
-export { default } from "@melon/brand-partner/host/slack";
+import { agentSlack } from "@melon/agent-runtime/slack-channel";
+import { partnershipConfig } from "@melon/brand-partner/host/config";
+
+export default agentSlack(partnershipConfig, "partner");

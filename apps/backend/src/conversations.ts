@@ -126,7 +126,7 @@ export async function inspectChannel(
     const { view, messages } = snapshot;
     const result: InspectedConversation = {
       ...entry.info,
-      workspaceView: entry.installation?.sharedWorkspace?.id,
+      workspaceView: entry.installation.sharedWorkspace?.id,
       agentId: String(row.agent),
       busy: !!activeTurn(view),
       control: turnControl(view),

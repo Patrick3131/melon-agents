@@ -1,3 +1,4 @@
+import { partnerSession } from "./access";
 import { createHash } from "node:crypto";
 import { defineTool, defineDynamic, offloadContent } from "eve/tools";
 import { recordedResearch, research, researchOutput, transcriptOutput, researchScope } from "./research";
@@ -17,7 +18,7 @@ async function reserve(key: string) {
 
 export function specialistTools(role: Role) {
   return defineDynamic((ctx) => {
-    if (!ctx.session.parent || !ctx.turn) return null;
+    if (!partnerSession(ctx.session) || !ctx.session.parent || !ctx.turn) return null;
     const conversation = ctx.session.parent.sessionId;
     const turn = ctx.turn;
     const { tools, singleAd } = researchScope(role, turn);

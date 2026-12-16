@@ -1,0 +1,44 @@
+{
+  "name": "@melon/linkedin-competitor-tracker",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
+    "lint": "eslint .",
+    "build": "eve extension build",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
+    },
+    "./definition": "./definition.ts",
+    "./host/*": "./host/*.ts",
+    "./tools": {
+      "types": "./dist/tools/index.d.ts",
+      "default": "./dist/tools/index.mjs"
+    }
+  },
+  "dependencies": {
+    "@melon/agent-contract": "*",
+    "@melon/agent-runtime": "*",
+    "@melon/tool-providers": "*",
+    "zod": "4.6.7"
+  },
+  "description": "Track participation on watched LinkedIn posts in Slack.",
+  "peerDependencies": {
+    "eve": "*"
+  },
+  "eve": {
+    "extension": {
+      "source": "./agent",
+      "dist": "./dist/extension"
+    }
+  },
+  "devDependencies": {
+    "eve": "1.16.0"
+  }
+}

@@ -1,6 +1,6 @@
 import { assignment, tool } from "./inspection";
 import { slackConversations } from "@melon/agent-runtime/slack";
-import { partnershipConfig, startLocal } from "./config";
+import { partnershipConfig } from "./config";
 import { brandPartner } from "../definition";
 import { authenticate } from "./partnership-auth";
 import { access, sharedWorkspace } from "./workspace";
@@ -14,9 +14,10 @@ export function install(sql: Host["sql"]): Installation {
       const { runPartner } = await import("./partnership");
       return runPartner(request, context, sql);
     }),
+    slack: partnershipConfig,
     access, sharedWorkspace, layout,
     conversations: {
-      ...slackConversations(partnershipConfig), assignment, tool,
+      ...slackConversations(partnershipConfig, "partner"), assignment, tool,
       async dashboardSession(conversation) {
         const [row] = await sql(`SELECT w.session_id FROM partner_work w
           JOIN melon_turns t ON t.run_id=w.id
@@ -27,7 +28,6 @@ export function install(sql: Host["sql"]): Installation {
         return JSON.parse(value).sessionId;
       },
     },
-    dev: startLocal,
     authenticate: async request => authenticate(request.headers.get("authorization")),
   };
 }

@@ -114,9 +114,11 @@ async function start() {
       OPENAI_COMPATIBLE_MODEL: "fixture",
       OPENAI_COMPATIBLE_CONTEXT_WINDOW: "16000",
       OPENAI_COMPATIBLE_API_KEY: "fixture",
-      SLACK_BOT_TOKEN: "",
-      SLACK_APP_TOKEN: "",
-      SLACK_SIGNING_SECRET: "",
+      PARTNER_SLACK_BOT_TOKEN: "",
+      PARTNER_SLACK_APP_TOKEN: "",
+      TRACKER_SLACK_APP_TOKEN: "",
+      TRACKER_SLACK_BOT_TOKEN: "",
+      PARTNER_SLACK_SIGNING_SECRET: "",
     },
   });
   for (let n = 0; n < 150; n++) {

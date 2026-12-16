@@ -36,7 +36,7 @@ import { groupRuns, type RunSummary } from "../../lib/history";
 type Options = {
   sessionId?: string;
   title?: string;
-  recipient: { name: string; description?: string };
+  recipient: { name: string; description?: string; channelOnly?: { channel: string } };
   recipients?: { name: string; href: string }[];
   sessionBase?: string;
   baseUrl?: string;
@@ -428,6 +428,11 @@ export function ChatSurface({
               <button className="result-link" onClick={() => retryHistory(n => n + 1)}>Retry</button>
             </p>
           )}
+          {recipient.channelOnly && !recent.length && !historyFailed && (
+            <p className="chat-recents" role="status">
+              {refreshing ? "Loading chats…" : "No visible chats yet."}
+            </p>
+          )}
           {recent.length > 0 && (
             <ConversationList
               rows={recent}
@@ -452,8 +457,9 @@ export function ChatSurface({
             {turnControl}
             {accessHref && <a href={accessHref}>View access</a>}
             <a href={newSessionHref}>
-              <Plus size={16} />
-              New chat
+              {recipient.channelOnly
+                ? <><MessageSquare size={16} /> All chats</>
+                : <><Plus size={16} /> New chat</>}
             </a>
           </div>
           <nav className="chat-tabs" aria-label="Session views">

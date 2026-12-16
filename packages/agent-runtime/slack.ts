@@ -3,31 +3,34 @@ import type { Installation } from "./host";
 export function slackConversations(
   config: () => {
     team?: string;
-    users: string[];
-    channels: string[];
+    users: string[] | "channel";
+    channels?: string[];
   },
+  mount: string,
 ): NonNullable<Installation["conversations"]> {
   return {
     identify(session) {
       const caller = session.auth.current;
       if (caller?.authenticator !== "slack-webhook") return;
+      if (caller.attributes.melonMount !== mount) return;
       const { team_id, channel_id, thread_ts, user_id } = caller.attributes;
       if (caller.principalId !== `slack:${team_id}:${user_id}`) return;
       return [team_id, channel_id, thread_ts, user_id].join("/");
     },
     describe(address) {
-      const match =
-        /^(T[A-Z0-9]+)\/([CDG][A-Z0-9]+)\/(\d{10}\.\d{1,9})\/([UW][A-Z0-9]+)$/.exec(
-          address,
-        );
+      const match = /^(T[A-Z0-9]+)\/([CDG][A-Z0-9]+)\/(\d{10}\.\d{1,9})\/([UW][A-Z0-9]+)$/.exec(
+        address,
+      );
       if (!match) return;
       const [, team, channel, thread, user] = match;
       const cfg = config();
       const dm = channel!.startsWith("D");
       if (
         team !== cfg.team ||
-        !cfg.users.includes(user!) ||
-        (dm ? cfg.users.length !== 1 : !cfg.channels.includes(channel!))
+        (cfg.users !== "channel" && !cfg.users.includes(user!)) ||
+        (dm
+          ? cfg.users === "channel" || cfg.users.length !== 1
+          : cfg.channels !== undefined && !cfg.channels.includes(channel!))
       )
         return;
       return {

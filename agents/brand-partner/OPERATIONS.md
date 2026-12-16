@@ -11,19 +11,19 @@ The coordinator sends a public question directly to a creator, brand or contact 
 ## Run locally
 
 1. Follow [dashboard setup](../../deployment/GETTING_STARTED.md#dashboard) and configure [research providers](../../packages/tool-providers/README.md#research-specialists). Use a private root `.env`. Brand Partner runs in the shared backend.
-2. Install the [Slack manifest](slack-manifest.json). Set `SLACK_BOT_TOKEN`, an app-level `SLACK_APP_TOKEN` with `connections:write`, and a random local `SLACK_SIGNING_SECRET` shared by the Socket Mode bridge and Eve.
-3. Set `PARTNER_SLACK_TEAM` to the workspace ID. List approved member IDs in `PARTNER_SLACK_USERS`, separated by commas. For channels, invite the app and add internal channel IDs to `PARTNER_SLACK_CHANNELS`. Leave blank for DMs only.
+2. Install the [Slack manifest](slack-manifest.json). Set `PARTNER_SLACK_BOT_TOKEN`, an app-level `PARTNER_SLACK_APP_TOKEN` with `connections:write`, and a random local `PARTNER_SLACK_SIGNING_SECRET` shared by the Socket Mode bridge and Eve.
+3. Set `PARTNER_SLACK_TEAM` to the workspace ID. List approved member IDs in `PARTNER_SLACK_USERS`, separated by commas. Invite the app to any internal channel. Add a channel ID to `PARTNER_SLACK_CHANNELS` only when the channel is trusted for shared agency files, roster grants and dashboard inspection. Approved users retain their DM permissions.
 4. Run `npm ci` and `npm run dev`. Restart after configuration changes. Roster settings are optional.
 
 ## Slack delivery
 
-Use one connection per app. The development backend starts Socket Mode on port 3211. For a separately started local backend, run `npm run slack`. Remove `SLACK_APP_TOKEN` and restart to pause delivery. Revoke tokens or uninstall to disconnect.
+Use one connection per app. The development backend starts Socket Mode on port 3211. For a separately started local backend, run `npm run slack`. Remove `PARTNER_SLACK_APP_TOKEN` and restart to pause delivery. Revoke tokens or uninstall to disconnect.
 
 For direct HTTPS webhooks, disable Socket Mode, use Slack's actual signing secret and route events and interactions to `/eve/v1/slack`. Keep the dashboard and other Eve routes private.
 
-The manifest grants mentions, replies, DM history and private-channel history (`groups:history`). Eve loads up to 20 authorized human messages since the previous reply when available. For public-channel threads, add [`channels:history`](https://docs.slack.dev/reference/methods/conversations.replies/). Reinstall the app after changing scopes.
+Eve loads up to 20 authorized human messages since the previous reply when available.
 
-Eve keeps one session per Slack thread. Mention the app on every channel follow-up. Include exact quotes when history is unavailable. The same speaker can continue a specialist task. A new speaker gets a separate researcher.
+Eve keeps one session per Slack thread. Mention once to start, then reply in the same thread. Include exact quotes when history is unavailable. The same speaker can continue a specialist task. A new speaker gets a separate researcher.
 
 ## Inspect Slack conversations
 
@@ -86,3 +86,7 @@ After building, run these optional model-backed checks from `apps/backend`. Slac
 node --env-file=../../.env ../../agents/brand-partner/scripts/test-partner-slack.mjs
 npm run eval -- signing partnership clarification meeting discovery shortlist --max-concurrency 1 --timeout 180000
 ```
+
+## Slack thread replies
+
+Use the shared Slack adapter. Enable both `message.channels` and `message.groups` under bot events and grant `channels:history` and `groups:history` alongside `app_mention` and `app_mentions:read`. Reinstall the app after changing scopes. Slack can deliver messages from channels the app joins. Restrict membership to trusted channels. Approved users can follow up in any internal channel thread with an active Eve session. Access to shared files and dashboard inspection still requires a trusted channel. Eve defers visible status and can end a side conversation turn silently with `no_reply`. Start a new conversation with a mention.

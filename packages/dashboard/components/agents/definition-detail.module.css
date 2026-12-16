@@ -702,3 +702,62 @@
   .detail[data-pinned] .intro > :is(p, .meta) { display: none; }
   .detail[data-pinned] .content { padding-block: 10px; }
 }
+
+.examples {
+  border-radius: var(--panel-radius);
+  background: var(--soft);
+  margin-top: 10px;
+}
+.examples > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 10px 12px 10px 16px;
+  gap: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.examples > div + div { border-top: 1px solid var(--border); }
+.examples button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  color: var(--accent);
+  border-radius: var(--control-radius);
+  font-size: 13px;
+  cursor: pointer;
+}
+.examples button:hover { background: var(--tint); }
+.examples button:focus-visible { outline: 2px solid var(--ring); }
+
+.statusHeading, .statusItem, .schedule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.statusHeading span, .statusItem small, .schedule small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.statusHeading span {
+  margin-left: auto;
+  background: var(--soft);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.statusItem {
+  color: var(--accent);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.statusItem:hover { text-decoration: underline; }
+.statusItem small { margin-left: auto; }
+.schedule {
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 8px;
+}

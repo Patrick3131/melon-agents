@@ -5,6 +5,9 @@ import { historyQuery, runHistory } from "../../src/runs/history";
 import { channelList, inspectChannel, controlChannel } from "../../src/conversations";
 import { workspaceRequest } from "../../src/workspace/api";
 import { mountedName } from "@melon/agent-contract/eve";
+import { installations } from "../../src/installation";
+import { workbenchMode } from "../../src/config";
+import { sql } from "../../src/store";
 import { publicDefinition } from "../../src/eve-catalog";
 import { catalog, recordedAgent } from "../../src/catalog";
 import { recoverReport } from "../../src/runs/reviews";
@@ -34,8 +37,22 @@ export default defineChannel({
     GET("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     POST("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     GET("/api/catalog", async () =>
-      json(await Promise.all(Array.from(catalog.values(), publicDefinition))),
+      json(await Promise.all(installations.map(async ({ agent, status, sharedWorkspace }) => ({
+        ...await publicDefinition(agent),
+        ...(sharedWorkspace?.document ? { workspace: true } : {}),
+        hasStatus: !!status,
+      })))),
     ),
+    GET("/api/catalog/:id/status", async (_req, { params }) => {
+      if (!["private", "local"].includes(workbenchMode() ?? "")) return missing();
+      const entry = installations.find(({ agent }) => agent.definition.id === params.id);
+      if (!entry?.status) return missing();
+      try {
+        return json(await entry.status(sql));
+      } catch {
+        return json({ error: "Status unavailable" }, 503);
+      }
+    }),
     GET("/api/catalog/:id/tools", async (req, { params }) => {
       const agent = catalog.get(params.id!);
       if (!agent) return json({ error: "Definition unavailable" }, 404);
@@ -58,8 +75,8 @@ export default defineChannel({
     }),
     GET("/api/conversations", async req=>{
       const agent=catalog.get(new URL(req.url).searchParams.get("agent") ?? "")?.definition;
-      if (!agent?.conversation) return missing();
-      const rows = await listConversations(agent.id,agent.conversation.field);
+      if (!agent?.conversation && !agent?.channelOnly) return missing();
+      const rows = agent.conversation ? await listConversations(agent.id,agent.conversation.field) : [];
       const channels = await channelList(req, agent.id);
       return json([...rows, ...channels].sort((a,b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,200));
     }),
@@ -174,6 +191,8 @@ export default defineChannel({
         return json({ error: "Expected launch ID, agent and input" }, 400);
       const agent = catalog.get(body.data.agent);
       if (!agent) return json({ error: "Unknown agent" }, 404);
+      if (agent.definition.channelOnly)
+        return json({ error: "Start this agent in " + agent.definition.channelOnly.channel + "." }, 422);
       let input;
       try {
         input = agent.validate(body.data.input);

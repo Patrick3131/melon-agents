@@ -220,7 +220,7 @@ test("Slack DMs and channels share writable research without sharing private tra
     authenticator: "slack-webhook",
     principalType: "user" as const,
     principalId: "slack:T1:" + user,
-    attributes: { user_id: user, channel_id: channel, thread_ts: "1797204100.123456" },
+    attributes: { melonMount: "partner", team_id: "T1", user_id: user, channel_id: channel, thread_ts: "1797204100.123456" },
   });
   const resolve = (channel: string, user?: string) =>
     workspaceGrant({
@@ -230,6 +230,15 @@ test("Slack DMs and channels share writable research without sharing private tra
         initiator: caller(channel, user),
       },
     });
+  for (const mount of [undefined, "tracker", "unknown"]) {
+    const member = caller("D1");
+    const attributes: Record<string, string> = { ...member.attributes };
+    if (mount) attributes.melonMount = mount;
+    else delete attributes.melonMount;
+    const current = { ...member, attributes };
+    assert.equal(await workspaceGrant({ id: "test", auth: { current, initiator: current } }), null);
+    assert.throws(() => rosterScope(current), /Unapproved/);
+  }
   const solo = await resolve("D1");
   assert.ok(solo?.writable);
   assert.equal(solo.audience, "agency");
@@ -263,7 +272,8 @@ test("Slack DMs and channels share writable research without sharing private tra
   assert.equal(rosterScope(caller("D1")).root, rosterScope(caller("C1")).root);
   assert.deepEqual(rosterScope(caller("C1")).lists, ["team"]);
   assert.deepEqual(rosterScope(caller("D1")).lists, ["private"]);
-  await assert.rejects(resolve("C2"), /Unapproved/);
+  assert.ok(!(await resolve("C2")));
+  assert.deepEqual(rosterScope(caller("C2")).lists, []);
   await assert.rejects(resolve("C1", "U3"), /Unapproved/);
   process.env.PARTNER_SLACK_TEAM = "T2";
   await assert.rejects(resolve("C1"), /Unapproved/);

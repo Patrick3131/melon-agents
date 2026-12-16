@@ -12,6 +12,7 @@ Automate a recurring check. Review the evidence, see what the agent couldn’t v
 | --- | --- | --- |
 | [Ad destination audit](agents/ad-destination-audit/README.md) | Advertiser domains | Active Meta ads that lead to missing pages, unavailable products or mismatched offers. [See an example report](agents/ad-destination-audit/README.md#example-report). |
 | [Brand Partnerships](agents/brand-partner/README.md) | A creator profile, brand name or inbound offer in Slack or the dashboard | A fit assessment, contact options, meeting questions or an editable pitch. [See an example pitch](agents/brand-partner/README.md#example-pitch). |
+| [LinkedIn Competitor Tracker](agents/linkedin-competitor-tracker/README.md) | LinkedIn profiles or company pages and an optional monitoring focus | A Slack summary of new and returning participants, with links to the posts they engaged with. |
 
 ## Get started
 

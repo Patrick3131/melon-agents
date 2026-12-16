@@ -166,6 +166,9 @@ export function projectEve(
   }
   return {
     ...def,
+    schedules: (info.schedules ?? [])
+      .filter(s => !options.mount || s.name === options.mount || s.name.startsWith(prefix))
+      .map(({ name, cron, timezone }) => ({ name, cron, timezone })),
     roles,
     workspace:
       !!workspaceTools &&

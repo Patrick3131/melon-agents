@@ -28,6 +28,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       ({ agent: installed }) => installed.definition.id === agent,
     );
     const shared = entry?.sharedWorkspace;
+    const doc = shared?.document;
     const id = params.get("view");
     if (!id && !write) {
       if (shared) {
@@ -36,6 +37,8 @@ export async function workspaceRequest(request: Request, agent: string) {
           viewer: "Dashboard",
           writable: true,
           sharedView: id,
+          fixedFile: doc?.file, maxLength: doc?.maxLength,
+          label: doc?.label, hint: doc?.hint,
           views: [{ id, label }],
         });
       }
@@ -76,12 +79,17 @@ export async function workspaceRequest(request: Request, agent: string) {
         : null;
     };
     const store = documents(authorize);
-    if (!(await authorize())) throw new DocumentError(403);
+    const grant = await authorize();
+    if (!grant) throw new DocumentError(403);
+    if (doc) {
+      if (params.has("file") && params.get("file") !== doc.file) throw new DocumentError(403);
+      await store.initialize({[doc.file]: ""});
+    }
     if (["activity", "history", "revision"].some((key) => params.has(key)))
       throw new DocumentError(400);
     let result;
     if (
-      !write &&
+      !doc && !write &&
       !params.has("file") &&
       !params.get("q") &&
       !Number(params.get("offset"))
@@ -91,9 +99,14 @@ export async function workspaceRequest(request: Request, agent: string) {
     if (write) {
       const body = await request.text();
       if (body.length > 6 * 1024 * 1024) throw new DocumentError(413);
-      result = await store.save(JSON.parse(body));
+      const input = JSON.parse(body);
+      if (doc && input?.path !== doc.file) throw new DocumentError(403);
+      if (doc && input?.body?.length > doc.maxLength) throw new DocumentError(413);
+      result = await store.save(input);
     } else if (params.has("file")) {
       result = await store.read(params.get("file")!);
+    } else if (doc) {
+      result = [{path: doc.file}];
     } else {
       result = await store.list({
         query: params.get("q") ?? undefined,

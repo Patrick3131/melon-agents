@@ -35,7 +35,7 @@ function inspect() {
 }
 
 export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult) {
-  return project(def, options, info, workspaceTools);
+  return project(def, options, info, def.workspace === false ? undefined : workspaceTools);
 }
 
 export async function publicDefinition(agent: Agent): Promise<Definition> {

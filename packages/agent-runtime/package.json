@@ -8,7 +8,9 @@
     ".": "./index.ts",
     "./assessment": "./assessment/invoke.ts",
     "./slack": "./slack.ts",
+    "./slack-channel": "./slack-channel.ts",
     "./host": "./host.ts",
+    "./schedules": "./schedules.ts",
     "./assessment-instrumentation": "./assessment/instrumentation.ts",
     "./assessment-tools": "./assessment/tools.ts",
     "./workspace": "./workspace.ts",
@@ -24,10 +26,11 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.105",
-    "ai": "7.1.5",
     "@melon/agent-contract": "*",
+    "ai": "7.1.5",
+    "cron-parser": "^5.10.7",
     "eve": "1.16.0",
-    "zod": "4.6.7",
-    "just-bash": "3.6.4"
+    "just-bash": "3.6.4",
+    "zod": "4.6.7"
   }
 }

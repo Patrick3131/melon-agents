@@ -298,3 +298,5 @@
     max-width: 100%;
   }
 }
+
+.layout[data-single] { grid-template-columns: minmax(0, 1fr); }

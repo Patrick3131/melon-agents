@@ -14,11 +14,13 @@ export const access: Access = session => {
   if (!caller) return null;
   if (caller.authenticator === "workbench-resume") {
     const address = String(caller.attributes.address);
-    if (!slackConversations(partnershipConfig).describe(address)) return null;
+    if (!slackConversations(partnershipConfig, "partner").describe(address)) return null;
     return { audience: sharedWorkspace.audience, author: "local-operator", writable: true };
   }
   if (caller.authenticator === "slack-webhook") {
-    const { user } = slackMember(caller);
+    if (caller.attributes.melonMount !== "partner") return null;
+    const { user, channel, dm, config } = slackMember(caller);
+    if (!dm && !config.channels.includes(channel)) return null;
     return {
       audience: sharedWorkspace.audience,
       author: (session.parent ? "specialist/" : "coordinator/") + user,

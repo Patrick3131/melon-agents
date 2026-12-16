@@ -14,5 +14,7 @@ process.env.WORKFLOW_LOCAL_BASE_URL ??= "http://127.0.0.1:" + port;
 process.env.NODE_OPTIONS = localRecoveryOptions(process.env);
 const { installations } = await import("../src/installation.ts");
 for (const entry of installations) void entry.dev?.(port);
+if (port === "3211" && installations.some(entry => entry.slack?.().appToken))
+  void import("../../../scripts/slack.mjs").catch(() => console.warn("Slack is offline. Check local credentials."));
 process.argv = [process.execPath, cliPath, "start", "--host", "127.0.0.1", "--port", port];
 await import(cli.href);

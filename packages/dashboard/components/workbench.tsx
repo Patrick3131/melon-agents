@@ -68,8 +68,9 @@ export default function Workbench({
     setFocusEvent(focus);
     setTab("Activity");
   }
-  const conversational = defs?.filter((d) => d.conversation) ?? [];
-  const jobs = defs?.filter((d) => !d.conversation) ?? [];
+  const conversational = defs?.filter((d) => d.conversation || d.channelOnly) ?? [];
+  const jobs = defs?.filter((d) => !d.conversation && !d.channelOnly) ?? [];
+  const activeDefinition = selected ? defs?.find(d => d.id === selected) : defs?.find(d => d.kind !== "workflow");
   const isChat = (row: RunSummary) => conversational.some(d => d.id === row.agentId);
   const isRuns = section === "runs";
   const history = useRunHistory(isRuns, rev, pagedHistory, isChat,
@@ -256,10 +257,11 @@ export default function Workbench({
               "Agents"
             )}
           </h1>
-          {!isRuns &&
-          chat &&
-          (selected ?? defs?.find((d) => d.kind !== "workflow")?.id) ===
-            chat.id ? (
+          {!isRuns && activeDefinition?.channelOnly ? (
+            <Button asChild>
+              <Link href={"/chat/" + activeDefinition.id}>View {activeDefinition.channelOnly.channel} chats</Link>
+            </Button>
+          ) : !isRuns && chat && activeDefinition?.id === chat.id ? (
             <Button asChild>
               <Link href={"/chat/" + chat.id}>New chat</Link>
             </Button>

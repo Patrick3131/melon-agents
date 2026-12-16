@@ -55,7 +55,17 @@ export function reviewFailure(error: unknown): ReviewFailure {
   return error instanceof ReviewError ? error.reason : "review";
 }
 
+export interface AgentStatus {
+  schedules?: { name: string; cron: string; timezone: string; next: number | null; last?: number }[];
+  title: string;
+  state: string;
+  detail?: string;
+  items: { label: string; href: string; description?: string }[];
+}
+
 export interface Definition {
+  schedules?: { name: string; cron: string; timezone?: string }[];
+  hasStatus?: boolean;
   conversation?: { field: string; placeholder: string };
   catalogNotice?: string;
   workspace?: boolean;
@@ -70,6 +80,8 @@ export interface Definition {
   outputSchema: FieldSchema;
   example: Json;
   entryPoints?: EntryPoint[];
+  /** Agents that can only be used through their registered channel. */
+  channelOnly?: { channel: string; examples: string[] };
   roles?: AgentRole[];
   capabilities?: Capability[];
   access?: { resource: string; actor: string; actions: string; scope: string; status: string }[];

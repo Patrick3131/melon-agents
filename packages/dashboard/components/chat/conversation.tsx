@@ -149,7 +149,7 @@ export function Conversation({
     markChanged(false);
     refresh(n => n + 1);
   }, [changed, refreshing]);
-  if (agent?.conversation && inspection && id) {
+  if (agent && inspection && id) {
     const { source, label, messages, externalUrl, metrics, busy, control } = inspection;
     const stopping = control?.action === "stop";
     async function changeTurn() {
@@ -258,6 +258,22 @@ export function Conversation({
           );
         })}
       </ChatSurface>
+    );
+  }
+  if (agent?.channelOnly && !id) {
+    return (
+      <ChatSurface
+        title={title}
+        agentsHref="/agents"
+        runsHref="/runs"
+        newSessionHref={"/chat/" + agent.id}
+        agentId={agent.id}
+        recipient={agent}
+        recipients={choices.map(d => ({ name: d.name, href: "/chat/" + d.id }))}
+        subject=""
+        status="idle"
+        composer={<p className="chat-intro">Start or continue a thread in {agent.channelOnly.channel}. Open a chat here to review messages and activity.</p>}
+      >{null}</ChatSurface>
     );
   }
   if (!agent?.conversation || (id && !last))

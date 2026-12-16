@@ -1,8 +1,15 @@
 export function partnershipConfig() {
+  const botToken = process.env.PARTNER_SLACK_BOT_TOKEN;
+  const signingSecret = process.env.PARTNER_SLACK_SIGNING_SECRET;
   return {
+    threadHistory: true,
+    route: "/eve/v1/slack",
+    appToken: process.env.PARTNER_SLACK_APP_TOKEN,
+    botToken,
+    signingSecret,
     simulator:
-      process.env.SLACK_BOT_TOKEN === "xoxb-local-simulation" &&
-      process.env.SLACK_SIGNING_SECRET === "local-simulation-only" &&
+      botToken === "xoxb-local-simulation" &&
+      signingSecret === "local-simulation-only" &&
       /^\d{4,5}$/.test(process.env.PARTNER_SIMULATOR_PORT ?? "")
         ? "http://127.0.0.1:" + process.env.PARTNER_SIMULATOR_PORT + "/api/"
         : undefined,
@@ -16,11 +23,4 @@ export function partnershipConfig() {
       .split(",")
       .filter(Boolean),
   };
-}
-
-export async function startLocal(port: string) {
-  if (process.env.SLACK_APP_TOKEN && process.env.PARTNER_SLACK_TEAM && port === "3211") {
-    const bridge = new URL("../scripts/slack.mjs", import.meta.url);
-    await import(bridge.href).catch(() => console.warn("Slack is offline. Check local credentials."));
-  }
 }
