@@ -1,22 +1,11 @@
-import { defineDynamic, type ToolContext } from "eve/tools";
-import bash from "eve/tools/bash";
-import read_file from "eve/tools/read_file";
-import write_file from "eve/tools/write_file";
-import edit_file from "eve/tools/edit_file";
-import glob from "eve/tools/glob";
-import grep from "eve/tools/grep";
+import type { defineDynamic, ToolContext } from "eve/tools";
+import { sandboxTools as workspaceTools } from "@melon/agent-runtime/sandbox-tools";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
 import { directoryFor } from "./documents";
 import type { WorkspaceResolver } from "./session";
 
-export const workspaceTools = {
-  bash,
-  read_file,
-  write_file,
-  edit_file,
-  glob,
-  grep,
-};
+export { workspaceTools };
+const { read_file, glob, grep } = workspaceTools;
 type Session = Parameters<WorkspaceResolver>[0];
 async function permission(resolve: WorkspaceResolver, session: Session) {
   const grant = await resolve(session);
@@ -50,10 +39,6 @@ export async function checked<T>(
   } finally {
     await check();
   }
-}
-
-export function scopedTools(resolve: WorkspaceResolver) {
-  return defineDynamic(fileResolver(resolve));
 }
 
 export function fileResolver(

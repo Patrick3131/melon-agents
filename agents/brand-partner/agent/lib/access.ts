@@ -6,5 +6,5 @@ export function partnerSession(session: Pick<HookContext["session"], "auth" | "i
   if (isAssessment(session)) return false;
   if (!caller) return true;
   if (caller.authenticator === "slack-webhook") return caller.attributes.melonMount === "partner";
-  return caller.authenticator === "partner" || caller.authenticator === "workbench-resume";
+  return caller.authenticator === "partner" || (caller.authenticator === "workbench-operator" && caller.attributes.melonMount === "partner");
 }

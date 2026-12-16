@@ -1,5 +1,5 @@
 import type { HookContext } from "eve/hooks";
-import type { Agent, AgentStatus, Assignment, ChannelConversation, ToolInspection } from "@melon/agent-contract";
+import type { Agent, AgentStatus, ResultTable, Assignment, ChannelConversation, ToolInspection } from "@melon/agent-contract";
 import type { AuthFn } from "eve/channels/auth";
 
 export type Query = (statement: string, args?: (string | number)[]) => Promise<Record<string, unknown>[]>;
@@ -17,6 +17,9 @@ export type WorkspaceFiles = {
 
 export type Installation = {
   agent: Agent;
+  scheduleTool?: string;
+  scheduling?: Agent["definition"]["scheduling"];
+  results?: (sql: Query) => Promise<ResultTable[]>;
   status?: (sql: Query) => Promise<AgentStatus>;
   slack?: () => {
     team?: string;
@@ -36,6 +39,8 @@ export type Installation = {
   legacyActivityRoots?: Record<string, string>;
   access?: Access;
   conversations?: {
+    toolLabels?: Record<string, string>;
+    dashboardChat?: boolean;
     dashboardSession?(conversation: string): Promise<string | undefined>;
     identify(session: Session): string | undefined;
     describe(address: string): ChannelConversation | undefined;

@@ -31,6 +31,8 @@
     "./installation": "./src/installation.ts",
     "./documents": "./src/workspace/documents.ts",
     "./workspace-access": "./src/workspace/access.ts",
+    "./scheduled-tools": "./src/scheduled-tools.ts",
+    "./config": "./src/config.ts",
     "./store": "./src/store.ts",
     "./workspace-host": "./src/workspace/host.ts"
   }

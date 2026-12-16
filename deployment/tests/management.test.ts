@@ -130,7 +130,8 @@ test("progress excludes setup and separates completed, failed and running work",
   const id = "progress";
   await reserve(id, "audit", "Audit", "1", {}, 5);
   await claim(id, "workflow");
-  const spec = { unit: "pages", help: "Test", setupLabels: ["Setup"] };
+  await saveEvent(id, { id: "run", title: "Old run", data: { setupLabels: ["Setup"] } });
+  const spec = { unit: "pages", help: "Test", setupCount: 1 };
   assert.equal((await progressFor((await readRun(id))!, spec)).discovering, true);
   await saveEvent(id, { id: "discovery-0", title: "Discovery" });
   for (const [index, title] of ["Setup", "Page", "Review failed: Page"].entries())
@@ -178,5 +179,27 @@ test("actor traces and private checkpoints never count as completed tasks",async
   const result=(await readRun(run))!;
   assert.equal(result.done,0);
   assert.equal((await events(run)).length,2);
-  assert.equal((await progressFor(result,{unit:"notes",help:"",setupLabels:[]})).running,0);
+  assert.equal((await progressFor(result,{unit:"notes",help:"",setupCount:0})).running,0);
+});
+
+test("progress uses recorded phases and outcomes even when titles suggest the opposite", async () => {
+  const { reserve, claim, saveEvent, readRun, progressFor, reviewRecords } = await import("../../apps/backend/src/store");
+  const id = "localized-progress";
+  await reserve(id, "sample", "Sample", "1", {}, 3);
+  await claim(id, "workflow");
+  await saveEvent(id, { id: "discovery-0", title: "Vorbereitung" });
+  for (const [key, title, phase, status] of [
+    ["one", "Preamble", "prepare", "completed"],
+    ["two", "Review failed: title supplied by a user", "run", "completed"],
+    ["three", "Fehler", "run", "failed"],
+  ]) {
+    await saveEvent(id, { id: key, parent: "run", title, data: { kind: "item", status, phase, input: key, output: key } });
+  }
+  const spec = { unit: "records", help: "", setupCount: 1 };
+  assert.deepEqual(await progressFor((await readRun(id))!, spec), {
+    unit: "records", help: "", total: 2, completed: 1, failed: 1, running: 0, discovering: false,
+  });
+  const { outputs } = await reviewRecords(id);
+  assert.equal(outputs.get("two")?.failed, false);
+  assert.equal(outputs.get("three")?.failed, true);
 });

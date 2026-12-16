@@ -12,7 +12,8 @@ export const sharedWorkspace = {
 export const access: Access = session => {
   const caller = session.auth.current;
   if (!caller) return null;
-  if (caller.authenticator === "workbench-resume") {
+  if (caller.authenticator === "workbench-operator") {
+    if (caller.attributes.melonMount !== "partner") return null;
     const address = String(caller.attributes.address);
     if (!slackConversations(partnershipConfig, "partner").describe(address)) return null;
     return { audience: sharedWorkspace.audience, author: "local-operator", writable: true };

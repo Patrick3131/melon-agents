@@ -1,12 +1,10 @@
 "use client";
 
-import type { AgentRole, AgentStatus, Definition, ToolCatalog } from "@melon/agent-contract";
+import type { AgentRole, Definition, ToolCatalog } from "@melon/agent-contract";
 import {
   Bot,
   Braces,
   Check,
-  Clock3,
-  ExternalLink,
   ChevronRight,
   ChevronDown,
   GitBranch,
@@ -21,7 +19,8 @@ import Link from "next/link";
 import { Fragment, useEffect, useId, useState } from "react";
 import { definitionHref } from "../../lib/utils";
 import { api } from "../../lib/api";
-import { Documents, WorkspaceSummary } from "../workspace/documents";
+import { ScheduledTasks } from "./scheduled-tasks";
+import { Documents } from "../workspace/documents";
 import { Markdown } from "../markdown";
 import { ToolInputs, RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
@@ -71,7 +70,7 @@ function JsonPanel({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
+function Tools({ def, role, prefix }: { def: Definition; role?: AgentRole; prefix: string }) {
   const [catalog, setCatalog] = useState<ToolCatalog>();
   useEffect(() => {
     if (!def.hasProviderTools) return;
@@ -95,7 +94,7 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
   const visible = tools.filter((tool) =>
-    (tool.name + " " + tool.description).toLowerCase().includes(query.trim().toLowerCase()),
+    ([tool.name, tool.label, tool.description].join(" ")).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const selected = visible.find((tool) => tool.name === name) ?? visible[0];
   const callers = def.roles?.filter((item) => selected?.roleIds?.includes(item.id));
@@ -124,7 +123,7 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
           )}
           {tools.map((tool) => (
             <option key={tool.name} value={tool.name}>
-              {toolLabel(tool.name, tools)}
+              {tool.label ?? toolLabel(tool.name, tools)}
             </option>
           ))}
         </select>
@@ -147,7 +146,7 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
                 aria-pressed={tool === selected}
                 onClick={() => setName(tool.name)}
               >
-                {toolLabel(tool.name, tools)}
+                {tool.label ?? toolLabel(tool.name, tools)}
                 <ChevronRight size={14} />
               </button>
             ))}
@@ -156,9 +155,9 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
       </div>
       {selected ? (
         <section key={selected.name} className={styles.toolDetail} aria-label="Tool details" tabIndex={0}>
-          <h3>{toolLabel(selected.name, tools)}</h3>
+          <h3>{selected.label ?? toolLabel(selected.name, tools)}</h3>
           <div className={styles.toolMeta}>
-            {selected.name.includes("__") && <code>{selected.name}</code>}
+            {(selected.label || selected.name.includes("__")) && <code>{selected.name}</code>}
             {selected.conditional && <span title="Availability depends on the session and caller">Conditional</span>}
           </div>
           <h4>Tool description</h4>
@@ -167,7 +166,7 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
             <div className={styles.callers}>
               Instructions
               {(role ? [role] : callers).map((caller) => (
-                <a key={caller.id} href={tabHash("Instructions", caller)}>
+                <a key={caller.id} href={prefix + tabHash("Instructions", caller).slice(1)}>
                   {caller.name} <ChevronRight size={13} aria-hidden />
                 </a>
               ))}
@@ -251,71 +250,53 @@ function Schemas({ def }: { def: Definition }) {
   );
 }
 
-function scheduleLabel(cron: string) {
-  const daily = /^(\d+) (\d+) \* \* (\*|1-5|[0-6])$/.exec(cron);
-  const days = daily?.[3];
-  const label = days === "*" ? "Daily" : days === "1-5" ? "Weekdays" :
-    ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][Number(days)];
-  return daily ? label + " at " + daily[2].padStart(2, "0") + ":" + daily[1].padStart(2, "0") : cron;
+function RoleLinks({ def, selected, href }: {
+  def: Definition; selected?: AgentRole; href: (role: AgentRole) => string;
+}) {
+  return (
+    <ul aria-label={def.name + " roles"} className={styles.roles}>
+      {def.roles?.map(child => {
+        const Icon = child.kind === "delegate" ? GitBranch : Bot;
+        return (
+          <li key={child.id}>
+            <a href={href(child)} aria-current={child === selected ? "page" : undefined}>
+              <Icon size={15} aria-hidden />
+              <span>{child.name}</span>
+              {child.kind === "lead" && <small className={styles.lead}>Lead</small>}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
-function LiveStatus({ id }: { id: string }) {
-  const [status, setStatus] = useState<AgentStatus>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let controller: AbortController;
-    function refresh() {
-      controller?.abort();
-      controller = new AbortController();
-      const { signal } = controller;
-      api<AgentStatus>("catalog/" + encodeURIComponent(id) + "/status", { signal })
-        .then(data => {
-          if (signal.aborted) return;
-          setStatus(data);
-          setFailed(false);
-        })
-        .catch(() => { if (!signal.aborted) setFailed(true); });
-    }
-    refresh();
-    window.addEventListener("focus", refresh);
-    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
-    return () => {
-      controller.abort();
-      window.removeEventListener("focus", refresh);
-      clearInterval(timer);
-    };
-  }, [id]);
+export function ChatAgentDetail({ def, defs }: { def: Definition; defs: Definition[] }) {
+  const hash = useDetailHash(def.id).replace(/^#agent\/?/, "#");
+  const role = selectedRole(def, hash);
+  const detail = <Detail key={role?.id} def={def} defs={defs} hash={hash} role={role} inChat />;
+  if (!def.roles?.length) return detail;
+  function href(child: AgentRole) {
+    const tools = role && hash === tabHash("Tools", role) && rolePanels(def, child).includes("Tools");
+    return "#agent/" + tabHash(tools ? "Tools" : "Instructions", child).slice(1);
+  }
   return (
-    <section>
-      {failed && <p role="status">Couldn’t refresh status. Reload to retry.</p>}
-      {!status && !failed && <p role="status">Loading status…</p>}
-      {status && <>
-        <h3 className={styles.statusHeading}>
-          {status.title} ({status.items.length})
-          <span>{status.state}</span>
-        </h3>
-        {status.items.map(item => (
-          <a key={item.description + ":" + item.href} href={item.href} target="_blank" rel="noreferrer" className={styles.statusItem}>
-            {item.label}<small>{item.description}</small><ExternalLink size={14} aria-hidden />
-          </a>
-        ))}
-        {status.schedules && <>
-          <h3>Schedule</h3>
-          {!status.schedules.length && <p className={styles.caption}>No recurring checks scheduled</p>}
-          {status.schedules.map(({ name, cron, timezone, next, last }) => {
-            const format = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "medium", timeStyle: "short" });
-            return <div key={name}>
-              <div className={styles.schedule} title={cron}>
-                {scheduleLabel(cron)} · {timezone}
-              </div>
-              <p className={styles.caption}>{name} · {next === null ? "Paused" : "Next check " + format.format(next)}
-                {last ? " · Last check " + format.format(last) : " · No checks yet"}</p>
-            </div>;
-          })}
-        </>}
-        {status.detail && <p className={styles.caption}>{status.detail}</p>}
-      </>}
-    </section>
+    <div className={styles.chatLayout}>
+      <nav className={styles.group} aria-label="Agent roles">
+        <a href="#agent" aria-current={!role ? "page" : undefined}>
+          <Bot size={16} aria-hidden /><span>{def.name}</span>
+        </a>
+        <RoleLinks def={def} selected={role} href={href} />
+      </nav>
+      <select aria-label="Agent or role" value={role ? href(role) : "#agent"}
+        onChange={event => window.location.assign(event.target.value)}>
+        <option value="#agent">{def.name}</option>
+        {def.roles.map(child => <option key={child.id} value={href(child)}>
+          {child.kind === "lead" ? "Lead" : "Specialist"} · {child.name}
+        </option>)}
+      </select>
+      {detail}
+    </div>
   );
 }
 
@@ -324,12 +305,15 @@ function Detail({
   defs,
   role,
   hash,
+  inChat = false,
 }: {
   def: Definition;
   defs: Definition[];
   role?: AgentRole;
   hash: string;
+  inChat?: boolean;
 }) {
+  const prefix = inChat ? "#agent/" : "#";
   const id = useId();
   const workflow = def.kind === "workflow";
   const Icon = role?.kind === "delegate" ? GitBranch : workflow ? Workflow : Bot;
@@ -342,7 +326,8 @@ function Detail({
     : [
         ...(workflow && def.steps?.length ? ["Steps"] : []),
         ...(overview ? ["Overview"] : []),
-        ...(def.workspace ? ["Workspace"] : []),
+        ...(def.scheduling && !inChat ? ["Schedules"] : []),
+        ...(def.workspace && !inChat ? ["Workspace"] : []),
         ...(def.entryPoints?.length ? ["Entry points"] : []),
         ...(def.hasProviderTools || def.capabilities?.length ? ["Tools"] : []),
         ...(!overview ? ["Instructions"] : []),
@@ -351,7 +336,7 @@ function Detail({
       ];
   const active = panels.find((panel) => tabHash(panel, role) === hash) ?? panels[0];
   function openPanel(panel: string) {
-    const next = tabHash(panel, role);
+    const next = prefix + tabHash(panel, role).slice(1);
     // Keep tab changes and role links on the same native fragment navigation path.
     if (window.location.hash !== next) window.location.replace(next);
     document.getElementById(tabId(panel))?.focus();
@@ -363,12 +348,12 @@ function Detail({
   return (
     <section
       className={styles.detail}
-      data-pinned={active === "Workspace" || active === "Instructions" || undefined}
+      data-pinned={["Overview", "Workspace", "Instructions"].includes(active) || undefined}
       aria-labelledby={id + "-name"}
     >
       <div className={styles.intro}>
         {role && (
-          <a className={styles.parent} href={definitionHref(def.id) + "#overview"}>
+          <a className={styles.parent} href={prefix + "overview"}>
             {def.name} <ChevronRight size={13} aria-hidden="true" />
           </a>
         )}
@@ -458,37 +443,23 @@ function Detail({
             )}
           </div>
         )}
+        {active === "Schedules" && <ScheduledTasks agents={[def]} />}
         {active === "Entry points" && <EntryPoints def={def} />}
-        {active === "Tools" && <Tools def={def} role={role} />}
+        {active === "Tools" && <Tools def={def} role={role} prefix={prefix} />}
         {active === "Instructions" && role && (
           <div className={styles.reading}>
             <RoleInstructions role={role} />
             {role.kind === "delegate" && lead && !panels.includes("Tools") &&
               toolsForRole(def.capabilities ?? [], lead.id).length > 0 && (
-                <a href={tabHash("Tools",lead)}>View tools used by {lead.name}</a>
+                <a href={prefix + tabHash("Tools",lead).slice(1)}>View tools used by {lead.name}</a>
               )}
           </div>
         )}
         {(active === "Overview" || (active === "Instructions" && !role)) && (
           <div className={styles.reading}>
-            {def.channelOnly && def.workspace && <WorkspaceSummary key={"workspace-" + def.id} agent={def.id} />}
-            {def.hasStatus && <LiveStatus key={def.id} id={def.id} />}
-            {!!def.schedules?.length && (
-              <section>
-                <h3>Schedule</h3>
-                {def.schedules.map(({ name, cron, timezone }) => (
-                  <div key={name} className={styles.schedule} title={cron}>
-                    <Clock3 size={15} aria-hidden />
-                    {def.schedules!.length > 1 && <span>{name}</span>}
-                    {scheduleLabel(cron)}
-                    {timezone && <small>{timezone}</small>}
-                  </div>
-                ))}
-              </section>
-            )}
             {def.instructions ? (
               <section>
-                <h3>{def.channelOnly ? "Start in " + def.channelOnly.channel : overview ? "How to use" : "Instructions"}</h3>
+                <h3>{def.channelOnly && !def.dashboardChat ? "Start in " + def.channelOnly.channel : overview ? "How to use" : "Instructions"}</h3>
                 <Markdown text={def.instructions} />
               </section>
             ) : (
@@ -513,12 +484,12 @@ function Detail({
                 </div>
               </section>
             )}
-            {!!def.roles?.length && (
+            {!inChat && !!def.roles?.length && (
               <section>
                 <h3>Roles</h3>
                 <div className={styles.roleLinks}>
                   {def.roles.map((item) => (
-                    <a key={item.id} href={definitionHref(def.id) + tabHash("Instructions", item)}>
+                    <a key={item.id} href={prefix + tabHash("Instructions", item).slice(1)}>
                       <span>{item.name}</span>
                       <small>{item.activation}</small>
                       <ChevronRight size={14} aria-hidden="true" />
@@ -609,7 +580,7 @@ function Steps({ steps }: { steps: string[] }) {
   );
 }
 
-export function Definitions({ defs, selected }: { defs: Definition[]; selected?: string }) {
+function useDetailHash(selected?: string) {
   const [hash, setHash] = useState("");
   useEffect(() => {
     const sync = () => setHash(window.location.hash);
@@ -621,6 +592,11 @@ export function Definitions({ defs, selected }: { defs: Definition[]; selected?:
       window.removeEventListener("popstate", sync);
     };
   }, [selected]);
+  return hash;
+}
+
+export function Definitions({ defs, selected }: { defs: Definition[]; selected?: string }) {
+  const hash = useDetailHash(selected);
   const groups = [
     {
       name: "Agents",
@@ -708,22 +684,7 @@ export function Definitions({ defs, selected }: { defs: Definition[]; selected?:
                         {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                       </Parent>
                       {expanded && (
-                        <ul aria-label={item.name + " roles"} className={styles.roles}>
-                          {item.roles?.map((child) => {
-                            const RoleIcon = child.kind === "delegate" ? GitBranch : Bot;
-                            return (
-                              <li key={child.id}>
-                                <a
-                                  href={roleHref(item, child)}
-                                  aria-current={child === role ? "page" : undefined}
-                                >
-                                  <RoleIcon size={15} aria-hidden="true" />
-                                  <span>{child.name}</span>
-                                </a>
-                              </li>
-                            );
-                          })}
-                        </ul>
+                        <RoleLinks def={item} selected={role} href={child => roleHref(item, child)} />
                       )}
                     </Fragment>
                   );

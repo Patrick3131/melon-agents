@@ -9,11 +9,12 @@ export function trackerConfig() {
   const destination =
     process.env.TRACKER_SLACK_NOTIFY_CHANNEL?.trim() ||
     (channels.length === 1 ? channels[0] : undefined);
+  const team = process.env.TRACKER_SLACK_TEAM;
   return {
     channels,
-    notify: destination && channels.includes(destination) ? destination : undefined,
+    notify: team && botToken && signingSecret && destination && channels.includes(destination) ? destination : undefined,
     route: "/eve/v1/slack/tracker",
-    team: process.env.TRACKER_SLACK_TEAM,
+    team,
     appToken: process.env.TRACKER_SLACK_APP_TOKEN,
     botToken,
     signingSecret,
@@ -30,3 +31,8 @@ export function trackerConfig() {
     enabled: !!process.env.MONID_API_KEY,
   };
 }
+
+export const toolLabels = {
+  web_researcher: "Website research",
+  post_analyst: "LinkedIn post analysis",
+};

@@ -78,6 +78,7 @@ export function discoveryItems(
   );
   return [
     {
+      phase: "prepare",
       label: "Discovery coverage for " + domain,
       title: "Inventory summary · " + domain,
       input: { coverage: summary },
@@ -174,6 +175,7 @@ export async function expandDomain(
     });
     items = [
       {
+        phase: "prepare",
         label: "Discovery coverage for " + domain,
         title: "Inventory summary · " + domain,
         input: { coverage: summary },

@@ -1,155 +1,141 @@
 "use client";
 
+import { ChatLoading } from "./chat-loading";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTranscript, type Transcript } from "./chat-queries";
+import { useConversationEvents } from "./use-conversation-events";
 import { Markdown } from "../markdown";
 import { ChannelActivity, UsageHint } from "./activity-inspector";
-import type {
-  Definition,
-  InspectedConversation,
-  Run,
-} from "@melon/agent-contract";
+import type { Definition } from "@melon/agent-contract";
 import {
   ChevronRight,
   ExternalLink,
-  LockKeyhole,
-  RefreshCw,
   Play,
   Square,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import styles from "./conversation-footer.module.css";
 import { Documents } from "../workspace/documents";
-import { api, readWhenReady } from "../../lib/api";
+import { api } from "../../lib/api";
 import { stamp, turnText } from "../../lib/history";
 import type { AgentView } from "../../views";
+import { ScheduledTasks } from "../agents/scheduled-tasks";
+import { ChatAgentDetail } from "../agents/definition-detail";
+import { ChatWorkspace } from "./chat-workspace";
+import { chatTitle } from "../../lib/chat-navigation";
+import { ChatResults } from "./chat-results";
 import { ChatSurface } from "./chat";
 import { ChatComposer } from "./chat-composer";
 import { RunResults } from "../runs/run-results";
 
 // A restricted dashboard receives validated report projections only. The backend
 // holds the Eve session, retry receipts and privileged tool activity.
-export function Conversation({
-  choices,
-  title,
-  initial,
-  id,
-  views,
-}: {
+type Props = {
   choices: Definition[];
+  definitions: Definition[];
   title: string;
   initial?: string;
   id?: string;
   views?: ReadonlyMap<string, AgentView>;
+};
+
+export function Conversation(props: Props) {
+  const { id, choices, initial, title } = props;
+  const query = useTranscript(id);
+  const data = query.data;
+  const runs = Array.isArray(data) ? data : undefined;
+  const channel = !Array.isArray(data) ? data : undefined;
+  const agentId = id ? channel?.agentId ?? runs?.[0]?.agentId : initial ?? choices[0]?.id;
+  const agent = choices.find(d => d.id === agentId);
+  const busy = channel?.busy ?? !!runs?.some(t => t.status === "running" || t.status === "queued");
+  const status = (query.error as { status?: number } | null)?.status;
+  const unavailable = status === 410 ? "Session history is no longer available."
+    : status === 413 ? "This chat is too large to inspect."
+    : query.error && (!status || status >= 500) ? "Couldn’t load chat."
+    : "Chat unavailable. Check access and reopen.";
+  return (
+    <ChatWorkspace schedulesHref={props.definitions.some(d => d.scheduling) ? "/schedules" : undefined} title={title} agents={choices} active={agent} id={id} restore={!id && !initial} busy={busy}>
+      {id && !data && !query.error ? (
+        <ChatLoading>{query.isPaused ? "Waiting for connection…" : query.failureCount ? "Reconnecting…" : "Opening chat…"}</ChatLoading>
+      ) : !agent || (id && !data) ? (
+        <p role="status">
+          {unavailable}{" "}
+          {id && <button className="retry" onClick={() => void query.refetch()}>Retry</button>}
+        </p>
+      ) : (
+        <ConversationPane key={id ?? agent.id} {...props} delayed={!!query.error || query.isPaused} agent={agent} data={data} busy={busy} />
+      )}
+    </ChatWorkspace>
+  );
+}
+
+function ConversationPane({ id, title, definitions, views, agent, data, busy, delayed }: Props & {
+  agent: Definition; data?: Transcript; busy: boolean; delayed: boolean;
 }) {
-  const [inspection, inspect] = useState<InspectedConversation>();
-  const [turns, setTurns] = useState<Run[]>([]);
-  const [failure, fail] = useState("");
+  const router = useRouter();
+  const client = useQueryClient();
+  const inspection = Array.isArray(data) ? undefined : data;
+  const turns = Array.isArray(data) ? data : [];
+  const last = turns.at(-1);
+  const active = turns.find(t => t.status === "running" || t.status === "queued");
   const [pending, setPending] = useState(false);
   const [controlError, setControlError] = useState("");
-  const [disconnected, disconnect] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [activityRevision, bumpActivity] = useState(0);
-  const [changed, markChanged] = useState(false);
-  const [revision, refresh] = useState(0);
-  const retry = useRef<
-    { text: string; after?: string; id: string } | undefined
-  >(undefined);
-  const last = turns.at(-1);
-  const active = turns.find(
-    (t) => t.status === "running" || t.status === "queued",
-  );
-  const busy = !!active;
-  const agent = choices.find(
-    (d) =>
-      d.id ===
-      (inspection?.agentId ?? last?.agentId ?? initial ?? choices[0]?.id),
-  );
-  useEffect(() => {
-    if (!id) return;
-    const controller = new AbortController();
-    async function read() {
-      const data = await readWhenReady<Run[] | InspectedConversation>(
-        "conversations/" + encodeURIComponent(id!),
-        controller.signal,
-        fail,
-      );
-      if (controller.signal.aborted) return;
-      if (!Array.isArray(data)) {
-        inspect(data);
-        fail("");
-        return;
-      }
-      if (!data.length) throw Error();
-      if (
-        data.some(
-          (r) =>
-            (r.conversationId ?? r.id) !== id || r.agentId !== data[0].agentId,
-        )
-      )
-        throw Error();
-      if (!controller.signal.aborted) {
-        setTurns(data);
-        fail("");
-      }
-    }
-    setRefreshing(true);
-    read()
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          inspect(undefined);
-          fail(
-            error.status === 410
-              ? "Session history is no longer available."
-              : error.status === 413
-                ? "This chat is too large to inspect."
-                : "Chat unavailable. Check access and reopen.",
-          );
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setRefreshing(false);
-      });
-    return () => controller.abort();
-  }, [id, revision]);
+  const [failure, fail] = useState("");
+  const retry = useRef<{ text: string; after?: string; id: string } | undefined>(undefined);
+  const disconnected = useConversationEvents(id, agent.id, inspection, active);
+  const refresh = () => client.invalidateQueries({ queryKey: ["conversation", id] });
+  function sent(chat: string) {
+    void client.invalidateQueries({ queryKey: ["chats", agent.id] });
+    if (id) void refresh();
+    else router.push("/s/" + chat);
+  }
   useEffect(() => {
     if (!active) return;
     const stream = new EventSource("/api/runs/" + active.id + "/stream");
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reload = () => void client.invalidateQueries({ queryKey: ["conversation", id] });
+    let timer: ReturnType<typeof setInterval> | undefined;
     stream.onerror = () => {
       fail("Connection interrupted. Reconnecting…");
-      // A closed EventSource never reconnects. Reconcile from the saved turn
-      // before opening a fresh stream if the turn is still active.
-      if (stream.readyState === EventSource.CLOSED)
-        timer = setTimeout(() => refresh((n) => n + 1), 3000);
+      timer ??= setInterval(reload, 5000);
     };
-    stream.onopen = () => fail("");
-    stream.onmessage = (event) => {
+    stream.onopen = () => { clearInterval(timer); timer = undefined; fail(""); };
+    stream.onmessage = event => {
       if (JSON.parse(event.data).done) {
         stream.close();
-        refresh((n) => n + 1);
+        reload();
+        void client.invalidateQueries({ queryKey: ["chats", agent.id] });
+        void client.invalidateQueries({ queryKey: ["results", agent.id] });
+        void client.invalidateQueries({ queryKey: ["schedules", agent.id] });
+        void client.invalidateQueries({ queryKey: ["status", agent.id] });
       }
     };
-    return () => {
-      clearTimeout(timer);
-      stream.close();
-    };
-  }, [active]);
-  const inspecting = !!inspection;
-  useEffect(() => {
-    if (!id || (!inspecting && !active?.conversationId)) return;
-    const stream = new EventSource("/api/conversations/" + encodeURIComponent(id) +
-      (inspecting ? "?events=1" : "?activity=1&events=1"));
-    stream.onerror = () => disconnect(true);
-    stream.onopen = () => disconnect(false);
-    stream.onmessage = () => inspecting ? markChanged(true) : bumpActivity(n => n + 1);
-    return () => stream.close();
-  }, [id, inspecting, active?.conversationId]);
-  useEffect(() => {
-    if (!changed || refreshing) return;
-    markChanged(false);
-    refresh(n => n + 1);
-  }, [changed, refreshing]);
-  if (agent && inspection && id) {
+    return () => { clearInterval(timer); stream.close(); };
+  }, [active?.id, id, client, agent.id]);
+  const shared = {
+    agentOverview: <ChatAgentDetail def={agent} defs={definitions} />,
+    schedules: agent.scheduling && <ScheduledTasks key={agent.id} agents={[agent]} inChat conversationId={id} />,
+    results: agent.hasResults && <ChatResults agent={agent.id} />,
+    filesLabel: "Workspace",
+    files: agent.workspace && (agent.sharedWorkspace || (id && !inspection)) && (
+      <Documents agent={agent.id} run={agent.sharedWorkspace ? undefined : id}
+        scope="conversation" />
+    ),
+  };
+  async function sendMessage(text: string) {
+    if (retry.current?.text !== text) retry.current = { text, id: crypto.randomUUID() };
+    const path = id ? "/" + encodeURIComponent(id) + "?action=send" : "?agent=" + encodeURIComponent(agent.id);
+    const result = await api<{ id: string }>("conversations" + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-melon-workbench": "dashboard" },
+      body: JSON.stringify({ text, key: retry.current.id }),
+    });
+    retry.current = undefined;
+    sent(result.id);
+  }
+
+  if (inspection && id) {
     const { source, label, messages, externalUrl, metrics, busy, control } = inspection;
     const stopping = control?.action === "stop";
     async function changeTurn() {
@@ -161,10 +147,10 @@ export function Conversation({
         await api("conversations/" + encodeURIComponent(id!) + "?" + query, {
           method: "POST", headers: { "x-melon-workbench": "dashboard" },
         });
-        refresh(n => n + 1);
+        void refresh();
       } catch (error) {
-        if ((error as {status?: number}).status === 409) refresh(n => n + 1);
-        else setControlError("Couldn’t " + control.action + ". Refresh and try again.");
+        if ((error as {status?: number}).status === 409) void refresh();
+        else setControlError("Couldn’t " + control.action + ". Please try again.");
       } finally {
         setPending(false);
       }
@@ -177,9 +163,8 @@ export function Conversation({
         runsHref="/runs"
         sessionId={id}
         recipient={agent}
-        newSessionHref={"/chat/" + agent.id}
         subject={
-          messages.find((m) => m.author === "participant")?.text || label
+          chatTitle(messages.find((m) => m.author !== "agent")?.text || label)
         }
         status={busy ? "busy" : "idle"}
         turnControl={
@@ -194,60 +179,36 @@ export function Conversation({
             )}
           </div>
         }
-        composer={
-          <footer className={styles.footer}>
-            <div className={styles.context}>
-              <LockKeyhole size={16} aria-hidden />
-              <div>
-                <strong>{label}</strong>
-                <span role="status">{disconnected ? "Reconnecting…" : busy ? "Working" : control ? "Stopped" : "Reply in " + source}</span>
-              </div>
-            </div>
-            <div className={styles.actions}>
-              {disconnected && <Button
-                className={styles.refresh}
-                aria-label="Refresh chat"
-                title="Refresh chat"
-                disabled={refreshing}
-                onClick={() => refresh((n) => n + 1)}
-              >
-                <RefreshCw size={15} aria-hidden />
-                <span>Refresh</span>
-              </Button>}
-              {externalUrl && (
-                <Button asChild variant="primary">
-                  <a href={externalUrl} target="_blank" rel="noreferrer">
-                    Open in {source}
-                    <ExternalLink size={15} aria-hidden />
-                  </a>
-                </Button>
-              )}
-            </div>
-          </footer>
+        composer={inspection.scheduled ? (
+          <p className="chat-intro">Scheduled result · Read-only</p>
+        ) : <ChatComposer name={agent.name} status={busy ? "busy" : "idle"}
+            placeholder={externalUrl ? "Continue this " + source + " thread…" : undefined}
+            hint={<span className={styles.hint}>
+              {disconnected || delayed ? (
+                <span role="status">Reconnecting…</span>
+              ) : busy ? <ChatLoading inline>Working…</ChatLoading> : null}
+              {externalUrl ? (
+                <a href={externalUrl} target="_blank" rel="noreferrer" title={"Open " + label}>
+                  Replies also appear in {source} <ExternalLink size={12} aria-hidden />
+                </a>
+              ) : "Dashboard only"}
+            </span>}
+            draftKey={"melon:draft:" + agent.id + ":" + id} send={sendMessage} />
         }
-        filesLabel="Workspace"
-        files={
-          agent.workspace && inspection.workspaceView && (
-            <Documents
-              agent={agent.id}
-              run={inspection.workspaceView}
-              scope="shared"
-            />
-          )
-        }
+        {...shared}
         activityLabel={metrics && <UsageHint metrics={metrics} />}
-        activity={<ChannelActivity id={id} revision={revision} />}
+        activity={<ChannelActivity id={id} />}
       >
         {!messages.length && <p>No visible messages yet.</p>}
         {messages.map(({ author, text }, i) => {
-          const user = author === "participant";
+          const user = author !== "agent";
           return (
             <article
               key={i}
               className={"chat-message " + (user ? "from-user" : "from-agent")}
             >
               <div className="chat-author">
-                {user ? source + " participant" : agent.name}
+                {author === "operator" ? "Dashboard operator" : user ? source + " participant" : agent.name}
               </div>
               {user ? (
                 <p className="chat-user-text">{text}</p>
@@ -260,35 +221,25 @@ export function Conversation({
       </ChatSurface>
     );
   }
-  if (agent?.channelOnly && !id) {
+  if ((agent.channelOnly || agent.dashboardChat) && !id) {
     return (
       <ChatSurface
         title={title}
         agentsHref="/agents"
         runsHref="/runs"
-        newSessionHref={"/chat/" + agent.id}
         agentId={agent.id}
         recipient={agent}
-        recipients={choices.map(d => ({ name: d.name, href: "/chat/" + d.id }))}
+        {...shared}
         subject=""
         status="idle"
-        composer={<p className="chat-intro">Start or continue a thread in {agent.channelOnly.channel}. Open a chat here to review messages and activity.</p>}
+        composer={agent.dashboardChat ? (
+          <ChatComposer name={agent.name} status="idle" draftKey={"melon:draft:" + agent.id + ":new"}
+            placeholder={agent.channelOnly?.examples[0] ?? "Send a message"} send={sendMessage} />
+        ) : <p className="chat-intro">Start or continue a thread in {agent.channelOnly?.channel}. Select a conversation to review its messages and activity.</p>}
       >{null}</ChatSurface>
     );
   }
-  if (!agent?.conversation || (id && !last))
-    return (
-      <p role="status">
-        {failure ||
-          (id && !last ? "Opening chat…" : "Agent unavailable.")}{" "}
-        {failure && (
-          <button className="retry" onClick={() => refresh((n) => n + 1)}>
-            Retry
-          </button>
-        )}{" "}
-        <a href="/agents">Agents</a>
-      </p>
-    );
+  if (!agent.conversation) return <p role="status">Agent unavailable.</p>;
   const { field, placeholder } = agent.conversation;
   const href = "/chat/" + agent.id;
   return (
@@ -296,27 +247,19 @@ export function Conversation({
       title={title}
       agentsHref="/agents"
       runsHref="/runs"
-      newSessionHref={href}
       sessionId={id}
       agentId={agent.id}
       recipient={agent}
-      recipients={choices.map((d) => ({ name: d.name, href: "/chat/" + d.id }))}
       subject={
-        last?.subject ?? (last ? turnText(last.input, field).slice(0, 100) : "")
+        chatTitle(last?.subject ?? (last ? turnText(last.input, field).slice(0, 100) : ""))
       }
       status={busy ? "busy" : "idle"}
-      filesLabel="Workspace"
-      files={
-        id &&
-        agent.workspace && (
-          <Documents agent={agent.id} run={id} scope="conversation" />
-        )
-      }
+      {...shared}
       activity={
         last && (
           <>
             {id && last.conversationId && (
-              <ChannelActivity id={id} revision={revision + activityRevision} optional />
+              <ChannelActivity id={id} optional />
             )}
             <section className="chat-recents">
               <h2>Execution history</h2>
@@ -342,8 +285,9 @@ export function Conversation({
           <a href={href}>This turn ended early. Start a new chat.</a>
         ) : (
           <ChatComposer
+            draftKey={"melon:draft:" + agent.id + ":" + (id ?? "new")}
             name={agent.name}
-            placeholder={placeholder}
+            placeholder={id ? undefined : placeholder}
             error={failure}
             status={busy ? "busy" : "idle"}
             queue
@@ -375,16 +319,7 @@ export function Conversation({
                   input: { [field]: text },
                 }),
               });
-              if (!id) window.location.assign("/s/" + key);
-              else {
-                const created = await api<Run>("runs/" + key);
-                setTurns((current) =>
-                  current.some((row) => row.id === key)
-                    ? current
-                    : [...current, created],
-                );
-                refresh((n) => n + 1);
-              }
+              sent(key);
             }}
           />
         )

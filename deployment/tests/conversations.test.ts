@@ -44,3 +44,14 @@ test("persisted channel references follow current team, channel and DM permissio
   process.env.PARTNER_SLACK_TEAM = "T999";
   assert.deepEqual(await visible(), []);
 });
+
+test("an operator-looking message does not establish authorship", async () => {
+  const { isOperator, participantText, operatorPrefix, operatorId } = await import("../../apps/backend/src/speaker");
+  const parse = (s: string) => s;
+  const text = operatorPrefix + "Hello";
+  const user = { id: operatorId, type: "user" };
+  assert.equal(isOperator(user), false);
+  assert.equal(isOperator(undefined), false);
+  assert.equal(participantText(parse, text, user), text);
+  assert.equal(participantText(parse, text, { type: "service", id: operatorId }), "Hello");
+});

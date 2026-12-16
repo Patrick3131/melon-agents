@@ -1,7 +1,8 @@
+import { slackProgress } from "./fixtures/slack-progress.mjs";
 // Run with node deployment/tests/tracker-slack.mjs after building the backend.
 // Exercise both installed agents through Eve's signed webhook on loopback.
 import { DatabaseSync } from "node:sqlite";
-import { modelReply } from "../../scripts/fixture-response.mjs";
+import { modelReply } from "./fixtures/model-response.mjs";
 import { localRecoveryOptions } from "../../apps/backend/scripts/local-recovery.mjs";
 import { fixtureApp } from "../../apps/backend/scripts/fixture-app.mjs";
 import { createServer } from "node:http";
@@ -26,26 +27,187 @@ const user = "U12345678",
 const root = "http://127.0.0.1:3335";
 const thread = String(Date.now() / 1000);
 const posts = [];
+const progress = slackProgress();
+let refusedEdit = false;
 const baseline = process.argv.includes("--baseline");
-const scheduled = process.argv.includes("--scheduled");
+const revoked = process.argv.includes("--revoked");
+let denied = false;
+const singleReport = process.argv.includes("--single-report");
+const report = revoked || singleReport || process.argv.includes("--report");
+const onceOnly = process.argv.includes("--once");
+const scheduled = onceOnly || process.argv.includes("--scheduled");
 let analysisRequest;
 let failure,
   calls = 0;
+let webTask,
+  webLookups = 0;
+const started = new Set();
+const basics = ["bash", "read_file", "write_file", "edit_file", "glob", "grep"];
+function webResponse(names, text, messages) {
+  const followup = text.includes("web-followup");
+  assert.ok(calls < 28, "Unexpected research loop");
+  if (names.includes("tracker__web_researcher")) {
+    assert.ok(!names.includes("tracker__crawl"));
+    if (!started.has("coordinator")) {
+      started.add("coordinator");
+      return ["tracker__bash", { command: "echo coordinator-only > notes.txt && cat notes.txt" }];
+    }
+    if (!started.has("initial")) assert.match(String(messages.at(-1).content), /coordinator-only/);
+    if (text.includes("confirm-web-focus")) {
+      if (!started.has("isolation")) {
+        started.add("isolation");
+        return ["tracker__read_file", { filePath: "notes.txt" }];
+      }
+      if (!started.has("status")) {
+        started.add("status");
+        assert.match(String(messages.at(-1).content), /coordinator-only/);
+        return ["tracker__people", { statusOnly: true }];
+      }
+      const saved = JSON.parse(messages.at(-1).content);
+      if (saved.focusRevision) {
+        assert.equal(saved.focus, "");
+        assert.deepEqual(saved.profiles, []);
+        assert.equal(saved.monitoring.schedule, null);
+        return [
+          "tracker__focus",
+          { body: "Prioritize medical device manufacturers.", revision: saved.focusRevision },
+        ];
+      }
+      assert.equal(saved.body, "Prioritize medical device manufacturers.");
+      return "Website focus saved.";
+    }
+    const phase = followup ? "followup" : "initial";
+    if (!started.has(phase)) {
+      started.add(phase);
+      if (followup) {
+        assert.ok(webTask);
+        return [
+          "tracker__web_researcher",
+          { taskId: webTask, message: "web-followup revisit notes" },
+        ];
+      }
+      return ["tracker__web_researcher", { message: "web-fixture research https://example.com" }];
+    }
+    webTask ??= text.match(/tracker__web_researcher-[a-z0-9]+/i)?.[0];
+    if (!text.includes(followup ? "Reused research." : "Website evidence."))
+      return ["eve__task_wait", {}];
+    return followup ? "Follow-up verified." : "Focus proposed.";
+  }
+  for (const tool of [
+    "crawl",
+    "crawl_read",
+    "crawl_interact",
+    "web_answer",
+    ...basics,
+    "workflow",
+  ])
+    assert.ok(
+      names.some((name) => name.split("__").at(-1) === tool),
+      tool + ": " + names.join(","),
+    );
+  assert.ok(
+    !names.some((n) =>
+      /web_fetch|partner__|manage|remember|people|schedule|focus|youtube|reddit|ad_library/.test(n),
+    ),
+  );
+  const last = String(messages.at(-1).content);
+  if (followup) {
+    assert.match(text, /Website evidence/);
+    if (!started.has("read")) {
+      started.add("read");
+      return [names.find((n) => n.split("__").at(-1) === "bash"), { command: "cat notes.txt" }];
+    }
+    assert.match(last, /device-makers-812/);
+    return "Reused research.";
+  }
+  if (!started.has("write")) {
+    started.add("write");
+    const write = names.find((n) => n.split("__").at(-1) === "write_file");
+    return [
+      "workflow",
+      {
+        js: `const data = await tools.tracker__web_answer({query:"example.com target audience"});
+      await tools.${write}({filePath:"notes.txt",content:data.content});
+      return data.content;`,
+      },
+    ];
+  }
+  assert.match(last, /device-makers-812/);
+  return "Website evidence.";
+}
+
 function respond({ messages, tools }) {
   calls++;
   const names = tools.map((t) => t.function.name);
   const text = JSON.stringify(messages);
   assert.doesNotMatch(text, /denied-marker|excluded-message/);
+  if (report) {
+    if (text.includes("create-report-fixture")) {
+      assert.ok(names.includes("tracker__schedule"), names.join(","));
+      assert.ok(!names.some(n => n.startsWith("schedule__")));
+      if (messages.at(-1).role !== "tool") return ["tracker__schedule", {
+        action: "create", target: "report", name: "weekly-summary", task: "saved-summary-fixture",
+        expression: singleReport
+          ? { type: "single", at: "2026-01-15T07:00", timezone: "Europe/Berlin" }
+          : { type: "cron", cron: "0 7 * * *", timezone: "Europe/Berlin" },
+      }];
+      const result = String(messages.at(-1).content);
+      assert.match(result, /weekly-summary/);
+      return "Scheduled summary.";
+    }
+    assert.match(text, /saved-summary-fixture/);
+    assert.ok(names.includes("tracker__people"), names.join(","));
+    assert.ok(!names.some(n => /tracker__(manage|focus|schedule|bash|web_researcher|post_analyst)/.test(n)), names.join(","));
+    if (messages.at(-1).role !== "tool") return ["tracker__people", { days: 7 }];
+    const saved = JSON.parse(messages.at(-1).content);
+    assert.equal(saved.monitoring.status, "off");
+    assert.equal(saved.monitoring.lastCheck, null);
+    return "No checks this week.";
+  }
+  if (text.includes("dashboard-marker")) {
+    assert.ok(names.includes("tracker__people"), names.join(","));
+    assert.ok(!names.some(n => n.startsWith("partner__")));
+    if (text.includes("back-in-thread")) {
+      assert.match(text, /Original thread continued/);
+      assert.ok(names.includes("no_reply"));
+      return "Back in Slack.";
+    }
+    if (text.includes("dashboard-marker continue thread")) {
+      assert.match(text, /Baseline saved/);
+      return "Original thread continued.";
+    }
+    assert.doesNotMatch(text, /tracker-marker/);
+    if (text.includes("dashboard-marker follow up")) {
+      assert.match(text, /Dashboard started/);
+      return "Dashboard continued.";
+    }
+    if (messages.at(-1).role !== "tool") return ["tracker__people", { statusOnly: true }];
+    assert.match(JSON.stringify(messages.at(-1)), /fixture/);
+    return "Dashboard started.";
+  }
+  if (text.includes("web-fixture") || text.includes("web-followup"))
+    return webResponse(names, text, messages);
   if (baseline) {
     if (text.includes("analysis-fixture") && !names.includes("tracker__manage")) {
       assert.ok(analysisRequest);
       assert.ok(names.includes("tracker__remember"), names.join(","));
       assert.ok(
         !names.some((n) =>
-          ["no_reply", "bash", "read_file", "tracker__manage", "tracker__people"].includes(n),
+          ["no_reply", "web_fetch", "tracker__manage", "tracker__people", "tracker__focus"].includes(n),
         ),
       );
-      if (messages.at(-1).role !== "tool") return ["tracker__remember", analysisRequest];
+      for (const name of [...basics, "workflow"]) assert.ok(names.includes(name), names.join(","));
+      if (messages.at(-1).role !== "tool")
+        return ["workflow", {
+          js: `const post = await tools.tracker__read_post({url:${JSON.stringify(analysisRequest.url)}});
+          await tools.bash({command:"echo analyst-ready"});
+          return post.text.slice(-40);`,
+        }];
+      if (!started.has("analyst")) {
+        started.add("analyst");
+        assert.match(String(messages.at(-1).content), /Clinical evaluation literature screening/);
+        return ["tracker__remember", analysisRequest];
+      }
       assert.equal(JSON.parse(messages.at(-1).content).saved, true);
       return "Interpretation cached.";
     }
@@ -56,15 +218,15 @@ function respond({ messages, tools }) {
       assert.equal(result.focus, "clinical devices");
       assert.equal(result.profiles.length, 1);
       assert.equal(result.total, 1);
-      assert.equal(result.schedule.cron, "0 9 * * 1-5");
-      assert.equal(result.notificationChannel, tracker);
+      assert.equal(result.monitoring.schedule.cron, "0 9 * * 1-5");
+      assert.equal(result.monitoring.notificationChannel, tracker);
       return "Shared tracker verified.";
     }
     if (text.includes("edit-focus-marker")) {
       if (messages.at(-1).role !== "tool") return ["tracker__people", { statusOnly: true }];
       const result = JSON.parse(messages.at(-1).content);
       if (result.focusRevision) {
-        assert.ok(result.lastCheck);
+        assert.ok(result.monitoring.lastCheck);
         assert.ok(!("people" in result));
         assert.match(result.focus, /clinical devices/);
         return [
@@ -75,12 +237,24 @@ function respond({ messages, tools }) {
       assert.match(result.body, /Clinical affairs/);
       return "Focus saved.";
     }
-    const action = [...text.matchAll(/timing-(set|pause|resume|remove)/g)].at(-1)?.[1];
+    const action = [...text.matchAll(/timing-(set|pause|resume|remove|once|cancel)/g)].at(-1)?.[1];
     if (action && !text.includes("remove-marker")) {
-      if (messages.at(-1).role !== "tool")
-        return ["tracker__schedule", { action, cron: "0 9 * * 1-5", timezone: "Europe/Berlin" }];
+      if (messages.at(-1).role !== "tool") {
+        const input = action === "set" ? { action: "create", expression: { type: "cron", cron: "0 9 * * 1-5", timezone: "Europe/Berlin" } }
+          : action === "once" ? { action: "create", expression: { type: "delay", minutes: 30 } }
+          : action === "cancel" ? { action: "remove", name: "once" } : { action, name: "recurring" };
+        return ["tracker__schedule", { target: "check", ...input }];
+      }
       const result = JSON.parse(messages.at(-1).content);
-      assert.equal(result.schedule?.cron, action === "remove" ? undefined : "0 9 * * 1-5");
+      if (action === "once" || action === "cancel") {
+        assert.equal(!!result.monitoring.once, action === "once");
+        assert.equal(result.monitoring.status, "paused");
+        return "Schedule updated.";
+      }
+      assert.equal(result.monitoring.schedule?.cron, action === "remove" ? undefined : "0 9 * * 1-5");
+      const expected = action === "pause" ? "paused" : action === "remove" ? "off" : "active";
+      assert.equal(result.monitoring.status, expected);
+      assert.equal(!!result.monitoring.nextCheck, expected === "active");
       return "Schedule updated.";
     }
     if (text.includes("remove-marker")) {
@@ -103,6 +277,9 @@ function respond({ messages, tools }) {
         },
       ];
     const saved = JSON.parse(messages.at(-1).content);
+    assert.equal(saved.monitoring.status, "off");
+    assert.equal(saved.monitoring.nextCheck, null);
+    assert.equal(saved.monitoring.lastCheck, saved.run.checkedAt);
     assert.equal(saved.total, 1, JSON.stringify(saved));
     assert.deepEqual(
       saved.checks.map((c) => [c.status, c.medianReactions, c.accepted]),
@@ -114,14 +291,27 @@ function respond({ messages, tools }) {
     assert.equal(saved.run.calls, 4); // Both screened profiles plus reactions and comments.
     assert.deepEqual(saved.profiles, ["https://www.linkedin.com/in/fixture"]);
     const { url, revision } = saved.posts[0];
-    analysisRequest = { url, revision, analysis: "Clinical evaluation topic" };
+    assert.ok(saved.posts[0].truncated);
+    assert.doesNotMatch(saved.posts[0].text, /literature screening/);
+    analysisRequest = {
+      url,
+      revision,
+      analysis: {
+        topic: "Clinical evaluation",
+        relevance: "unclear",
+        evidence: "Clinical evaluation literature screening",
+        reason: "The post mentions screening but no monitoring focus has been saved.",
+      },
+    };
     assert.ok(names.includes("tracker__post_analyst"), names.join(","));
     return [
       "tracker__post_analyst",
-      { message: "analysis-fixture " + JSON.stringify(analysisRequest) },
+      { message: "analysis-fixture " + JSON.stringify({ url, revision }) },
     ];
   }
   if (scheduled) {
+    assert.ok(!names.includes("tracker__web_researcher"));
+    assert.ok(!names.includes("tracker__bash"));
     assert.match(text, /scheduled-\d+/);
     assert.ok(!names.includes("tracker__manage"));
     assert.ok(!names.includes("tracker__schedule"));
@@ -129,6 +319,8 @@ function respond({ messages, tools }) {
     assert.ok(names.includes("tracker__people"), names.join(","));
     if (messages.at(-1).role !== "tool") return ["tracker__people", {}];
     const saved = JSON.parse(messages.at(-1).content);
+    assert.equal(saved.monitoring.status, onceOnly ? "off" : "active");
+    assert.equal(saved.monitoring.lastCheck, saved.run.checkedAt);
     assert.equal(saved.total, 1, JSON.stringify(saved));
     assert.equal(saved.run.added, 1);
     return "One new reactor.";
@@ -151,6 +343,7 @@ function respond({ messages, tools }) {
   }
   assert.match(text, /tracker-marker/);
   assert.doesNotMatch(text, /Help talent managers|partner-marker/);
+  for (const name of basics) assert.ok(names.includes("tracker__" + name), names.join(","));
   assert.equal(names.includes("tracker__manage"), true, names.join(","));
   assert.ok(names.includes("tracker__people"));
   assert.ok(
@@ -174,6 +367,30 @@ const simulator = createServer(async (req, res) => {
   const args = body.startsWith("{")
     ? JSON.parse(body)
     : Object.fromEntries(new URLSearchParams(body));
+  if (req.url.startsWith("/api/chat.getPermalink?")) {
+    const params = new URL(req.url, "http://localhost").searchParams;
+    assert.equal(params.get("channel"), tracker);
+    assert.equal(params.get("message_ts"), thread);
+    return res.end(JSON.stringify({ ok: true, channel: tracker }));
+  }
+  if (req.url === "/v1/web-answer") {
+    webLookups++;
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(
+      JSON.stringify({
+        id: "fixture",
+        query: args.query,
+        answer: "device-makers-812",
+        provider: "codex_cli",
+        source_type: "search_results",
+        model: "fixture",
+        sources: [],
+        searches: [],
+        gaps: [],
+        timings: { queue_ms: 0, agent_ms: 1, total_ms: 1 },
+      }),
+    );
+  }
   if (req.url.startsWith("/v1/")) {
     try {
       return modelReply(args, res, respond(args));
@@ -188,12 +405,21 @@ const simulator = createServer(async (req, res) => {
   )
     failure ??= Error("Tracker must not fetch Slack history");
   const ts = String(Date.now() / 1000);
-  if (req.url.endsWith("chat.postMessage"))
-    posts.push({ ...args, ts, token: req.headers.authorization });
+  const method = req.url.split("/").pop();
+  if (baseline && method === "chat.update" && args.markdown_text === "Baseline saved.") {
+    refusedEdit = true;
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ ok: false, error: "invalid_blocks" }));
+  }
+  if (revoked && method === "conversations.members" && posts.length) denied = true;
+  const posted = progress.receive(method, args, ts);
+  if (posted && (method === "chat.postMessage" || method === "chat.update"))
+    posts.push({ ...posted, ts: posted.ts ?? ts, token: req.headers.authorization });
   res.writeHead(200, { "content-type": "application/json" });
   res.end(
     JSON.stringify({
       ok: true,
+      members: denied ? [] : [user],
       ts,
       team_id: team,
       user_id: bot,
@@ -229,7 +455,7 @@ async function send(
   partnerApp = false,
   reply = false,
 ) {
-  const timestamp = String(Math.floor(Date.now() / 1000));
+  const timestamp = String(Math.floor((report ? Date.parse("2026-01-15T05:55:03Z") : Date.now()) / 1000));
   const body = JSON.stringify({
     type: "event_callback",
     team_id: team,
@@ -289,6 +515,7 @@ try {
     MELON_WORKBENCH: "local",
     WORKFLOW_POSTGRES_URL: "",
     DISCOVERY_BASE_URL: base,
+    MELON_CRAWL_URL: base,
     OPENAI_COMPATIBLE_BASE_URL: base + "/v1",
     OPENAI_COMPATIBLE_MODEL: "fixture",
     OPENAI_COMPATIBLE_CONTEXT_WINDOW: "256000",
@@ -310,6 +537,11 @@ try {
     TRACKER_SLACK_SIGNING_SECRET: secret,
     TRACKER_SIMULATOR_PORT: port,
   };
+  if (report) {
+    env.MONID_API_KEY = "fixture-only";
+    env.TRACKER_MOCK_CLOCK = "create";
+    env.NODE_OPTIONS += " --import=" + new URL("./tracker-clock.mjs", import.meta.url).href;
+  }
   if (scheduled) {
     env.TRACKER_MOCK_CLOCK = "1";
     const db = new DatabaseSync(join(work, "workbench.sqlite"));
@@ -320,8 +552,8 @@ try {
       "installation",
       JSON.stringify({
         profiles: ["https://www.linkedin.com/in/fixture"],
-        schedule: {
-          cron: "0 7 * * *",
+        [onceOnly ? "once" : "schedule"]: {
+          ...(onceOnly ? { at: "2026-01-15T07:00", origin: { team, channel: tracker, thread } } : { cron: "0 7 * * *" }),
           timezone: "Europe/Berlin",
           next: Date.parse("2026-01-15T06:00:00Z"),
         },
@@ -351,6 +583,27 @@ try {
       break;
     await delay(250);
   }
+  async function verifyScheduledChat(id, pattern) {
+    assert.ok(id, "Missing conversation reference");
+    const headers = { origin: root, "x-melon-workbench": "dashboard" };
+    const list = root + "/api/conversations?agent=linkedin-competitor-tracker";
+    const chats = await fetch(list, { headers }).then(r => r.json());
+    assert.deepEqual(chats.filter(c => c.scheduled).map(c => c.id), [id]);
+    const url = root + "/api/conversations/" + id;
+    assert.equal((await fetch(url)).status, 404);
+    const chat = await fetch(url, { headers }).then(r => r.json());
+    assert.equal(chat.scheduled, true);
+    assert.equal(chat.control, undefined);
+    assert.match(JSON.stringify(chat.messages), pattern);
+    assert.ok(chat.messages.every(m => m.author === "agent"));
+    for (const action of ["send", "stop", "resume"]) {
+      const result = await fetch(url + "?action=" + action, { headers, method: "POST" });
+      assert.equal(result.status, 404);
+    }
+    const activity = await fetch(url + "?activity=1", { headers }).then(r => r.json());
+    assert.deepEqual(activity.agents[0].assignments, []);
+    assert.ok(activity.agents[0].tools.length);
+  }
   if (baseline) {
     const catalog = await fetch(root + "/api/catalog").then((r) => r.json());
     const def = catalog.find((d) => d.id === "linkedin-competitor-tracker");
@@ -364,7 +617,18 @@ try {
     const tools = def.capabilities.map((t) => t.name);
     for (const name of ["tracker__people", "tracker__manage"])
       assert.ok(tools.includes(name), tools.join(","));
-    assert.ok(!tools.includes("bash"));
+    const roles = (name) => def.capabilities.find((t) => t.name === name)?.roleIds?.slice().sort();
+    for (const name of basics) assert.deepEqual(roles("tracker__" + name), ["coordinator"]);
+    for (const name of [...basics, "workflow"])
+      assert.deepEqual(roles(name), ["post_analyst", "web_researcher"]);
+    assert.deepEqual(roles("remember"), ["post_analyst"]);
+    assert.deepEqual(roles("read_post"), ["post_analyst"]);
+    assert.ok(!tools.includes("web_fetch"));
+    const interaction = def.capabilities.find((t) => t.name === "tracker__crawl_interact");
+    assert.deepEqual(interaction?.roleIds, ["web_researcher"]);
+    assert.ok(interaction.schema.properties.scripts);
+    assert.match(JSON.stringify(interaction.schema.properties.actions), /click/);
+    assert.match(JSON.stringify(interaction.schema.properties.actions), /evaluate/);
     const launch = await fetch(root + "/api/runs", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -374,14 +638,27 @@ try {
     assert.match(await launch.text(), /Slack/);
     assert.ok((await send(tracker, "tracker-marker monitor fixture")).ok);
     await expectPost(child, 0, tracker, /Baseline saved/);
+    assert.ok(progress.updates.includes("◉ LinkedIn post analysis"));
+    assert.ok(refusedEdit, "A rejected edit must fall back to Eve's normal reply");
     const active = await status();
-    assert.equal(active.state, "Manual only");
+    assert.equal(active.state, "Automatic checks off");
+    assert.equal(active.tone, "warning");
+    assert.match(active.detail, /one-time check/);
     assert.deepEqual(active.schedules, []);
     const headers = {
       origin: root,
       "x-melon-workbench": "dashboard",
       "content-type": "application/json",
     };
+    assert.equal(def.hasResults, true);
+    assert.equal(def.sharedWorkspace, true);
+    const resultsUrl = root + "/api/conversations?agent=" + def.id + "&results=1";
+    assert.equal((await fetch(resultsUrl)).status, 404);
+    const response = await fetch(resultsUrl, { headers });
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    const tables = await response.json();
+    assert.deepEqual(tables.map(t => [t.name, t.rows.length]), [["People", 1], ["Posts", 1], ["Watchlist", 1]]);
+    assert.doesNotMatch(JSON.stringify(tables), /tracker-marker|Baseline saved/);
     const base = root + "/api/workspaces/" + def.id;
     const url = base + "?view=shared";
     const path = "monitoring-focus.md";
@@ -390,19 +667,25 @@ try {
       fetch(url, { headers, method: "POST", body: JSON.stringify({ parent, body, path }) });
     assert.equal((await fetch(base)).status, 403);
     assert.equal((await fetch(base + "?view=CUNKNOWN", { headers })).status, 403);
-    assert.equal((await fetch(url + "&file=other.md", { headers })).status, 403);
-    const { views, sharedView } = await fetch(base, { headers }).then((r) => r.json());
+    assert.equal((await fetch(url + "&file=other.md", { headers })).status, 404);
+    const notes = { path: "notes/sources.md", body: "test".repeat(1100), parent: null };
+    assert.equal((await fetch(url, { headers, method: "POST", body: JSON.stringify(notes) })).status, 200);
+    assert.deepEqual(await fetch(url + "&q=sources", { headers }).then(r => r.json()), [{ path: notes.path }]);
+    assert.equal((await fetch(url + "&file=../other.md", { headers })).status, 400);
+    const { views, sharedView, defaultFile } = await fetch(base, { headers }).then((r) => r.json());
     assert.equal(sharedView, "shared");
+    assert.equal(defaultFile, path);
     assert.deepEqual(
       views.map((v) => v.id),
       ["shared"],
     );
     assert.equal((await fetch(base + "?view=" + tracker, { headers })).status, 403);
     const original = await read();
+    assert.equal((await save(original.revision, notes.body)).status, 413);
     assert.equal((await save(original.revision, "clinical devices")).status, 200);
     assert.equal((await save(original.revision, "stale")).status, 409);
     let index = 1;
-    for (const action of ["set", "pause", "resume", "remove"]) {
+    for (const action of ["set", "pause", "once", "cancel", "resume", "remove"]) {
       assert.ok((await send(tracker, "timing-" + action)).ok);
       await expectPost(child, index++, tracker, /Schedule updated/);
       if (action === "set") {
@@ -410,10 +693,24 @@ try {
         await expectPost(child, index++, other, /Shared tracker verified/);
       }
       const current = await status();
+      if (action === "once" || action === "cancel") {
+        assert.equal(current.schedules[0].state, "paused");
+        assert.equal(current.schedules.length, action === "once" ? 2 : 1);
+        if (action === "once") assert.ok(current.schedules[1].at);
+        continue;
+      }
       assert.equal(
         current.state,
-        action === "pause" ? "Paused" : action === "remove" ? "Manual only" : "Monitoring",
+        action === "pause" ? "Automatic checks paused" : action === "remove" ? "Automatic checks off" : "Automatic checks active",
       );
+      assert.deepEqual(current.items, active.items);
+      assert.equal(current.tone, action === "set" || action === "resume" ? "positive" : "warning");
+      if (action !== "remove") {
+        assert.equal(current.schedules[0].state, action === "pause" ? "paused" : "active");
+        assert.equal(current.schedules[0].name, "Check watchlist");
+      }
+      if (action === "pause") assert.equal(current.schedules[0].next, null);
+      if (action === "remove") assert.deepEqual(current.schedules, []);
       assert.equal(!!current.schedules[0]?.next, action === "set" || action === "resume");
     }
     assert.equal(active.items[0].label, "fixture");
@@ -426,16 +723,115 @@ try {
     assert.match((await read()).body, /Clinical affairs/);
 
     assert.deepEqual((await status()).items, []);
+    assert.equal(def.dashboardChat, true);
+    const list = root + "/api/conversations?agent=" + def.id;
+    const post = (url, text, key = randomUUID(), auth = headers) =>
+      fetch(url, { method: "POST", headers: auth, body: JSON.stringify({ key, text }) });
+    const detail = id => root + "/api/conversations/" + id;
+    const waitReply = async (id, reply) => {
+      for (let n = 0; n < 80; n++) {
+        if (failure) throw failure;
+        const chat = await fetch(detail(id), { headers }).then(r => r.json());
+        if (!chat.busy && chat.messages?.at(-1)?.text === reply) return chat;
+        await delay(150);
+      }
+      assert.fail("Missing chat reply: " + reply);
+    };
+    const [thread] = await fetch(list, { headers }).then(r => r.json()).then(chats =>
+      chats.filter(c => c.subject?.includes("monitor fixture")));
+    assert.ok(thread);
+    const sendUrl = detail(thread.id) + "?action=send";
+    assert.equal((await post(sendUrl, "denied-marker", randomUUID(), {})).status, 404);
+    const count = posts.length;
+    const continued = await post(sendUrl, "dashboard-marker continue thread");
+    assert.equal(continued.status, 202, await continued.text());
+    await expectPost(child, count, tracker, /Original thread continued/);
+    const transcript = await waitReply(thread.id, "Original thread continued.");
+    assert.equal(transcript.messages.at(-2).author, "operator");
+    assert.equal((await post(list, "denied-marker", randomUUID(), {})).status, 404);
+    const key = randomUUID();
+    const started = await post(list, "dashboard-marker new", key);
+    assert.equal(started.status, 202, started.ok ? "" : await started.text());
+    const { id } = await started.json();
+    assert.equal((await waitReply(id, "Dashboard started.")).source, "Dashboard");
+    assert.equal((await post(list, "dashboard-marker new", key).then(r => r.json())).id, id);
+    assert.equal((await post(detail(id) + "?action=send", "dashboard-marker follow up")).status, 202);
+    const dashboard = await waitReply(id, "Dashboard continued.");
+    assert.deepEqual(dashboard.messages.map(m => m.author), ["operator", "agent", "operator", "agent"]);
+    assert.equal(posts.length, count + 1);
+    assert.ok((await send(tracker, "back-in-thread", user, randomUUID(), secret, false, true)).ok);
+    await expectPost(child, count + 1, tracker, /Back in Slack/);
+    const returned = await waitReply(thread.id, "Back in Slack.");
+    assert.equal(returned.messages.at(-2).author, "participant");
+    console.log("Verified dashboard-only chats and in-thread follow-ups.");
     console.log(
       "Verified watchlist, scheduling, dashboard and Slack focus edits and stale revision rejection.",
     );
+  } else if (report) {
+    assert.ok((await send(tracker, "create-report-fixture")).ok);
+    await expectPost(child, 0, tracker, /Scheduled summary/);
+    child.kill("SIGTERM");
+    await once(child, "exit");
+    env.TRACKER_MOCK_CLOCK = "1";
+    child = spawn(process.execPath, [...app.args, "--port", env.PORT], { cwd: app.cwd, env, stdio: "inherit" });
+    // No requests to the restarted server before its first scheduled report.
+    for (let i = 0; i < 145 && posts.length < 2 && !denied && !failure; i++) await delay(250);
+    if (failure) throw failure;
+    if (revoked) {
+      assert.ok(denied);
+      await delay(1000);
+    } else {
+      assert.equal(posts.length, 2);
+      assert.equal(posts[1].channel, tracker);
+      assert.match(JSON.stringify(posts[1]), /No checks this week/);
+    }
+    const url = root + "/api/schedules/linkedin-competitor-tracker";
+    const manage = async (action, data = {}, authorized = true) => fetch(url, {
+      method: "POST",
+      headers: authorized ? { origin: root, "x-melon-workbench": "dashboard", "content-type": "application/json" } : {},
+      body: JSON.stringify({ action, ...data }),
+    });
+    assert.equal((await manage("list", {}, false)).status, 404);
+    assert.equal((await manage("tick")).status, 404);
+    const page = await (await manage("list")).json();
+    assert.equal(page.data.length, 1);
+    if (!revoked) {
+      assert.equal(page.history[0]?.outcome, "dispatched");
+      await verifyScheduledChat(page.history[0].conversationId, /No checks this week/);
+    }
+    const [{ name, state }] = page.data;
+    assert.equal(state, revoked ? "inactive" : singleReport ? "completed" : "active");
+    if (singleReport) assert.equal(posts[1].thread_ts, thread);
+    if (revoked || singleReport) assert.equal(page.data[0].next, null);
+    else assert.ok(Number.isFinite(page.data[0].next));
+    assert.doesNotMatch(JSON.stringify(page), /saved-summary-fixture|principalId/);
+    if (!singleReport) {
+      assert.equal((await (await manage("disable", { name })).json()).state, "inactive");
+      const edit = await (await manage("update", { name, expression: { type: "cron", cron: "30 9 * * 5", timezone: "Europe/Berlin" } })).json();
+      assert.equal(edit.state, "inactive");
+      assert.equal(edit.expression.cron, "30 9 * * 5");
+      assert.equal((await (await manage("enable", { name })).json()).state, "active");
+    }
+    assert.equal(await (await manage("delete", { name })).json(), true);
+    const removed = await (await manage("list")).json();
+    assert.deepEqual(removed.data, []);
+    if (!revoked) assert.equal(removed.history[0].conversationId, page.history[0].conversationId);
+    assert.equal(posts.length, revoked ? 1 : 2);
+    console.log(revoked ? "Verified revoked creator blocks delivery." : "Verified read-only delivery after cold restart and scoped dashboard controls.");
   } else if (scheduled) {
     for (let i = 0; i < 120 && !posts.length && !failure; i++) await delay(250);
     if (failure) throw failure;
     assert.equal(posts.length, 1);
+    assert.deepEqual(progress.updates, []);
     assert.equal(posts[0].channel, tracker);
     assert.match(JSON.stringify(posts[0]), /One new reactor/);
-    console.log("Verified scheduled proactive Slack digest with a synthetic reaction.");
+    const headers = { origin: root, "x-melon-workbench": "dashboard" };
+    const url = root + "/api/catalog/linkedin-competitor-tracker/status";
+    const status = await fetch(url, { headers }).then(r => r.json());
+    assert.equal((await fetch(url).then(r => r.json())).scheduleHistory[0].conversationId, undefined);
+    await verifyScheduledChat(status.scheduleHistory[0].conversationId, /One new reactor/);
+    if (onceOnly) assert.equal(posts[0].thread_ts, thread);
+    console.log("Verified scheduled Slack digest, history link and read-only chat.");
   } else {
     assert.equal((await send(tracker, "denied-marker", user, randomUUID(), "invalid")).ok, false);
     assert.ok((await send("C99999999", "denied-marker")).ok);
@@ -503,6 +899,42 @@ try {
     await expectPost(child, 5, chatOnly, /Partner isolation verified/);
     await send(chatOnly, "partner-followup", user, randomUUID(), partnerSecret, true, true);
     await expectPost(child, 6, chatOnly, /Partner thread continued/);
+    assert.ok((await send(other, "web-fixture propose a focus from our site")).ok);
+    await expectPost(child, 7, other, /Focus proposed/);
+    assert.ok(
+      (await send(other, "web-followup refine that focus", user, randomUUID(), secret, false, true))
+        .ok,
+    );
+    await expectPost(child, 8, other, /Follow-up verified/);
+    assert.ok(
+      (
+        await send(
+          other,
+          "confirm-web-focus save that focus",
+          user,
+          randomUUID(),
+          secret,
+          false,
+          true,
+        )
+      ).ok,
+    );
+    await expectPost(child, 9, other, /Website focus saved/);
+    assert.equal(webLookups, 1);
+    assert.ok(progress.updates.includes("◉ Website research"), JSON.stringify(progress.updates));
+    assert.ok(progress.updates.some(text => text.includes("✓ Website research")), JSON.stringify(progress.updates));
+    assert.doesNotMatch(progress.updates.join(" "), /web-fixture|example.com|tracker__|device-makers/);
+    assert.equal(progress.cards.size, 0);
+    const researchChats = await fetch(list, { headers }).then(r => r.json());
+    const activity = await fetch(root + "/api/conversations/" + researchChats[0].id + "?activity=1", { headers }).then(r => r.json());
+    assert.deepEqual(activity.agents[0].assignments, []);
+    assert.ok(activity.agents[0].tools.some(t => t.delegation && t.name === "web_researcher"));
+    const tools = activity.agents.flatMap(agent => agent.tools);
+    assert.match(tools.find(t => t.name === "web_researcher").request, /example.com/);
+    const answer = tools.find(t => t.name === "web_answer");
+    assert.match(answer.request, /example.com target audience/);
+    assert.match(answer.result, /device-makers-812/);
+    console.log("Verified web research, Code Mode, sandbox file reuse and same-task continuation.");
     console.log(
       "Verified tracker mention, denied events, thread query, duplicate and Brand Partner isolation.",
     );

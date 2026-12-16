@@ -24,6 +24,8 @@ Automate a recurring check. Review the evidence, see what the agent couldn’t v
 
 ## Contribute
 
+[Find the right package](packages/README.md) for agent definitions, Eve execution, external services and dashboard changes.
+
 What do you check every week? [Suggest an agent](https://github.com/Patrick3131/melon-agents/issues/new?template=agent-idea.yml) and tell us what decision the result should help you make.
 
 Building an agent? [Add it to the shared dashboard](packages/dashboard/README.md#add-an-agent) to reuse the launch form, run history and activity log.

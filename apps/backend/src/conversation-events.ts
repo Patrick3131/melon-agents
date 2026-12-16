@@ -1,5 +1,5 @@
 import { sessions } from "eve/server";
-import { children, position, type SessionView } from "eve/events";
+import { activeTurn, children, position, type SessionView } from "eve/events";
 
 // External chats keep their raw Eve events on the server. Send only change
 // notifications so both views keep using the same redacted projections.
@@ -14,12 +14,15 @@ export function conversationEvents(id: string, view: SessionView, request: Reque
       const write = (value: string) => {
         if (!signal.aborted) controller.enqueue(encoder.encode(value + "\n\n"));
       };
-      const change = () => {
+      let settled = false;
+      const change = (finished: boolean) => {
+        settled ||= finished;
         if (timer || signal.aborted) return;
         timer = setTimeout(() => {
           timer = undefined;
-          write("data: changed");
-        }, 1200);
+          write(settled ? "data: settled" : "data: changed");
+          settled = false;
+        }, 350);
       };
       const heartbeat = setInterval(() => write(": keep-alive"), 15000);
       signal.addEventListener("abort", () => {
@@ -38,11 +41,13 @@ export function conversationEvents(id: string, view: SessionView, request: Reque
         for await (const event of sessions.attach(key).stream({ startIndex, signal, follow: true })) {
           if (key === id && (event.type === "child.opened" || event.type === "child.sent"))
             child(event.data.sessionId);
-          if (/^(turn|run|call|task|delivery|child)\./.test(event.type)) change();
+          if (/^(turn|run|call|task|delivery|child)\.|^content\.completed$/.test(event.type))
+            change(key === id && event.type === "turn.settled");
         }
       }
-      write("data: connected");
-      for (const entry of children(view)) child(entry.sessionId);
+      write("id: " + position(view) + "\ndata: connected");
+      // Replaying every historical child on an idle chat emits false changes.
+      if (activeTurn(view)) for (const entry of children(view)) child(entry.sessionId);
       void follow(id, position(view)).catch(() => {}).finally(() => {
         if (!signal.aborted) controller.close();
         close.abort();

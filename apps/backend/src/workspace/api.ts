@@ -37,7 +37,7 @@ export async function workspaceRequest(request: Request, agent: string) {
           viewer: "Dashboard",
           writable: true,
           sharedView: id,
-          fixedFile: doc?.file, maxLength: doc?.maxLength,
+          defaultFile: doc?.file, maxLength: doc?.maxLength,
           label: doc?.label, hint: doc?.hint,
           views: [{ id, label }],
         });
@@ -82,7 +82,6 @@ export async function workspaceRequest(request: Request, agent: string) {
     const grant = await authorize();
     if (!grant) throw new DocumentError(403);
     if (doc) {
-      if (params.has("file") && params.get("file") !== doc.file) throw new DocumentError(403);
       await store.initialize({[doc.file]: ""});
     }
     if (["activity", "history", "revision"].some((key) => params.has(key)))
@@ -100,13 +99,10 @@ export async function workspaceRequest(request: Request, agent: string) {
       const body = await request.text();
       if (body.length > 6 * 1024 * 1024) throw new DocumentError(413);
       const input = JSON.parse(body);
-      if (doc && input?.path !== doc.file) throw new DocumentError(403);
-      if (doc && input?.body?.length > doc.maxLength) throw new DocumentError(413);
+      if (doc && input?.path === doc.file && input?.body?.length > doc.maxLength) throw new DocumentError(413);
       result = await store.save(input);
     } else if (params.has("file")) {
       result = await store.read(params.get("file")!);
-    } else if (doc) {
-      result = [{path: doc.file}];
     } else {
       result = await store.list({
         query: params.get("q") ?? undefined,

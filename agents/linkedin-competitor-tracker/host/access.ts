@@ -7,6 +7,17 @@ export function authorize(session: Pick<HookContext["session"], "auth">) {
   if (!auth) return;
   const cfg = trackerConfig();
   const a = auth.attributes;
+  const grant = { enabled: cfg.enabled, notificationChannel: cfg.notify };
+  if (a.scheduledReport === "true" && a.melonMount === "tracker" && cfg.notify &&
+      a.channel_id === cfg.notify && a.team_id === cfg.team) return { ...grant, report: true };
+  if (auth.authenticator === "workbench-operator" && auth.principalId === "local-operator" &&
+      a.melonMount === "tracker") {
+    if (a.address === "dashboard") return grant;
+    const [team, channel] = String(a.address).split("/");
+    if (cfg.team && team === cfg.team && cfg.channels.includes(channel) && cfg.botToken && cfg.signingSecret)
+      return grant;
+    return;
+  }
   const channel = String(a.channel_id ?? "");
   if (
     !cfg.team ||
@@ -16,7 +27,6 @@ export function authorize(session: Pick<HookContext["session"], "auth">) {
     !cfg.signingSecret
   )
     return;
-  const grant = { enabled: cfg.enabled, notificationChannel: cfg.notify };
   if (auth.authenticator === "tracker-digest") {
     if (channel === cfg.notify && typeof a.run === "string" && a.run)
       return { ...grant, digest: a.run };

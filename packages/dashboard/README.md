@@ -4,7 +4,7 @@ Shared Next.js workbench and Eve chat for Melon Agents and Studio. Follow the [d
 
 ## Mount the dashboard
 
-Import `@melon/dashboard/styles.css`. Add `@melon/dashboard/chat.css` for conversations. Include `@melon/dashboard` and `@melon/agent-contract` in Next.js `transpilePackages`. For Studio, bump changed package versions and run `node scripts/install-dashboard.mjs ../melon-studio` from the repository root. This verifies both archive digests and updates the consumer lockfile.
+Import `@melon/dashboard/styles.css`. Add `@melon/dashboard/chat.css` for conversations. Include `@melon/dashboard` and `@melon/agent-contract` in Next.js `transpilePackages`. Run `node packages/dashboard/scripts/verify.mjs` to test the packed dashboard in an isolated Next.js app. For Studio, bump changed package versions and run `node packages/dashboard/scripts/install.mjs ../melon-studio` from the repository root. This verifies both archive digests and updates the consumer lockfile.
 
 | Surface | Component | Server route |
 | --- | --- | --- |

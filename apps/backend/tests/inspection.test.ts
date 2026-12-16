@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { assignment, toolPreview } from "@melon/agent-runtime/inspection";
 import { toolDetails } from "../src/inspection";
 
 test("the session inspector never echoes shell, code or document contents", () => {
@@ -160,7 +161,69 @@ test("delegated calls show the authorized question while running and the reply o
   assert.deepEqual(pending, { request: input.message, result: undefined });
   const done = toolDetails("specialist", input, "Found one", channel, "agent");
   assert.deepEqual(done, { request: input.message, result: "Found one" });
-  assert.equal(toolDetails("specialist", input, "reply", channel), undefined);
+  assert.doesNotMatch(toolDetails("specialist", input, "reply", channel)?.request ?? "", /internal-task|prior campaigns/);
   const restricted = { ...channel, assignment: undefined };
   assert.equal(toolDetails("specialist", input, "reply", restricted, "agent")?.request, undefined);
+});
+
+test("research activity shows the assignment and crawl sources without raw execution data", () => {
+  const channel = {
+    identify: () => undefined,
+    describe: () => undefined,
+    participantText: () => undefined,
+    assignment,
+  };
+  const pending = toolDetails("web_researcher", { message: "Review this site", taskId: "private" }, undefined, channel, "agent");
+  assert.equal(pending?.request, "Review this site");
+  const url = "https://example.com/products";
+  const crawl = toolDetails("crawl", { urls: [url], scripts: ["private"] },
+    { rows: [{ url, title: "Products", excerpt: "Literature screening" }], next: "private" }, channel);
+  assert.deepEqual(JSON.parse(crawl!.request!).urls, [url]);
+  assert.match(crawl?.result ?? "", /Literature screening/);
+  assert.doesNotMatch(JSON.stringify({ pending, crawl }), /private/);
+});
+
+test("crawl previews retain supplied options, including nested false and zero values", () => {
+  const request = toolPreview("crawl", {
+    urls: ["https://example.com"],
+    deepCrawl: { strategy: "bfs", maxDepth: 2, maxPages: 30, includeExternal: false },
+    maxCharsPerPage: 12000, returnMode: "inline", waitFor: 0, save: false,
+    egressSession: "private",
+  }, undefined).request!;
+  assert.match(request, /"strategy": "bfs"/);
+  assert.match(request, /"maxDepth": 2/);
+  assert.match(request, /"maxPages": 30/);
+  assert.match(request, /"includeExternal": false/);
+  const settings = JSON.parse(request);
+  assert.equal(settings.maxCharsPerPage, 12000);
+  assert.equal(settings.returnMode, "inline");
+  assert.equal(settings.save, false);
+  assert.equal(settings.waitFor, 0);
+  assert.doesNotMatch(request, /private|bypassCache|object Object/);
+  const interaction = toolPreview("crawl_interact", {
+    actions: [{ type: "evaluate", script: "private" }], scripts: ["private"],
+  }, undefined).request!;
+  assert.match(interaction, /evaluate/);
+  assert.doesNotMatch(interaction, /private/);
+});
+
+test("running calls show supplied parameters without registering tools or fields", () => {
+  const channel = {
+    identify: () => undefined,
+    describe: () => undefined,
+    participantText: () => undefined,
+  };
+  const input = { action: "set", profiles: ["https://www.linkedin.com/company/example"] };
+  const manage = toolDetails("manage", input, undefined, channel);
+  assert.deepEqual(JSON.parse(manage!.request!), input);
+  const future = { newOption: [{ count: 0, selected: false, filters: [], after: null }] };
+  const details = toolDetails("future_tool", future, undefined, channel);
+  assert.deepEqual(JSON.parse(details!.request!), future);
+  assert.equal(toolDetails("empty", {}, undefined, channel)?.request, "{}");
+  const sensitive = { ...future, items: [{ api_key: "private", sessionId: "private",
+    script: "private", body: "private", headers: { custom: "private" },
+    url: "https://example.com/?token=private", refreshToken: "private" }] };
+  assert.doesNotMatch(JSON.stringify(toolDetails("future_tool", sensitive, undefined, channel)), /private/);
+  const restricted = { ...channel, tool: () => ({ summary: "Restricted details" }) };
+  assert.equal(toolDetails("restricted", input, undefined, restricted)?.request, undefined);
 });

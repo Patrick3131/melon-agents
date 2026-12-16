@@ -18,6 +18,8 @@ export type SessionMetrics = {
 };
 
 export type ToolInspection = {
+  delegation?: boolean;
+  label?: string;
   name: string;
   status: string;
   failure?: Failure;

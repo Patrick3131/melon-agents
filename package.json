@@ -21,14 +21,14 @@
     "test:eve-conversation": "turbo run build --filter=@melon/backend && node agents/brand-partner/scripts/test-conversation.mjs",
     "test:eve-tracker": "turbo run build --filter=@melon/backend && node deployment/tests/tracker-slack.mjs && node deployment/tests/tracker-slack.mjs --baseline && node deployment/tests/tracker-slack.mjs --scheduled",
     "test:eve-partner": "turbo run build --filter=@melon/backend && node agents/brand-partner/scripts/test-partner-slack.mjs --scripted",
-    "test:eve-workspace": "node --import tsx scripts/test-eve-workspace.mjs",
-    "test:eve-audit": "turbo run build --filter=@melon/backend && node scripts/test-eve-audit.mjs",
-    "verify:agent": "node scripts/verify-agent.mjs",
+    "test:eve-workspace": "node --import tsx deployment/tests/workspace.mjs",
+    "test:eve-audit": "turbo run build --filter=@melon/backend && node agents/ad-destination-audit/scripts/test-eve-audit.mjs",
+    "verify:agent": "node scripts/agents/verify.mjs",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "slack": "node --import tsx --env-file-if-exists=.env scripts/slack.mjs"
+    "slack": "node --import tsx --env-file-if-exists=.env apps/backend/scripts/slack.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

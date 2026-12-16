@@ -1,0 +1,71 @@
+.results {
+  width: min(100% - 2.5rem, 60rem);
+  height: 100%;
+  container-type: inline-size;
+  margin-inline: auto;
+  padding-block: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+.controls, .datasets, .actions, .scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.controls { flex: none; flex-wrap: wrap; gap: 8px 14px; }
+.datasets { flex-wrap: wrap; }
+.scope { font-size: 12px; margin-right: 4px; }
+.actions { flex: 1 1 24rem; min-width: 0; }
+.actions [role=status] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.controls button, .controls input, .controls select {
+  border-radius: var(--control-radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  padding: 5px 8px;
+  gap: 6px;
+  height: 32px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+.controls input { min-width: 0; flex: 1; max-width: 20rem; margin-right: auto; }
+.controls button[aria-pressed=true], .controls button:enabled:hover { background: var(--tint); color: var(--accent); }
+.controls button[aria-pressed=true] { border-color: currentColor; }
+.controls button:disabled { opacity: .45; cursor: default; }
+.scroll { overflow: auto; scroll-padding-top: 40px; border: 1px solid var(--border); border-radius: var(--control-radius); }
+.scroll table { width: 100%; background: var(--card); border-collapse: collapse; }
+.scroll th { position: sticky; top: 0; z-index: 1; text-align: left; background: var(--soft); color: var(--muted); }
+.scroll th button { display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 8px 12px; }
+.scroll th[aria-sort]:not([aria-sort=none]), .scroll a, .scroll th button:hover { color: var(--accent); }
+.scroll td { vertical-align: top; border-top: 1px solid var(--border); padding: 12px; line-height: 1.5; min-width: 6rem; overflow-wrap: anywhere; }
+.scroll td:nth-child(-n+2) { min-width: 11rem; }
+.scroll tr:hover { background: var(--soft); }
+.scroll a:hover { text-decoration: underline; }
+@media (max-width: 760px) {
+  .datasets { width: 100%; }
+  .controls input { max-width: none; }
+}
+@media (max-width: 480px) {
+  .results { width: calc(100% - 28px); }
+  .actions button span { display: none; }
+  .actions { gap: 4px; }
+  .controls button { padding-inline: 6px; }
+}
+
+.controls select { width: 7rem; text-overflow: ellipsis; }
+.controls select:has(option:checked:not([value=""])) { width: 13.5rem; border-color: var(--accent); color: var(--accent); }
+.scroll time { white-space: nowrap; font-size: 12px; }
+@container (max-width: 880px) {
+  .actions:has(select) { flex-basis: 100%; }
+  .actions:has(select) input { max-width: none; }
+}
+@container (max-width: 580px) {
+  .actions:has(select) { flex-wrap: wrap; }
+  .actions:has(select) input { flex-basis: 30%; }
+  .actions:has(select) select { width: 58%; }
+  .actions:has(select) [role=status] { margin-right: auto; }
+}

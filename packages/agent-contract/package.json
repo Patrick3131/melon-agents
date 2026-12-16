@@ -1,7 +1,8 @@
 {
   "name": "@melon/agent-contract",
   "license": "Apache-2.0",
-  "version": "0.1.9",
+  "description": "Agent definitions, validation and shared data formats for agents, the backend and the dashboard",
+  "version": "0.2.0",
   "private": true,
   "files": ["src"],
   "type": "module",
@@ -9,7 +10,7 @@
     "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint ."
   },
-  "exports": { ".": "./src/index.ts", "./pipeline": "./src/pipeline.ts", "./eve": "./src/eve.ts", "./eve-events": "./src/eve-events.ts" },
+  "exports": { ".": "./src/index.ts", "./eve": "./src/eve.ts", "./eve-events": "./src/eve-events.ts" },
   "peerDependencies": { "eve": "^1.16.0" },
   "dependencies": {
     "zod": "4.6.7"

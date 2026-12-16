@@ -45,7 +45,7 @@ test("a replay cannot move failures, duplicate a variant or overwrite an already
   assert.deepEqual(results[7], audit.failedItem!(destination(64).input, "model"));
   assert.deepEqual(await reconcileReviews(run, audit, queue.toReversed()), results.toReversed());
   assert.equal((await events(run)).filter(e => e.parent === "run").length, 8);
-  const progress = await progressFor((await readRun(run))!, { unit: "pages", help: "", setupLabels: [] });
+  const progress = await progressFor((await readRun(run))!, { unit: "pages", help: "", setupCount: 0 });
   assert.equal(progress.failed, 2);
   assert.equal(progress.completed, 6);
   assert.doesNotThrow(() => audit.finish(results));
@@ -85,7 +85,7 @@ test("rebuild a historical report by URL without changing its stored activity or
   const original = { advertisers: [], failedReviews: [queue[2].input, queue[2].input] };
   await settle(id, "completed", original);
   const run = (await readRun(id))!;
-  run.progress = await progressFor(run, { setupLabels: [], help: "", unit: "pages" });
+  run.progress = await progressFor(run, { setupCount: 0, help: "", unit: "pages" });
   await recoverReport(run, audit);
   assert.match(run.reportNote!, /rebuilt/);
   assert.equal(run.progress.failed, 2);

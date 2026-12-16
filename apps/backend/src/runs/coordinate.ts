@@ -16,7 +16,7 @@ import {
   sql,
   type Owner,
 } from "../store";
-import { PermanentError, type Item, type Json } from "@melon/agent-contract";
+import { itemEvent, PermanentError, type Item, type Json } from "@melon/agent-contract";
 
 // Eve may redeliver a step while an old process is draining. Only the newest
 // delivery owns the work, including any requests that are still in flight.
@@ -73,7 +73,7 @@ export async function expandWork(
     items = expandedItems.parse(previous.output);
   } else {
     const report = reportForItem(id, discoveryId, owner);
-    await report("start", agent.definition.phases?.prepare ?? "Preparing", { label: item.label });
+    await report("start", agent.definition.phases?.prepare ?? "Preparing", { phase: "prepare", label: item.label });
     try {
       items = await agent.expand(item, {
         report,
@@ -88,7 +88,7 @@ export async function expandWork(
     await saveEvent(id, {
       id: discoveryId,
       title: item.label,
-      data: { output: expandedItems.parse(items) },
+      data: { kind: "discovery", phase: "prepare", output: expandedItems.parse(items) },
     }, owner);
   }
   const nextTotal = total - 1 + items.length;
@@ -157,7 +157,7 @@ export async function coordinateWork(id: string, agentId: string, version: strin
           id: key,
           parent: "run",
           title: item.label,
-          data: { input: item.input, output },
+          data: { ...itemEvent(item, "completed"), input: item.input, output },
         }, owner);
         const saved = await savedOutput(id, key);
         if (!saved) throw new Error("Run stopped");

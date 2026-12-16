@@ -11,16 +11,15 @@
 .sources button { color: var(--muted); font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: var(--control-radius); }
 .sources button:hover { color: var(--ink); }
 .sources button[aria-pressed=true] { color: var(--accent); background: var(--card); box-shadow: 0 1px 3px #0001, 0 0 0 1px var(--border); }
-.search, .refresh, .list { border: 1px solid var(--border); background: var(--card); border-radius: var(--panel-radius); }
-.search, .refresh { color: var(--muted); height: 40px; }
+.search, .list { border: 1px solid var(--border); background: var(--card); border-radius: var(--panel-radius); }
+.search { color: var(--muted); height: 40px; }
 .search { flex: 1; padding-inline: 12px 6px; min-width: 0; }
 .search input { flex: 1; width: 0; color: var(--ink); background: transparent; border: 0; outline: none; padding: 0; }
 .search input::placeholder { color: var(--muted); }
 .search:focus-within, .history :is(button,a):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.search button, .refresh, .icon, .external { display: grid; place-items: center; flex: none; }
+.search button, .icon, .external { display: grid; place-items: center; flex: none; }
 .search button { width: 28px; height: 28px; border-radius: 5px; }
-.refresh { width: 40px; }
-.search button:hover, .refresh:hover { background: var(--soft); color: var(--ink); }
+.search button:hover { background: var(--soft); color: var(--ink); }
 .list { margin-top: 12px; }
 .list a { gap: 12px; padding: 13px 15px; }
 .list a:first-child { border-radius: 9px 9px 0 0; }

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import * as pi from "@melonlabs/melon-data";
 import { researchTools } from "../src/research";
 import { providerConfig } from "../src/config";
-import { piToolMetadata } from "../src/providers/melon-data/metadata";
+import { piToolMetadata, type PiTool } from "../src/providers/melon-data/metadata";
 import { withWebTools } from "../src/web";
 const tools = researchTools(providerConfig({}));
 
@@ -15,7 +15,7 @@ test("new Pi tools inherit portable guidance without per-tool registration", () 
     promptGuidelines: ["Respect limits.", "Reuse results."],
   };
   assert.deepEqual(piToolMetadata(tool), {
-    name: "example", description: "Lookup. Respect limits. Reuse results.", inputSchema: tool.parameters,
+    name: "example", description: "Lookup. Lookup by ID. Respect limits. Reuse results.", inputSchema: tool.parameters,
   });
   assert.match(piToolMetadata({ ...tool, promptGuidelines: undefined }).description, /Lookup by ID/);
 });
@@ -26,7 +26,7 @@ test("research and audit tools share the Pi metadata adapter", async () => {
     MELON_CRAWL_URL: "https://crawl.test",
   });
   const registry = researchTools(config);
-  const definitions = [
+  const definitions: PiTool[] = [
     pi.webAnswerToolDefinition,
     pi.redditDefinition,
     pi.adLibrarySearchDefinition,
@@ -44,7 +44,10 @@ test("research and audit tools share the Pi metadata adapter", async () => {
   assert.deepEqual(registry.map((t) => t.name).sort(), definitions.map((t) => t.name).sort());
   for (const def of definitions) {
     const t = registry.find((v) => v.name === def.name)!;
-    assert.equal(t.description, piToolMetadata(def).description);
+    assert.ok(t.description.startsWith(def.description));
+    for (const line of [def.promptSnippet, ...(def.promptGuidelines ?? [])])
+      if (line) assert.ok(t.description.includes(line), def.name);
+    assert.doesNotMatch(t.description, /Browser interaction requires approval/);
     assert.equal(t.inputSchema.type, "object");
     assert.ok(t.inputSchema.properties);
   }

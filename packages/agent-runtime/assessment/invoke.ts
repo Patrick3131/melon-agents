@@ -1,3 +1,4 @@
+import { submitAssessment } from "../tools/submit_assessment";
 import { canPersistUrl, PermanentError, redact } from "@melon/agent-contract";
 import type { AssessWithTools, Json, RunContext } from "@melon/agent-contract";
 
@@ -45,10 +46,7 @@ export async function invoke(
   try {
     let output: Json;
     if (name === "submit_assessment") {
-      const answer = args as Json;
-      const feedback = request.submissionFeedback?.(answer);
-      if (!feedback) state.accepted ??= answer;
-      output = feedback ? { accepted: false, feedback } : { accepted: true };
+      output = submitAssessment(state, args as Json);
     } else {
       const tool = request.tools.find((t) => t.name === name);
       if (!tool) throw Error("Tool unavailable");

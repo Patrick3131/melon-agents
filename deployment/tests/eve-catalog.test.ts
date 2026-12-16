@@ -212,3 +212,61 @@ test("Code Mode belongs to the specialists and raw search is absent", () => {
   assert.deepEqual(view.capabilities?.find(t => t.name === "workflow")?.roleIds, ["brand"]);
   assert.ok(!view.capabilities?.some(t => t.name.includes("searxng")));
 });
+
+test("a new agent uses the shared surfaces without a dashboard registration", async () => {
+  const { defineAgent, validateResults } = await import("@melon/agent-contract");
+  const { catalogEntry } = await import("../../apps/backend/src/eve-catalog");
+  const { makeCatalog } = await import("../../apps/backend/src/catalog");
+  const { agentViews } = await import("../agent-views.config");
+  const { slackConversations } = await import("@melon/agent-runtime/slack");
+  const { toolLabel } = await import("@melon/agent-runtime/inspection");
+  const { z } = await import("zod");
+  const input = z.object({ sku: z.string() });
+  const sample = defineAgent({
+    meta: { id: "inventory", name: "Inventory", description: "Check stock", version: "1" },
+    eve: { mount: "inventory", dynamicTools: { lookup: { lookup: { description: "Check stock", inputSchema: input } } } },
+    input, output: z.object({ count: z.number() }), example: { sku: "blue" },
+    async run(value, context) {
+      await context?.report("stock", "Stock checked", { kind: "decision", input: value });
+      return { count: 0 };
+    },
+  });
+  const config = () => ({ team: "T111", users: ["U111"], route: "/fixture" });
+  const entry: import("@melon/agent-runtime/host").Installation = {
+    agent: sample, slack: config, scheduleTool: "inventory_tasks",
+    conversations: { ...slackConversations(config, "inventory"), dashboardChat: true, toolLabels: { lookup: "Stock" } },
+    sharedWorkspace: { id: "stock", label: "Stock", audience: "team" },
+    results: async () => [{ id: "stock", name: "Stock", columns: [{ id: "count", label: "Count", type: "number" }], rows: [[0]] }],
+  };
+  const fixture = info(["inventory__lookup", "files"]);
+  const projected = projectEve(sample.definition, sample.eve!, {
+    ...fixture,
+    subagents: { ...fixture.subagents, local: fixture.subagents.local.map(child => ({ ...child, name: "inventory__reader" })).slice(0, 1) },
+  });
+  const def = catalogEntry(projected, entry, true);
+  assert.equal(agentViews.has(def.id), false);
+  assert.equal(makeCatalog([sample]).get(def.id), sample);
+  assert.throws(() => makeCatalog([sample, { ...sample, definition: { ...def, id: "another" } }]), /mount/);
+  assert.ok(def.dashboardChat && def.sharedWorkspace && def.workspace && def.hasResults && def.scheduling);
+  assert.equal(entry.conversations!.describe("T111/C222/1234567890.123/U111")?.source, "Slack");
+  assert.ok(def.roles?.some(role => role.id === "reader"));
+  const lookup = def.capabilities?.find(tool => tool.name === "inventory__lookup");
+  assert.equal(lookup?.label, "Stock");
+  assert.deepEqual(lookup?.roleIds, ["coordinator"]);
+  assert.deepEqual(lookup?.schema, z.toJSONSchema(input, { io: "input" }));
+  assert.equal(toolLabel("inventory__lookup", "inventory", { lookup: "Stock" }), "Stock");
+  assert.equal(toolLabel("elsewhere__lookup", "inventory", { lookup: "Stock" }), undefined);
+  const history: string[] = [];
+  assert.deepEqual(await sample.run(sample.validate(def.example), {
+    report: async key => { history.push(key); },
+  }), { count: 0 });
+  assert.deepEqual(history, ["stock"]);
+  assert.equal(validateResults(await entry.results!(async () => []))[0].rows[0][0], 0);
+  assert.equal(def.scheduling?.state, "ready");
+  const setup = catalogEntry(projected, { ...entry, scheduling: { state: "setup_required" } }, true);
+  assert.equal(setup.scheduling?.state, "setup_required");
+  const bare = catalogEntry(sample.definition, { agent: sample }, true);
+  assert.ok(!bare.hasResults && !bare.dashboardChat && !bare.sharedWorkspace && !bare.scheduling);
+  const remote = catalogEntry(projected, entry, false);
+  assert.ok(!remote.hasResults && !remote.dashboardChat && !remote.scheduling);
+});

@@ -1,3 +1,5 @@
+import { toolLabel } from "@melon/agent-runtime/inspection";
+import type { Installation } from "@melon/agent-runtime/host";
 import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent, Definition } from "@melon/agent-contract";
@@ -49,4 +51,20 @@ export async function publicDefinition(agent: Agent): Promise<Definition> {
       catalogNotice: "Live role and tool information is unavailable. Reload to retry.",
     };
   }
+}
+
+// Project only services the current workbench can use. Routes still authorize each request.
+export function catalogEntry(definition: Definition, entry: Installation, local: boolean): Definition {
+  return {
+    ...definition,
+    capabilities: definition.capabilities?.map(tool => {
+      const label = toolLabel(tool.name, entry.agent.eve?.mount, entry.conversations?.toolLabels);
+      return label ? { ...tool, label } : tool;
+    }),
+    ...(entry.sharedWorkspace && { workspace: true, sharedWorkspace: true }),
+    hasStatus: !!entry.status,
+    scheduling: local && entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
+    hasResults: local && !!entry.results,
+    dashboardChat: local && !!entry.conversations?.dashboardChat,
+  };
 }

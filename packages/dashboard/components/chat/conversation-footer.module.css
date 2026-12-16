@@ -1,38 +1,6 @@
-.footer, .context, .actions {
-  display: flex;
-  align-items: center;
-  gap: var(--control-gap);
-}
-.footer {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-}
-.context {
-  color: var(--muted);
-  font-size: 12px;
-}
-.context strong {
-  display: block;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 550;
-}
-.actions { margin-left: auto; }
-.actions > * { min-height: 38px; }
-@media (max-width: 520px) {
-  .actions > * { min-height: 42px; }
-  .actions .refresh { width: 42px; padding: 0; }
-  .refresh span { display: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .refresh:disabled svg { animation: rotate 1s linear infinite; }
-}
-@keyframes rotate {
-  to { transform: rotate(360deg); }
-}
+.hint, .hint a { display: inline-flex; align-items: center; gap: 5px; }
+.hint { flex-wrap: wrap; gap: 4px 10px; }
+.hint button, .hint a:hover { color: var(--accent); text-decoration: underline; }
 .turn {
   margin-left:auto;
   display:flex;

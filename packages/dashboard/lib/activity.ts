@@ -1,4 +1,4 @@
-import type { Activity, AgentInspection, Json } from "@melon/agent-contract";
+import { itemFailed, type Activity, type AgentInspection, type Json } from "@melon/agent-contract";
 
 export function data(event?: Activity): Record<string, Json> {
   const value = event?.data;
@@ -70,7 +70,7 @@ export function groupActivity(items: Activity[], live: boolean) {
       entry.events.push(e);
       entry.time = e.time;
       if (d.tool || d.observationId) entry.tool = String(d.tool || e.title);
-      const failed = d.kind === "model-error" || d.status === "failed" || d.status === "error" || d.error || e.title.startsWith("Review failed:");
+      const failed = d.kind === "model-error" || itemFailed(d.status, e.title) || (d.status == null && d.error);
       entry.status = failed ? "failed" :
         pending ? (end || !live || (resumedAt && e.time < resumedAt) ? "interrupted" : "running") : "completed";
       entry.title = entry.tool ? humanize(entry.tool) : model ? "Model step " + d.step +
@@ -78,8 +78,10 @@ export function groupActivity(items: Activity[], live: boolean) {
         e === end && e.parent === "run" ? failed ? "Task failed" : "Task complete" : e.title;
       entries.set(key, entry);
     }
+    const recordedPhase = data(end).phase ?? data(start).phase;
     const phaseKey = end && historyEvent(end) ? "history"
       : data(end).kind === "finish" || id === "finish" ? "finish"
+      : recordedPhase === "prepare" || recordedPhase === "run" ? recordedPhase
       : id === "run" || id.startsWith("discovery-") || setup.has(data(start).label) ? "prepare" : "run";
     const phase = phaseKey === "history" ? "Run history" : phases && typeof phases === "object" && !Array.isArray(phases) ? String(phases[phaseKey] ?? "") : "";
     const rows = [...entries.values()].sort((a,b) => a.events[0].time.localeCompare(b.events[0].time) ||
@@ -124,7 +126,7 @@ export function stepRows(rows: Entry[]) {
 }
 
 export function totals(items: Activity[]) {
-  const usage = items.filter(e => data(e).kind === "model-usage" || e.title === "Model tool choices").map(data);
+  const usage = items.filter(e => data(e).kind === "model-usage" || (!data(e).kind && e.title === "Model tool choices")).map(data);
   const sum = (field: string) => usage.length && usage.every(d => typeof d[field] === "number")
     ? usage.reduce((n, d) => n + Number(d[field]), 0) : undefined;
   const pages = items.filter(e => typeof data(e).reused === "boolean" && !(data(e).kind === "tool-end" && data(e).observationId));

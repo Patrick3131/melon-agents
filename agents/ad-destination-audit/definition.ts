@@ -97,7 +97,7 @@ const audit = defineAgent({
     const domains = new Set(input.safeParse(value).data?.domains.map(normalizeDomain));
     return {
       unit: "destinations",
-      setupLabels: [...domains].map((domain) => "Discovery coverage for " + domain),
+      setupCount: domains.size,
       help: "Active ad cards with the same exact URL share a review. Discovery is excluded. Finished reviews include failures and unverified findings.",
     };
   },

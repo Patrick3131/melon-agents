@@ -3,7 +3,6 @@ import {
   ChevronRight,
   MessagesSquare,
   MessageSquare,
-  RefreshCw,
   Search,
   X,
 } from "lucide-react";
@@ -14,12 +13,10 @@ export function ConversationList({
   rows,
   sessionBase,
   refreshing,
-  onRefresh,
 }: {
   rows: RunSummary[];
   sessionBase: string;
   refreshing: boolean;
-  onRefresh?: () => void;
 }) {
   const [source, select] = useState("");
   const [query, search] = useState("");
@@ -89,17 +86,6 @@ export function ConversationList({
             </button>
           )}
         </div>
-        {onRefresh && (
-          <button
-            className={styles.refresh}
-            title="Refresh chats"
-            aria-label="Refresh chats"
-            disabled={refreshing}
-            onClick={onRefresh}
-          >
-            <RefreshCw size={16} />
-          </button>
-        )}
       </div>
       <div className={styles.list}>
         {results.map((row) => {
@@ -124,7 +110,6 @@ export function ConversationList({
                   {row.source
                     ? sourceLabel
                     : [
-                        onRefresh && "Dashboard",
                         !row.conversationId && "Archived",
                         row.status,
                       ]

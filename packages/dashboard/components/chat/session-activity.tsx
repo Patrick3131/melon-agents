@@ -37,13 +37,13 @@ export function SessionActivity({
     name: string,
     view: SessionView,
     agents: ConversationState["agents"],
+    root = false,
   ) {
-    const history = turns(view);
     rows.push({
       name,
       ...sessionStatus(view),
       metrics: sessionActivityMetrics(view),
-      assignments: history.map(({ turnId }) => ({
+      assignments: root ? [] : turns(view).map(({ turnId }) => ({
         question: deliveries(view, { turnId })
           .flatMap(
             (d) =>
@@ -61,6 +61,7 @@ export function SessionActivity({
         .filter(visibleTool)
         .map((c) => ({
           name: c.name,
+          delegation: c.kind === "agent" || undefined,
           status: c.state,
           failure: c.state === "failed" ? inspectFailure(c.error) : undefined,
           start: c.startedAt,
@@ -83,6 +84,6 @@ export function SessionActivity({
       }
     }
   }
-  visit(rootName, view, agents);
+  visit(rootName, view, agents, true);
   return <ActivityInspector report={{ agents: rows }} />;
 }

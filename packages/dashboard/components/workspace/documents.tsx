@@ -18,7 +18,7 @@ type Viewer = {
   viewer: string;
   writable: boolean;
   sharedView?: string;
-  fixedFile?: string;
+  defaultFile?: string;
   label?: string;
   hint?: string;
   maxLength?: number;
@@ -57,37 +57,8 @@ function request<T>(
 type DocumentProps = {
   agent: string;
   run?: string;
-  scope?: "conversation" | "shared";
+  scope?: "conversation";
 };
-
-export function WorkspaceSummary({ agent }: { agent: string }) {
-  const [summary, show] = useState<{label: string; text: string}>();
-  useEffect(() => {
-    let stale = false;
-    async function read() {
-      const session = await request<Viewer>({agent}, {});
-      if (!session.fixedFile || !session.label || stale) return;
-      const [view] = session.views;
-      let text = session.hint ?? "";
-      if (view) {
-        const doc = await request<Doc>({agent}, {view: view.id, file: session.fixedFile});
-        const brief = doc.body.replace(/^#+ */gm, "").replace(/\s+/g, " ").trim();
-        if (brief) text = brief.length > 240 ? brief.slice(0, 237) + "…" : brief;
-
-      }
-      if (!stale) show({label: session.label, text});
-    }
-    const reload = () => { void read().catch(() => { if (!stale) show(undefined); }); };
-    reload();
-    window.addEventListener("focus", reload);
-    return () => { stale = true; window.removeEventListener("focus", reload); };
-  }, [agent]);
-  return summary && <section>
-    <h3>{summary.label}</h3>
-    <p>{summary.text}</p>
-    <a href="#workspace">Open workspace</a>
-  </section>;
-}
 
 export function Documents(props: DocumentProps) {
   return <Workspace key={props.agent + "/" + (props.run ?? "")} {...props} />;
@@ -182,7 +153,7 @@ function Workspace({ agent, run, scope }: DocumentProps) {
         <FolderOpen size={17} />
         {session.sharedView || run ? (
           <strong>
-            {session.sharedView || scope === "shared"
+            {session.sharedView
               ? session.views.find((v) => v.id === view)?.label
               : scope === "conversation"
                 ? "Chat files"
@@ -252,16 +223,20 @@ function Collection({
   const [busy, wait] = useState(false);
   useEffect(() => {
     let stale = false;
-    if (session.fixedFile) {
-      request<Doc>(session, { view, file: session.fixedFile })
-        .then(doc => {
-          if (stale) return;
-          open(doc);
-          name(doc.path);
-        })
-        .catch(e => { if (!stale) fail(e.message); });
-      return () => { stale = true; };
-    }
+    if (!session.defaultFile) return;
+    wait(true);
+    request<Doc>(session, { view, file: session.defaultFile })
+      .then(doc => {
+        if (stale) return;
+        open(doc);
+        name(doc.path);
+      })
+      .catch(e => { if (!stale) fail(e.message); })
+      .finally(() => { if (!stale) wait(false); });
+    return () => { stale = true; };
+  }, [session, view]);
+  useEffect(() => {
+    let stale = false;
     const timer = setTimeout(() => {
       request<{ path: string }[]>(session, {
         view,
@@ -328,7 +303,7 @@ function Collection({
   }
   return (
     <>
-      {!session.fixedFile && <div className={s.bar} data-reading={reading}>
+      <div className={s.bar} data-reading={reading}>
         <label className={s.search}>
           <Search size={15} />
           <input
@@ -368,9 +343,9 @@ function Collection({
             New file
           </button>
         )}
-      </div>}
+      </div>
       {error && <p role="alert">{error}</p>}
-      {!session.fixedFile && current && draft === undefined && (
+      {current && draft === undefined && (
         <div className={s.back}>
           <button
             disabled={busy}
@@ -383,8 +358,8 @@ function Collection({
           </button>
         </div>
       )}
-      <div className={s.layout} data-reading={reading || !!session.fixedFile} data-single={session.fixedFile || undefined}>
-        {!session.fixedFile && <aside>
+      <div className={s.layout} data-reading={reading}>
+        <aside>
           {!files ? (
             <p>Loading…</p>
           ) : !files.length ? (
@@ -427,7 +402,7 @@ function Collection({
               </button>
             </div>
           )}
-        </aside>}
+        </aside>
         <article aria-busy={busy} ref={reader} tabIndex={-1}>
           {draft !== undefined ? (
             <form
@@ -449,8 +424,8 @@ function Collection({
               )}
               <textarea
                 aria-label="Document source"
-                maxLength={session.maxLength}
-                placeholder={session.hint}
+                maxLength={path === session.defaultFile ? session.maxLength : undefined}
+                placeholder={path === session.defaultFile ? session.hint : undefined}
                 value={draft}
                 onChange={(e) => {
                   edit(e.target.value);
@@ -485,12 +460,10 @@ function Collection({
                   <h3>{path}</h3>
                   <small>{new Date(current.saved).toLocaleString()}</small>
                 </div>
-                {session.fixedFile && (
-                  <button className={s.icon} aria-label="Refresh file" title="Refresh file"
-                    disabled={busy} onClick={() => reload(n => n + 1)}>
+                <button className={s.icon} aria-label="Refresh file" title="Refresh file"
+                    disabled={busy} onClick={() => void act(() => select(current))}>
                     <RefreshCw size={16} />
-                  </button>
-                )}
+                </button>
                 {/\.md$/i.test(path) && (
                   <button
                     className={s.icon}
@@ -516,14 +489,14 @@ function Collection({
                   </button>
                 )}
               </div>
-              {current.body || !session.fixedFile
+              {current.body || path !== session.defaultFile
                 ? <TextPreview name={raw ? "" : path} text={current.body} />
                 : <p>{session.hint}</p>}
             </>
           ) : (
             <div className={s.empty}>
               <FileText size={25} />
-              <strong>{session.fixedFile ? (error ? "File unavailable" : "Opening file…") : "Select a document"}</strong>
+              <strong>{busy ? "Opening file…" : "Select a document"}</strong>
             </div>
           )}
         </article>

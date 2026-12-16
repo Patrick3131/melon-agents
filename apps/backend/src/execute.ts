@@ -1,5 +1,5 @@
 // Eve uses this path in durable workflow and step IDs. Keep this entry point stable.
-import { pipeline } from "@melon/agent-contract/pipeline";
+import { pipeline } from "@melon/agent-runtime/pipeline";
 import { eveAssessment } from "@melon/agent-runtime";
 import { sleep, FatalError, getStepMetadata, getWorkflowMetadata } from "eve/workflow";
 import { itemId, noteAttemptError, reconcileReviews } from "./runs/reviews";
@@ -16,7 +16,7 @@ import {
   savedOutput,
   settle,
 } from "./store";
-import { PermanentError, redact, type Item, type Json } from "@melon/agent-contract";
+import { itemEvent, PermanentError, redact, type Item, type Json } from "@melon/agent-contract";
 
 async function waitingForPrevious(id: string) {
   "use step";
@@ -53,7 +53,7 @@ async function begin(id: string, wid: string, previousWorkflowId?: string) {
       agent: run.agentId,
       version: run.version,
       ...(agent.definition.phases && { phases: agent.definition.phases }),
-      ...(agent.progress && { setupLabels: agent.progress(run.input).setupLabels }),
+      phase: "prepare",
     },
   }, wid);
   return {
@@ -81,8 +81,9 @@ async function expandItem(
   return expandWork(id, agentId, version, index, item, total);
 }
 
-function taskInfo({ label, title, description }: Item) {
-  return { label, ...(title && { taskTitle: title }), ...(description && { description }) };
+function taskInfo(item: Item) {
+  const { label, title, description } = item;
+  return { ...itemEvent(item, "running"), label, ...(title && { taskTitle: title }), ...(description && { description }) };
 }
 
 async function inspectItem(id: string, agentId: string, version: string, index: number, item: Item) {
@@ -130,7 +131,7 @@ async function runItem(
     if (itemId(agent, index, result) !== key) throw new Error("Review identity changed.");
     await saveEvent(id, {
       id: key, parent: "run", title: item.label,
-      data: { input: item.input, output: result },
+      data: { ...itemEvent(item, "completed"), input: item.input, output: result },
     });
     return true;
   } catch (error) {

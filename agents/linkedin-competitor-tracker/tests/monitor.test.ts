@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import type { Query } from "@melon/agent-runtime/host";
 import { linkedinSource, linkedinUrl, type Source } from "@melon/tool-providers/linkedin";
-import { monitor } from "../agent/lib/monitor";
+import { results } from "../host/results";
+import { installationScope, monitor } from "../agent/lib/monitor";
 import { checkDue } from "../host/checks";
 function database() {
   const db = new DatabaseSync(":memory:");
@@ -91,7 +92,7 @@ test("pause, revoked permission, partial coverage and concurrent refresh", async
   const db = monitor(database(), "test"),
     { source, state } = fixture();
   await db.configure({ ...settings, schedule: due });
-  await db.changeSchedule("pause");
+  await db.changeSchedule({ action: "pause", name: "recurring" });
   assert.equal(await db.refresh(source, allow, 1), undefined);
   await db.configure(settings);
   assert.equal(await db.refresh(source, () => false), undefined);
@@ -169,6 +170,14 @@ test("checkDue delivery retries the committed run without buying the same data a
   await checkDue(sql, send, source);
   assert.equal(delivered.length, 1);
   assert.equal(state.calls, n);
+
+  // The next occurrence has no changes. Keep history without sending a digest.
+  const db = monitor(sql, "installation");
+  await db.configure({ ...settings, schedule: { ...due, next: 2 } });
+  await checkDue(sql, send, source);
+  assert.ok(state.calls > n);
+  assert.equal(delivered.length, 1);
+  assert.equal((await db.rows("run")).length, 2);
 });
 
 test("interpretations are reused until context changes", async () => {
@@ -178,11 +187,45 @@ test("interpretations are reused until context changes", async () => {
   await db.configure(settings);
   await db.refresh(source, allow, undefined, now);
   const { url, revision } = (await db.report()).posts[0];
-  assert.equal(await db.interpret(url, revision, "Clinical evidence"), true);
-  assert.equal((await db.report()).posts.find((p) => p.url === url)?.analysis, "Clinical evidence");
+  const analysis = {
+    topic: "Unspecified topic",
+    relevance: "unclear" as const,
+    evidence: "Topic",
+    reason: "No workflow or industry is identified.",
+  };
+  assert.equal(await db.interpret(url, revision, { ...analysis, evidence: "Invented" }), false);
+  assert.equal(await db.interpret(url, revision, analysis), true);
+  assert.deepEqual((await db.readPost(url))?.analysis, analysis);
+  assert.deepEqual((await db.report()).posts.find((p) => p.url === url)?.analysis, analysis);
   body = "new context";
-  assert.equal(await db.interpret(url, revision, "Stale"), false);
+  assert.equal(await db.interpret(url, revision, analysis), false);
   assert.equal((await db.report()).posts.find((p) => p.url === url)?.analysis, undefined);
+});
+
+test("the analyst can verify a late detail without a second provider call", async () => {
+  const sql = database();
+  const db = monitor(sql, "watch");
+  const { source, state } = fixture();
+  const text = "Conference news. ".repeat(110) + "Literatursuche für klinische Bewertungen";
+  const posts = source.posts;
+  source.posts = async (watch) => page((await posts(watch)).items.map((p) => ({ ...p, text })));
+  await db.configure(settings);
+  await db.refresh(source, allow, undefined, now);
+  const calls = state.calls;
+  const post = (await db.report()).posts[0];
+  assert.ok(post.truncated);
+  assert.doesNotMatch(post.text, /Literatursuche/);
+  const full = await db.readPost(post.url);
+  assert.equal(full?.text, text);
+  assert.equal(await monitor(sql, "other").readPost(post.url), null);
+  const analysis = {
+    topic: "Clinical evaluation literature searches",
+    evidence: "Literatursuche für klinische Bewertungen",
+    reason: "No monitoring focus is saved.",
+  };
+  assert.equal(await db.interpret(post.url, post.revision, { ...analysis, relevance: "direct" }), false);
+  assert.equal(await db.interpret(post.url, post.revision, { ...analysis, relevance: "unclear" }), true);
+  assert.equal(state.calls, calls);
 });
 
 test("preview is ephemeral and prefers comments without changing watchlist history", async () => {
@@ -196,6 +239,7 @@ test("preview is ephemeral and prefers comments without changing watchlist histo
   const once = await db.preview(source, profiles[0], allow);
   assert.equal(once.total, 1);
   assert.equal(once.posts.length, 2);
+  assert.equal(once.posts[0].text, "Topic");
   assert.equal(once.people[0].post, url + 1);
   assert.deepEqual((await db.settings()).profiles, []);
   assert.equal((await db.report()).total, 0);
@@ -284,18 +328,18 @@ test("schedule edits persist, manual checks leave pause intact and old ticks can
   const db = monitor(sql, "T1/C1");
   await db.configure(settings);
   assert.equal((await db.report()).schedule, null);
-  await db.changeSchedule("set", "0 9 * * 1-5");
+  await db.changeSchedule({ action: "create", expression: { type: "cron", cron: "0 9 * * 1-5" } });
   const original = await db.settings();
   assert.ok(original.schedule!.next! > Date.now());
-  await db.changeSchedule("pause");
+  await db.changeSchedule({ action: "pause", name: "recurring" });
   await db.advance(original);
   await db.refresh(fixture().source, allow);
   assert.equal((await monitor(sql, "T1/C1").report()).schedule?.next, null);
-  assert.ok((await db.changeSchedule("resume")).schedule?.next);
-  await assert.rejects(db.changeSchedule("set", "60 25 * * *"));
-  await assert.rejects(db.changeSchedule("set", "0 9 * * *", "wrong"));
+  assert.ok((await db.changeSchedule({ action: "resume", name: "recurring" })).schedule?.next);
+  await assert.rejects(db.changeSchedule({ action: "update", expression: { type: "cron", cron: "60 25 * * *" } }));
+  await assert.rejects(db.changeSchedule({ action: "update", expression: { type: "cron", cron: "0 9 * * *", timezone: "wrong" } }));
   assert.equal((await db.report()).schedule?.cron, "0 9 * * 1-5");
-  await db.changeSchedule("remove");
+  await db.changeSchedule({ action: "remove", name: "recurring" });
   assert.equal((await db.report()).schedule, null);
   assert.deepEqual((await db.report()).profiles, profiles);
 });
@@ -446,4 +490,160 @@ test("ten profiles with three active posts each use 70, 10 and 16 calls as count
     assert.equal(run?.calls, expected);
     assert.equal(run?.events, [60, 0, 6][i]);
   }
+});
+
+test("shared tables include all participants beyond the chat preview, once per actor", async () => {
+  const sql = database();
+  const db = monitor(sql, installationScope);
+  const { source } = fixture();
+  await db.configure({ profiles: profiles.slice(0, 1) });
+  await db.refresh({
+    ...source,
+    async events(post, kind) {
+      if (kind === "comment" && post !== url + 1) return page([]);
+      return page(Array.from({ length: kind === "comment" ? 1 : 40 }, (_, i) => ({
+        actor: String(i),
+        profile: "https://www.linkedin.com/in/person-" + i,
+        name: "Person " + i,
+        headline: "Clinical Affairs",
+        kind, key: kind + i, evidence: kind === "comment" ? "A substantive comment" : "Like", occurred: "",
+      })));
+    },
+  }, allow, undefined, now);
+  const [people, posts, watchlist] = await results(sql);
+  assert.equal(watchlist.name, "Watchlist");
+  assert.deepEqual(watchlist.rows, [[
+    { label: "a", href: profiles[0] }, "Person", "Automatic checks off", new Date(now).toISOString(),
+  ]]);
+  assert.equal(people.rows.length, 40);
+  assert.equal(posts.rows.length, 2);
+  assert.deepEqual(people.rows[0], [
+    { label: "Person 0", href: "https://www.linkedin.com/in/person-0" },
+    "Clinical Affairs", "Comment and reaction", 2, new Date(now).toISOString(), new Date(now).toISOString(),
+    { label: "View post", href: url + 1 },
+  ]);
+  assert.equal((await monitor(sql, "another").results()).people.length, 0);
+  await db.purge();
+  assert.deepEqual((await results(sql)).map(t => t.rows.length), [0, 0, 0]);
+});
+
+test("people dates use original discoveries and only advance for new engagements", async () => {
+  const sql = database();
+  const db = monitor(sql, installationScope);
+  const { source, state } = fixture();
+  await db.configure(settings);
+  await db.refresh(source, allow, undefined, now);
+  const dates = async () => {
+    const [people] = await results(sql);
+    return ["First seen", "Last seen"].map(name => people.rows[0][people.columns.findIndex(c => c.label === name)]);
+  };
+  const first = new Date(now).toISOString();
+  await db.refresh(source, allow, undefined, now + 60000);
+  assert.deepEqual(await dates(), [first, first]);
+  state.comments = true;
+  await db.refresh(source, allow, undefined, now + 86400000);
+  assert.deepEqual(await dates(), [first, new Date(now + 86400000).toISOString()]);
+});
+
+test("missing Slack setup keeps a configured watchlist check visible", async () => {
+  const { installation } = await import("../host/index");
+  const team = process.env.TRACKER_SLACK_TEAM;
+  try {
+    delete process.env.TRACKER_SLACK_TEAM;
+    const sql = database();
+    await monitor(sql, installationScope).configure({ ...settings, schedule: due });
+    assert.equal(installation.scheduling?.state, "setup_required");
+    const status = await installation.status!(sql);
+    assert.equal(status.schedules?.[0]?.state, "blocked");
+    assert.equal(status.schedules?.[0]?.next, null);
+    process.env.TRACKER_SLACK_TEAM = "T123";
+    assert.equal(installation.scheduling?.state, "ready");
+  } finally {
+    if (team === undefined) delete process.env.TRACKER_SLACK_TEAM;
+    else process.env.TRACKER_SLACK_TEAM = team;
+  }
+});
+
+test("one-time collection uses saved results on retry, even while recurrence is paused", async () => {
+  Object.assign(process.env, {
+    TRACKER_SLACK_TEAM: "T1", TRACKER_SLACK_CHANNELS: "C1", TRACKER_SLACK_NOTIFY_CHANNEL: "C1",
+    TRACKER_SLACK_BOT_TOKEN: "fixture", TRACKER_SLACK_SIGNING_SECRET: "fixture", MONID_API_KEY: "fixture",
+  });
+  const sql = database();
+  const db = monitor(sql, installationScope);
+  const { state, source } = fixture(Date.now());
+  const paused = { ...due, next: null };
+  await db.configure({ ...settings, schedule: paused });
+  const delayed = { action: "create", expression: { type: "delay", minutes: 30 } } as const;
+  const cfg = await db.changeSchedule(delayed);
+  assert.ok(cfg.once!.next > Date.now());
+  assert.deepEqual(cfg.schedule, paused);
+  await assert.rejects(db.changeSchedule(delayed), /already exists/);
+  const sends: string[] = [];
+  const send = async (_team: string, _channel: string, id: string) => { sends.push(id); };
+  await checkDue(sql, send, source);
+  assert.equal(state.calls, 0);
+  await db.changeSchedule({ action: "remove", name: "once" });
+  assert.equal((await db.settings()).once, undefined);
+  const when = Math.floor(Date.now() / 60000) * 60000;
+  await db.configure({ ...cfg, once: { ...cfg.once!, next: when } });
+  await assert.rejects(checkDue(sql, async () => { throw Error("offline"); }, source), /offline/);
+  const bought = state.calls;
+  assert.ok(bought > 0);
+  await checkDue(sql, send, source);
+  await checkDue(sql, send, source);
+  assert.deepEqual(sends, ["scheduled-" + when]);
+  const { status } = await import("../host/results");
+  const { scheduleHistory } = await status(sql);
+  assert.equal(scheduleHistory?.length, 1);
+  assert.equal(scheduleHistory?.[0].scheduledAt, when);
+  assert.equal(scheduleHistory?.[0].name, "One-time watchlist check");
+  assert.equal(state.calls, bought);
+  assert.deepEqual(await db.settings(), { ...settings, schedule: paused });
+  assert.equal((await db.status()).once, undefined);
+});
+
+test("scheduled history exposes saved warnings with validated sources and no raw run payload", async () => {
+  const { status } = await import("../host/results");
+  const sql = database();
+  await monitor(sql, installationScope).settings();
+  const post = "https://www.linkedin.com/posts/demo_case-study-activity-123";
+  const run = {
+    id: "scheduled-" + now, checkedAt: new Date(now).toISOString(), private: "internal",
+    issues: [
+      "Limited post coverage: " + profiles[0],
+      "comment coverage limited (7 observed, 13 reported, 0 skipped): " + post,
+      "Rate limited (HTTP 429).",
+      "Post list unavailable: https://untrusted.example/test",
+    ],
+  };
+  await sql("INSERT INTO tracker_data VALUES ($1,'run',$2,$3,$4)", [installationScope, run.id, JSON.stringify(run), now]);
+  const history = (await status(sql)).scheduleHistory;
+  assert.deepEqual(history?.[0].issues, [
+    { message: "Limited post coverage", source: { href: profiles[0], label: "a" } },
+    { message: "Comment coverage limited (7 observed, 13 reported, 0 skipped)", source: { href: post, label: "Post · case study" } },
+    { message: "Rate limited (HTTP 429)." },
+    { message: "Post list unavailable" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(history), /internal/);
+});
+
+test("one-time checks retain the verified destination and never redirect to another channel", async () => {
+  Object.assign(process.env, {
+    TRACKER_SLACK_TEAM: "T1", TRACKER_SLACK_CHANNELS: "C1,C2", TRACKER_SLACK_NOTIFY_CHANNEL: "C2",
+    TRACKER_SLACK_BOT_TOKEN: "fixture", TRACKER_SLACK_SIGNING_SECRET: "fixture", MONID_API_KEY: "fixture",
+  });
+  const sql = database();
+  const db = monitor(sql, installationScope);
+  await db.configure(settings);
+  const origin = { team: "T1", channel: "C1", thread: "1797457440.000123" };
+  const expression = { type: "delay", minutes: 10 } as const;
+  await db.changeSchedule({ action: "create", expression }, origin);
+  const cfg = await db.changeSchedule({ action: "update", expression });
+  assert.deepEqual(cfg.once?.origin, origin);
+  const { status } = await import("../host/results");
+  assert.ok(!JSON.stringify(await status(sql)).includes(origin.thread));
+  await db.configure({ ...cfg, once: { ...cfg.once!, next: Date.now() - 1 } });
+  await checkDue(sql, async () => assert.fail("Notification must not change channels"), fixture(Date.now()).source);
+  assert.match(JSON.stringify((await status(sql)).scheduleHistory), /original thread is no longer available/);
 });

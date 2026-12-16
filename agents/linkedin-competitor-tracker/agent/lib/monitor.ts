@@ -1,4 +1,6 @@
-import { recurring, type Schedule } from "@melon/agent-runtime/schedules";
+import type { SlackOrigin } from "@melon/agent-runtime/slack-schedules";
+import type { Interpretation } from "./capabilities";
+import { afterOccurrence, nextOccurrence, occurrenceId, editTiming, type Timing } from "@melon/agent-runtime/schedules";
 import { createHash, randomUUID } from "node:crypto";
 import type { Query } from "@melon/agent-runtime/host";
 import {
@@ -9,14 +11,12 @@ import {
   type Engagement,
 } from "@melon/tool-providers/linkedin";
 
-export type Settings = {
-  profiles: string[];
-  schedule?: Schedule;
-};
+export type Settings = Timing & { profiles: string[]; once?: Timing["once"] & { origin?: SlackOrigin } };
 export type Run = {
   id: string;
   day: string;
   checkedAt: string;
+  timing?: { timezone: string; once: boolean };
   baseline: boolean;
   added: number;
   returning: number;
@@ -46,7 +46,7 @@ export const localDay = (now: number) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
 const version = (p: Stored, context: string) =>
   createHash("sha256")
-    .update(JSON.stringify([p.url, p.text, context]))
+    .update(JSON.stringify(["evidence-v1", p.url, p.text, context]))
     .digest("hex");
 const dayMs = 86400000;
 const eventKey = (post: string, e: Engagement) =>
@@ -179,7 +179,7 @@ async function preview(source: Source, target: string, authorized: () => boolean
   const { matches, stats } = rank(observations);
   return {
     preview: true,
-    posts,
+    posts: posts.map((url) => ({ url, text: counts.get(url)?.text })),
     total: matches.length,
     stats,
     people: matches.slice(0, 20).map(({ group, posts, person }) => {
@@ -257,32 +257,24 @@ export function monitor(
       throw Error("Invalid watchlist");
     await save("settings", "active", cfg);
   }
-  async function changeSchedule(
-    action: "set" | "pause" | "resume" | "remove",
-    cron?: string,
-    timezone?: string,
-  ) {
+  async function changeSchedule(input: Parameters<typeof editTiming>[1], origin?: SlackOrigin) {
     const cfg = await settings();
-    const current = cfg.schedule;
-    if (action === "set") {
-      if (!cfg.profiles.length || !cron) throw Error("Provide a watchlist and a recurring time.");
-      cfg.schedule = recurring(cron, timezone ?? current?.timezone ?? "Europe/Berlin");
-    } else if (action === "remove") {
-      delete cfg.schedule;
-    } else if (current) {
-      if (action === "pause") current.next = null;
-      else if (current.next === null) cfg.schedule = recurring(current.cron, current.timezone);
+    if (!cfg.profiles.length && input.action !== "remove") throw Error("Add a watchlist account first.");
+    const updated = editTiming(cfg, input, "Europe/Berlin");
+    if (updated.once && input.expression && input.expression.type !== "cron") {
+      const target = input.action === "update" ? cfg.once?.origin : origin;
+      if (target) updated.once.origin = target;
     }
-    await configure(cfg);
-    return { schedule: cfg.schedule ?? null };
+    await configure(updated);
+    return updated;
   }
   async function advance(cfg: Settings) {
-    if (!cfg.schedule?.next) return;
-    const { cron, timezone } = cfg.schedule;
+    const due = nextOccurrence(cfg);
+    if (due === undefined) return;
     // A concurrent Slack edit wins over a finishing check.
     await query(
       "UPDATE tracker_data SET body=$2 WHERE scope=$1 AND kind='settings' AND id='active' AND body=$3",
-      JSON.stringify({ ...cfg, schedule: recurring(cron, timezone) }),
+      JSON.stringify(afterOccurrence(cfg, due)),
       JSON.stringify(cfg),
     );
   }
@@ -296,11 +288,11 @@ export function monitor(
   ) {
     const cfg = await settings();
     const day = localDay(now),
-      id = occurrence !== undefined ? "scheduled-" + occurrence : randomUUID();
+      id = occurrence !== undefined ? occurrenceId(occurrence) : randomUUID();
     if (
       !authorized() ||
       !cfg.profiles.length ||
-      (occurrence !== undefined && cfg.schedule?.next !== occurrence)
+      (occurrence !== undefined && nextOccurrence(cfg) !== occurrence)
     )
       return;
     const lease = randomUUID();
@@ -345,6 +337,10 @@ export function monitor(
         id,
         day,
         checkedAt: new Date(now).toISOString(),
+        timing: occurrence === undefined ? undefined : {
+          once: cfg.once?.next === occurrence,
+          timezone: (cfg.once?.next === occurrence ? cfg.once : cfg.schedule)?.timezone ?? "Europe/Berlin",
+        },
         baseline: !!initial || !existing.length,
         added: 0,
         returning: 0,
@@ -475,6 +471,19 @@ export function monitor(
   return {
     settings,
     latestRun,
+    async scheduledRuns() {
+      await (ready ??= init(sql));
+      const data = await query(
+        "SELECT body FROM tracker_data WHERE scope=$1 AND kind='run' AND id LIKE 'scheduled-%' ORDER BY stamp DESC LIMIT 50",
+      );
+      return data.map(row => JSON.parse(String(row.body)) as Run);
+    },
+    async results() {
+      await (ready ??= init(sql));
+      const events = await rows<Row>("event");
+      const { matches } = rank(events);
+      return { people: matches, posts: await rows<Stored>("post") };
+    },
     async status() {
       const cfg = await settings();
       const focus = await readFocus();
@@ -482,17 +491,12 @@ export function monitor(
       return {
         profiles: cfg.profiles,
         schedule: cfg.schedule ?? null,
+        once: cfg.once,
         focus: focus.body,
         focusRevision: focus.revision,
         lastCheck: run?.checkedAt ?? null,
         issues: run?.issues ?? [],
       };
-    },
-    async lastCheck() {
-      const [row] = await query(
-        "SELECT MAX(stamp) AS checked FROM tracker_data WHERE scope=$1 AND kind='run'",
-      );
-      return Number(row?.checked) || undefined;
     },
     configure,
     changeSchedule,
@@ -501,10 +505,20 @@ export function monitor(
     preview,
     save,
     rows,
-    async interpret(url: string, revision: string, analysis: string) {
+    async readPost(url: string) {
+      const post = (await rows<Stored>("post", url))[0];
+      if (!post) return null;
+      const { body: focus } = await readFocus();
+      const revision = version(post, focus);
+      const [cached] = await rows<{ analysis: Interpretation }>("analysis", revision);
+      return { url, text: post.text, focus, revision, analysis: cached?.analysis };
+    },
+    async interpret(url: string, revision: string, analysis: Interpretation) {
       const focus = await readFocus();
       const post = (await rows<Stored>("post", url))[0];
       if (!post || version(post, focus.body) !== revision) return false;
+      if (!analysis.evidence.trim() || !post.text.includes(analysis.evidence)) return false;
+      if (!focus.body.trim() && analysis.relevance !== "unclear") return false;
       await save("analysis", revision, { revision, analysis });
       return true;
     },
@@ -574,7 +588,7 @@ export function monitor(
           ).map((r) => JSON.parse(String(r.body)) as Stored);
       const revisions = posts.map((p) => version(p, focus.body));
       const cache = new Map(
-        (await byIds<{ revision: string; analysis: string }>("analysis", revisions, 10)).map(
+        (await byIds<{ revision: string; analysis: Interpretation }>("analysis", revisions, 10)).map(
           (a) => [a.revision, a.analysis],
         ),
       );
@@ -609,6 +623,7 @@ export function monitor(
         posts: posts.map((p, i) => ({
           ...p,
           text: p.text.slice(0, 1500),
+          truncated: p.text.length > 1500,
           revision: revisions[i],
           analysis: cache.get(revisions[i]),
         })),

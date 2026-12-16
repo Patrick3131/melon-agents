@@ -6,7 +6,7 @@
     "tsconfig.base.json",
     "deployment/agent-views.config.ts",
     "package.json",
-    "scripts/package-agent.mjs",
+    "scripts/agents/package.mjs",
     "deployment/GETTING_STARTED.md",
     "LICENSE"
   ],
@@ -25,7 +25,9 @@
         "^typecheck"
       ]
     },
-    "lint": {},
+    "lint": {
+      "inputs": ["$TURBO_DEFAULT", "$TURBO_ROOT$/eslint.config.mjs"]
+    },
     "test": {
       "dependsOn": [
         "^test"

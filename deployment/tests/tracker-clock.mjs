@@ -4,8 +4,8 @@ if (
   process.argv[1]?.endsWith("/.output/server/index.mjs")
 ) {
   const RealDate = Date;
-  const offset = RealDate.parse("2026-01-15T05:59:48Z") - RealDate.now();
-  if (process.env.TRACKER_MOCK_CLOCK === "1")
+  const offset = RealDate.parse(process.env.TRACKER_MOCK_CLOCK === "create" ? "2026-01-15T05:55:03Z" : "2026-01-15T05:59:48Z") - RealDate.now();
+  if (process.env.TRACKER_MOCK_CLOCK)
     globalThis.Date = class extends RealDate {
       constructor(...args) {
         super(...(args.length ? args : [RealDate.now() + offset]));
@@ -31,7 +31,7 @@ if (
         ? [
             {
               linkedinUrl: "https://www.linkedin.com/posts/fixture-123",
-              content: "Clinical evaluation",
+              content: "Conference news. ".repeat(100) + "Clinical evaluation literature screening",
               engagement: { likes: 14, comments: 1 },
               postedAt: new Date(Date.now() - 60000).toISOString(),
             },

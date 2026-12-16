@@ -40,4 +40,4 @@ The [Monid client](src/providers/monid/client.ts) uses the [HTTP API](https://do
 
 ## Adding Pi tools
 
-Use [`piToolMetadata`](src/providers/melon-data/metadata.ts) for the name, description and input schema. Pass the original Pi definition so Eve and the dashboard receive namespace instructions and tool guidance. Adapt guidance here when the host changes permissions or returned fields. Keep execution and validation in the provider. Add the definition to the registry test.
+Use [`piToolMetadata`](src/providers/melon-data/metadata.ts) for the name, description and input schema. Pass the original Pi definition so Eve and the dashboard receive its description, promptSnippet, namespace instructions and promptGuidelines together. Pi’s browser approval instruction is specific to its host. Eve handles access separately. Adapt guidance here when the host changes permissions or returned fields. Keep execution and validation in the provider. Add the definition to the registry test.

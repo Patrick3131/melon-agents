@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { reviewFailure, reviewReasons, type Agent, type Item, type Json, type Run } from "@melon/agent-contract";
+import { itemEvent, reviewFailure, reviewReasons, type Agent, type Item, type Json, type Run } from "@melon/agent-contract";
 import { reviewRecords, saveEvent, savedOutput } from "../store";
 
 export const expandedItems = z.array(
   z.object({
     label: z.string(),
+    phase: z.enum(["prepare", "run"]).optional(),
     title: z.string().optional(),
     description: z.string().optional(),
     input: z.json(),
@@ -59,7 +60,7 @@ export async function reconcileReviews(
       if (mode === "commit") {
         await saveEvent(run, {
           id, parent: "run", title: "Review failed: " + item.label,
-          data: { input: item.input, output, error: reviewReasons[reason] },
+          data: { ...itemEvent(item, "failed"), reason, input: item.input, output, error: reviewReasons[reason] },
         }, workflowId);
         // A late worker may have committed between the read and insert.
         output = (await savedOutput(run, id))?.output;
@@ -88,7 +89,7 @@ export async function recoverReport(run: Run, agent: Agent): Promise<void> {
   }
   if (queue.length !== run.total) return;
   run.result = agent.finish(await reconcileReviews(run.id, agent, queue, "read"));
-  run.reportNote = "Report rebuilt from discovery and saved reviews. Destinations without a saved verdict are marked as failed. Original activity is unchanged.";
+  run.reportNote = "Report rebuilt from saved work. Items without a saved result are marked as failed. Original activity is unchanged.";
   if (run.progress) run.progress.failed += run.total - run.done;
   run.done = run.total;
 }

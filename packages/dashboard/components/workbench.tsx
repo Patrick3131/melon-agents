@@ -1,7 +1,10 @@
 "use client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createChatClient } from "./chat/chat-queries";
+import { ChatLoading } from "./chat/chat-loading";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ListChecks,
   Bot,
@@ -13,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Definition, Run, Activity } from "@melon/agent-contract";
 import { api, readWhenReady } from "../lib/api";
+import { ScheduledTasks } from "./agents/scheduled-tasks";
 import { Definitions } from "./agents/definition-detail";
 import type { AgentView } from "../views";
 import { ExecutionView } from "./runs/execution";
@@ -33,7 +37,12 @@ import { Badge } from "./ui/badge";
 function Code({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
-export default function Workbench({
+export default function Workbench(props: Parameters<typeof Workspace>[0]) {
+  const [client] = useState(createChatClient);
+  return <QueryClientProvider client={client}><Workspace {...props} /></QueryClientProvider>;
+}
+
+function Workspace({
   section,
   selected,
   views,
@@ -68,8 +77,8 @@ export default function Workbench({
     setFocusEvent(focus);
     setTab("Activity");
   }
-  const conversational = defs?.filter((d) => d.conversation || d.channelOnly) ?? [];
-  const jobs = defs?.filter((d) => !d.conversation && !d.channelOnly) ?? [];
+  const conversational = useMemo(() => defs?.filter((d) => d.conversation || d.channelOnly || d.dashboardChat) ?? [], [defs]);
+  const jobs = defs?.filter((d) => !d.conversation && !d.channelOnly && !d.dashboardChat) ?? [];
   const activeDefinition = selected ? defs?.find(d => d.id === selected) : defs?.find(d => d.kind !== "workflow");
   const isChat = (row: RunSummary) => conversational.some(d => d.id === row.agentId);
   const isRuns = section === "runs";
@@ -207,7 +216,9 @@ export default function Workbench({
   }, [selected, isRuns, tracing, rev, streamActivity, router, detailRevision]);
   const chat =
     conversational.find((d) => d.id === selected) ?? conversational[0];
-  const chatHref = sessionBase ? newRunHref : !defs ? "/chat" : chat && "/chat/" + chat.id;
+  const chatHref = sessionBase ? newRunHref : !defs || chat ? "/chat" : undefined;
+  const scheduled = defs?.filter(d => d.scheduling);
+  const schedulesHref = scheduled?.length ? "/schedules" : undefined;
   const catalogNotice = catalogError && (
     <p role="status">
       {catalogError}{" "}
@@ -216,18 +227,27 @@ export default function Workbench({
       </button>
     </p>
   );
+  if (section === "schedules") return (
+    <main>
+      <WorkspaceHeader title={title} active="schedules" agentsHref="/agents" runsHref="/runs"
+        chatHref={chatHref} schedulesHref={schedulesHref} />
+      <div className="page">
+        {catalogNotice || (scheduled ? <ScheduledTasks agents={scheduled} global /> : <ChatLoading>Loading schedules…</ChatLoading>)}
+      </div>
+    </main>
+  );
   if (section === "chat" || section === "s") {
     if (!defs)
       return (
-        <main>
+        <main className="chat-shell">
           <WorkspaceHeader title={title} active="chat" agentsHref="/agents" runsHref="/runs" chatHref={chatHref} />
-          <div className="page">{catalogNotice || <p role="status">Opening chats…</p>}</div>
+          {catalogNotice ? <div className="page">{catalogNotice}</div> : <ChatLoading>Opening chats…</ChatLoading>}
         </main>
       );
     return (
       <Conversation
-        key={section + selected}
         choices={conversational}
+        definitions={defs}
         title={title}
         views={views}
         initial={section === "chat" ? selected : undefined}
@@ -239,6 +259,7 @@ export default function Workbench({
     <main>
       <WorkspaceHeader
         title={title}
+        schedulesHref={schedulesHref}
         active={isRuns ? "runs" : "agents"}
         agentsHref="/agents"
         runsHref="/runs"
@@ -257,7 +278,7 @@ export default function Workbench({
               "Agents"
             )}
           </h1>
-          {!isRuns && activeDefinition?.channelOnly ? (
+          {!isRuns && activeDefinition?.channelOnly && !activeDefinition.dashboardChat ? (
             <Button asChild>
               <Link href={"/chat/" + activeDefinition.id}>View {activeDefinition.channelOnly.channel} chats</Link>
             </Button>

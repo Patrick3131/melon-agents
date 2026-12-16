@@ -6,10 +6,7 @@ export default async function Page({
   params: Promise<{ view?: string[] }>;
 }) {
   const { view = [] } = await params;
-  if (
-    view.length > 2 || (view[0]==="s" && !view[1]) ||
-    (view.length && !["agents", "chat", "s"].includes(view[0]))
-  )
-    notFound();
+  if (view.length === 1 && view[0] === "schedules") return <Workbench section="schedules" />;
+  if (view.length > 2 || (view.length && view[0] !== "agents")) notFound();
   return <Workbench section={view[0] ?? "agents"} selected={view[1]} />;
 }

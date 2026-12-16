@@ -19,7 +19,7 @@ export function brandPartner(execute: (request: Launch, context: RunContext) => 
     meta: {
       id: "brand-partner",
       capabilities,
-      conversation: { field: "question", placeholder: "Find brands for a creator, check an offer or prepare for a meeting. A link, market or redacted brief helps." },
+      conversation: { field: "question", placeholder: "Paste a creator’s profile link or describe an offer to review…" },
       name: "Brand Partnerships",
       version: "0.1.0",
       description:

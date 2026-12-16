@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
+import { ChatLoading } from "./chat-loading";
+import { type ReactNode, useEffect, useState } from "react";
 import { ArrowUp } from "lucide-react";
-import { Shimmer } from "../ui/shimmer";
 
 export function ChatComposer({
   name,
@@ -12,6 +12,8 @@ export function ChatComposer({
   placeholder,
   queue = false,
   steering = false,
+  draftKey,
+  hint,
 }: {
   name: string;
   status: string;
@@ -20,9 +22,14 @@ export function ChatComposer({
   placeholder?: string;
   queue?: boolean;
   steering?: boolean;
+  draftKey?: string;
+  hint?: ReactNode;
   send: (text: string, steer?: boolean) => Promise<void>;
 }) {
   const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (draftKey) setMessage(sessionStorage.getItem(draftKey) ?? "");
+  }, [draftKey]);
   const [failure, setFailure] = useState("");
   const [pending, setPending] = useState(false);
   const canSend =
@@ -43,6 +50,8 @@ export function ChatComposer({
               "value",
             ) === "steer",
           );
+          if (draftKey && sessionStorage.getItem(draftKey)?.trim() === text)
+            sessionStorage.removeItem(draftKey);
           setMessage((current) => (current.trim() === text ? "" : current));
         } catch (reason) {
           setFailure(
@@ -57,7 +66,10 @@ export function ChatComposer({
         aria-label={"Message " + name}
         placeholder={placeholder ?? "Message " + name + "…"}
         value={message}
-        onChange={(event) => setMessage(event.target.value)}
+        onChange={(event) => {
+          setMessage(event.target.value);
+          if (draftKey) sessionStorage.setItem(draftKey, event.target.value);
+        }}
         onKeyDown={(event) => {
           if (
             event.key === "Enter" &&
@@ -71,13 +83,13 @@ export function ChatComposer({
       />
       <div className="chat-sendline">
         <span>
-          {status === "busy" ? (
-            <Shimmer className="chat-shimmer">{name} is working…</Shimmer>
+          {pending ? <ChatLoading inline>Sending…</ChatLoading> : hint ?? (status === "busy" ? (
+            <ChatLoading inline>Working…</ChatLoading>
           ) : status !== "idle" ? (
             "Connecting…"
           ) : (
             "Shift + Enter for a new line"
-          )}
+          ))}
         </span>
         {stop && (
           <button

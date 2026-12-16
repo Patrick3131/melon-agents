@@ -24,3 +24,9 @@ export function partnershipConfig() {
       .filter(Boolean),
   };
 }
+
+export const toolLabels = {
+  brand_research: "Brand research",
+  creator_research: "Creator research",
+  contact_research: "Contact research",
+};

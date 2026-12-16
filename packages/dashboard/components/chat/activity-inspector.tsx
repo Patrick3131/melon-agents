@@ -1,11 +1,11 @@
 "use client";
+import { ChatLoading } from "./chat-loading";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  RefreshCw,
   Search,
   X,
 } from "lucide-react";
@@ -17,7 +17,7 @@ import type {
   TokenCounts,
   ToolInspection,
 } from "@melon/agent-contract";
-import { readWhenReady } from "../../lib/api";
+import { useChatRead } from "./chat-queries";
 import { duration, humanize, usageByRole } from "../../lib/activity";
 import { RequestUsage } from "../runs/request-usage";
 import styles from "./activity-inspector.module.css";
@@ -217,7 +217,7 @@ function FailureDetail({ failure }: { failure: Failure }) {
 function ToolDetail({ tool }: { tool: ToolInspection }) {
   return (
     <div className={styles.payload}>
-      <h3>{name(tool.name)}</h3>
+      <h3>{tool.label ?? name(tool.name)}</h3>
       <small data-state={tool.status}>
         {[
           tool.status,
@@ -241,7 +241,7 @@ function ToolDetail({ tool }: { tool: ToolInspection }) {
         </>
       )}
       {!tool.failure && !tool.request && !tool.result && (
-        <p>No visible input or result.</p>
+        <p>{tool.status === "running" ? "Waiting for tool details…" : "No visible input or result."}</p>
       )}
     </div>
   );
@@ -301,7 +301,7 @@ function CallList({
             }}
           >
             <small className={styles.ordinal}>{index + 1}</small>
-            <strong>{name(item.name)}</strong>
+            <strong>{item.label ?? name(item.name)}</strong>
             <span className={styles.snippet} title={summary}>
               {summary}
             </span>
@@ -344,7 +344,7 @@ function CallNavigation({
         >
           {calls.map(({ item, index }) => (
             <option value={index} key={index}>
-              {index + 1}. {name(item.name)}
+              {index + 1}. {item.label ?? name(item.name)}
               {item.status === "failed" ? " · Failed" : ""}
               {callSummary(item) ? " · " + callSummary(item)?.slice(0, 80) : ""}
             </option>
@@ -397,7 +397,7 @@ function matches(agent: AgentInspection, query: string) {
     const matched =
       own ||
       [
-        name(t.name),
+        t.label ?? name(t.name),
         t.name,
         t.summary,
         t.status,
@@ -415,12 +415,8 @@ function matches(agent: AgentInspection, query: string) {
 
 export function ActivityInspector({
   report,
-  refresh,
-  loading,
 }: {
   report: ActivityInspection;
-  refresh?: () => void;
-  loading?: boolean;
 }) {
   const [filter, setFilter] = useState("");
   const [selection, select] = useState<Selection>();
@@ -495,16 +491,7 @@ export function ActivityInspector({
               "tool call",
             )}
           </small>
-          {refresh && (
-            <button
-              aria-label="Refresh activity"
-              title="Refresh activity"
-              disabled={loading}
-              onClick={refresh}
-            >
-              <RefreshCw size={15} />
-            </button>
-          )}
+
         </div>
         {(report.agents.some((a) => a.tools.length > 5) ||
           report.agents.length > 3) && (
@@ -565,10 +552,7 @@ export function ActivityInspector({
                         ? undefined
                         : {
                             index: i,
-                            view:
-                              own && agent.assignments.length
-                                ? "work"
-                                : "tools",
+                            view: own ? "work" : "tools",
                           },
                     );
                   }}
@@ -580,7 +564,7 @@ export function ActivityInspector({
                         title && role,
                         count(tools.length, "tool call"),
                         !own
-                          ? name(tools[0].item.name)
+                          ? tools[0].item.label ?? name(tools[0].item.name)
                           : agent.metrics &&
                             count(agent.metrics.requests, "model request"),
                       ]
@@ -729,25 +713,32 @@ export function ActivityInspector({
                 <p>No token usage reported.</p>
               )
             ) : selection.view === "work" ? (
-              !agent.assignments.length ? (
+              selection.index === 0 ? (
+                <div className={styles.breakdown}>
+                  <dl>
+                    <div><dt>Status</dt><dd data-state={agent.status}>{agent.status}</dd></div>
+                    <div><dt>Tool calls</dt><dd>{agent.tools.length}</dd></div>
+                    <div><dt>Delegations</dt><dd>{agent.tools.filter(t => t.delegation).length}</dd></div>
+                    <div><dt>Failed calls</dt><dd>{agent.tools.filter(t => t.status === "failed").length}</dd></div>
+                  </dl>
+                </div>
+              ) : !agent.assignments.length ? (
                 <p>
                   {agent.status === "unavailable"
                     ? "Session history is unavailable."
-                    : "No messages recorded yet."}
+                    : "No assignment recorded yet."}
                 </p>
               ) : (
                 agent.assignments.map((task, i) => (
                   <div className={styles.assignment} key={i}>
                     {task.question && (
                       <>
-                        <h3>
-                          {selection.index === 0 ? "Request" : "Assignment"}
-                        </h3>
+                        <h3>Assignment</h3>
                         <p>{task.question}</p>
                       </>
                     )}
-                    <h3>{selection.index === 0 ? "Response" : "Findings"}</h3>
-                    <p>{task.answer || "No response recorded yet."}</p>
+                    <h3>Findings</h3>
+                    <p>{task.answer || "No findings recorded yet."}</p>
                   </div>
                 ))
               )
@@ -764,61 +755,16 @@ export function ActivityInspector({
     </section>
   );
 }
-export function ChannelActivity({
-  id,
-  revision,
-  optional,
-}: {
-  id: string;
-  revision: number;
-  optional?: boolean;
-}) {
-  const [report, setReport] = useState<ActivityInspection>();
-  const [attempt, retry] = useState(0);
-  const [error, fail] = useState(false);
-  const [loading, setLoading] = useState(false);
-  // Coalesce live changes instead of aborting slow reads of long research sessions.
-  const [requested, request] = useState(revision);
-  useEffect(() => {
-    if (!loading) request(revision);
-  }, [loading, revision]);
-  useEffect(() => {
-    const controller = new AbortController();
-    fail(false);
-    setLoading(true);
-    readWhenReady<ActivityInspection>(
-      "conversations/" + encodeURIComponent(id) + "?activity=1",
-      controller.signal,
-      () => setLoading(true),
-    )
-      .then((data) => {
-        if (!controller.signal.aborted) setReport(data);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          fail(true);
-          setReport(undefined);
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [id, requested, attempt]);
-  const refresh = () => retry((n) => n + 1);
-  if (error && optional) return null;
-  if (error)
-    return (
-      <p role="alert">
-        Activity unavailable.{" "}
-        <button className="retry" onClick={refresh}>
-          Retry
-        </button>
-      </p>
-    );
-  return report ? (
-    <ActivityInspector report={report} refresh={refresh} loading={loading} />
-  ) : (
-    <p role="status">Loading agent activity…</p>
+export function ChannelActivity({ id, optional }: { id: string; optional?: boolean }) {
+  const { data, error, refetch } = useChatRead<ActivityInspection>(
+    ["activity", id], "conversations/" + encodeURIComponent(id) + "?activity=1",
+    { staleTime: 0 },
   );
+  if (error && optional && !data) return null;
+  return <>
+    {error && <p role="alert">Activity unavailable.{" "}
+      <button className="retry" onClick={() => void refetch()}>Retry</button>
+    </p>}
+    {data ? <ActivityInspector report={data} /> : !error && <ChatLoading>Loading activity…</ChatLoading>}
+  </>;
 }

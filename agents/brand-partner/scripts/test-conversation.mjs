@@ -1,5 +1,5 @@
 import { localRecoveryOptions } from "../../../apps/backend/scripts/local-recovery.mjs";
-import { modelReply } from "../../../scripts/fixture-response.mjs";
+import { modelReply } from "../../../deployment/tests/fixtures/model-response.mjs";
 import { fixtureApp } from "../../../apps/backend/scripts/fixture-app.mjs";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";

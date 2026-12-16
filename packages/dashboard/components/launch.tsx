@@ -11,6 +11,7 @@ import {
   DialogDescription,
 } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { parseField, stringItems } from "../lib/launch-input";
 import { api } from "../lib/api";
 function fields(schema: FieldSchema) {
   return Object.entries(
@@ -21,11 +22,6 @@ function inputOptions(def?: Definition): FieldSchema[] {
   const schema = def?.inputSchema ?? {};
   const alternatives = schema.anyOf ?? schema.oneOf;
   return Array.isArray(alternatives) ? alternatives : [schema];
-}
-function isDomainList(schema: FieldSchema) {
-  const items = schema.items;
-  return schema.type === "array" && !!items && typeof items === "object" &&
-    "format" in items && items.format === "hostname";
 }
 export function Launch({
   defs,
@@ -69,7 +65,7 @@ export function Launch({
         if (Array.isArray(schema.enum) && (choices[index].required as string[] | undefined)?.includes(name)) next[name] = String(schema.enum[0]);
         continue;
       }
-      if (isDomainList(schema) && Array.isArray(value)) {
+      if (stringItems(schema) && Array.isArray(value)) {
         next[name] = value.join("\n");
       } else {
         next[name] = typeof value === "string" ? value : JSON.stringify(value, null, 2);
@@ -85,21 +81,8 @@ export function Launch({
     try {
       const input: Record<string, Json> = {};
       for (const [name, schema] of activeFields) {
-        if (isDomainList(schema)) {
-          const domains = (values[name] ?? "").split(/[\s,]+/).filter(Boolean);
-          if (!domains.length) throw new Error("Enter at least one domain.");
-          input[name] = domains;
-          continue;
-        }
-        if (values[name] === undefined || values[name] === "") continue;
-        try {
-          input[name] =
-            schema.type === "string" ? values[name] : JSON.parse(values[name]);
-        } catch {
-          throw new Error(
-            "Enter valid JSON for " + (schema.description ?? name) + ".",
-          );
-        }
+        const parsed = parseField(name, schema, values[name], required.has(name));
+        if (parsed !== undefined) input[name] = parsed;
       }
       const res = await api<{ id: string }>("runs", {
         method: "POST",
@@ -196,23 +179,29 @@ export function Launch({
               {activeFields.filter(([,schema])=>!schema.hidden).map(([name, schema]) => (
                 <div className="input-field" key={name} data-wide={schema.type!=="string"||Number(schema.maxLength)>150}>
                   <label>
-                    <span>{String(schema.description ?? name)}{!required.has(name) && <small className="optional">Optional</small>}</span>
-                    {Array.isArray(schema.enum) ? (
+                    <span>{String(schema.title ?? schema.description ?? name)}{!required.has(name) && <small className="optional">Optional</small>}</span>
+                    {Array.isArray(schema.enum) || schema.type === "boolean" ? (
                       <select required={required.has(name)} value={values[name] ?? ""} onChange={e=>change({...values,[name]:e.target.value})}>
                         <option disabled={required.has(name)} value="">Choose…</option>
-                        {schema.enum.map(item=><option key={String(item)} value={String(item)}>{String(item)}</option>)}
+                        {(Array.isArray(schema.enum) ? schema.enum : [true, false]).map(item=><option key={String(item)} value={String(item)}>{String(item)}</option>)}
                       </select>
-                    ) : isDomainList(schema) ? (
+                    ) : stringItems(schema) ? (
                       <textarea
                         rows={3}
-                        required
+                        required={required.has(name) && Number(schema.minItems) > 0}
                         autoCapitalize="none"
                         spellCheck={false}
-                        placeholder={"acme.com\nexample.org"}
+                        placeholder={Array.isArray(schema.examples) ? String(schema.examples[0]) : undefined}
                         aria-describedby={name + "-instructions"}
                         value={values[name] ?? ""}
                         onChange={(e) => change({ ...values, [name]: e.target.value })}
                       />
+                    ) : schema.type === "number" || schema.type === "integer" ? (
+                      <input type="number" step={schema.type === "integer" ? 1 : "any"}
+                        min={typeof schema.minimum === "number" ? schema.minimum : undefined}
+                        max={typeof schema.maximum === "number" ? schema.maximum : undefined}
+                        required={required.has(name)} value={values[name] ?? ""}
+                        onChange={e => change({ ...values, [name]: e.target.value })} />
                     ) : schema.type==="string" && Number(schema.maxLength)>500 ? (
                       <textarea rows={6} placeholder={Array.isArray(schema.examples)?String(schema.examples[0]):undefined} required={required.has(name)} maxLength={Number(schema.maxLength)}
                         value={values[name] ?? ""} onChange={e=>change({...values,[name]:e.target.value})} />
@@ -228,7 +217,7 @@ export function Launch({
                     ) : (
                       <textarea
                         rows={6}
-                        aria-label={String(schema.description ?? name)}
+                        aria-label={String(schema.title ?? schema.description ?? name)}
                         value={values[name] ?? ""}
                         onChange={(e) =>
                           change({ ...values, [name]: e.target.value })
@@ -236,8 +225,8 @@ export function Launch({
                       />
                     )}
                   </label>
-                  {isDomainList(schema) && (
-                    <small id={name + "-instructions"}>Separate domains with commas or new lines.</small>
+                  {stringItems(schema) && (
+                    <small id={name + "-instructions"}>{stringItems(schema)?.format === "hostname" ? "Separate entries with commas or new lines." : "One entry per line."}</small>
                   )}
                 </div>
               ))}

@@ -731,33 +731,22 @@
 .examples button:hover { background: var(--tint); }
 .examples button:focus-visible { outline: 2px solid var(--ring); }
 
-.statusHeading, .statusItem, .schedule {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
+.chatLayout {
+  display: grid;
+  height: 100%;
+  margin-inline: auto;
+  max-width: 76rem;
+  grid-template-columns: clamp(214px, 23%, 270px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 14px;
 }
-.statusHeading span, .statusItem small, .schedule small {
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 400;
-}
-.statusHeading span {
-  margin-left: auto;
-  background: var(--soft);
-  padding: 3px 8px;
-  border-radius: 6px;
-}
-.statusItem {
-  color: var(--accent);
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-.statusItem:hover { text-decoration: underline; }
-.statusItem small { margin-left: auto; }
-.schedule {
-  background: var(--soft);
-  padding: 12px;
-  border-radius: 8px;
+.chatLayout > nav { align-self: start; max-height: 100%; overflow: auto; }
+.chatLayout > nav > a { border-top: 0; font-weight: 600; }
+.chatLayout > select { display: none; }
+.chatLayout .detail { min-height: 0; overflow: auto; }
+.lead { color: var(--accent); background: var(--tint); padding: 2px 6px; border-radius: 5px; font-size: 11px; }
+@container (max-width: 740px) {
+  .chatLayout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+  .chatLayout > nav { display: none; }
+  .chatLayout > select { display: block; width: 100%; min-height: 36px; }
 }

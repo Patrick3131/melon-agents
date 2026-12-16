@@ -1,1 +1,1 @@
-export { default } from "../../../lib/speaker";
+export { default } from "@melon/agent-runtime/task-owner";

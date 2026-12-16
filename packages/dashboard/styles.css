@@ -114,7 +114,6 @@ select:focus-visible {
 .icon,
 .main-nav a,
 .button,
-.mark,
 .back {
   display: inline-flex;
   align-items: center;
@@ -126,7 +125,6 @@ select:focus-visible {
   letter-spacing: -0.6px;
   white-space: nowrap;
 }
-.mark,
 .run-symbol {
   display: inline-grid;
   place-items: center;
@@ -134,10 +132,20 @@ select:focus-visible {
   color: var(--accent);
   background: var(--tint);
 }
-.mark {
-  width: 30px;
-  height: 30px;
+/* Layers exported from assets/melon-loading.pcraft. */
+.melon-mark {
+  display: inline-grid;
+  flex: none;
+  width: 48px;
+  aspect-ratio: 1;
 }
+.melon-mark::before, .melon-mark::after {
+  content: "";
+  grid-area: 1 / 1;
+  background: url("./melon-gold.png") center / contain no-repeat;
+}
+.melon-mark::after { background-image: url("./melon-coral.png"); }
+.brand .melon-mark { width: 30px; }
 .divider {
   height: 20px;
   border-left: 1px solid var(--border);
@@ -983,3 +991,12 @@ h3 {
   font-variant-numeric: tabular-nums;
 }
 .run-pages .button { padding: 0; width: 34px; height: 34px; }
+
+@media (max-width: 640px) {
+  .appbar:has(.main-nav a:nth-child(4)) :is(.brand > span:last-child, .divider, .main-nav svg) { display: none; }
+}
+@media (max-width: 380px) {
+  .appbar:has(.main-nav a:nth-child(4)) { padding: 0 6px; gap: 3px; }
+  .main-nav:has(a:nth-child(4)) { gap: 0; }
+  .main-nav:has(a:nth-child(4)) a { padding-inline: 4px; font-size: 12px; }
+}

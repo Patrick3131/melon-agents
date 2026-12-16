@@ -31,7 +31,7 @@ jobs:
           for dir in agents/*; do
             test -f "$dir/package.json" || continue
             test -d "$dir/standalone" || continue
-            changes=$(git diff --name-only "$base" HEAD -- "$dir" packages/agent-runtime packages/agent-contract packages/tool-providers scripts/package-agent.mjs deployment/GETTING_STARTED.md LICENSE package-lock.json)
+            changes=$(git diff --name-only "$base" HEAD -- "$dir" packages/agent-runtime packages/agent-contract packages/tool-providers scripts/agents/package.mjs deployment/GETTING_STARTED.md LICENSE package-lock.json)
             if [ -z "$changes" ]; then continue; fi
             npm test --if-present -w "$dir"
             npm run verify:agent -- "${dir##*/}"

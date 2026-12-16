@@ -1,4 +1,5 @@
-import { modelReply } from "../../../scripts/fixture-response.mjs";
+import { slackProgress } from "../../../deployment/tests/fixtures/slack-progress.mjs";
+import { modelReply } from "../../../deployment/tests/fixtures/model-response.mjs";
 import { localRecoveryOptions } from "../../../apps/backend/scripts/local-recovery.mjs";
 import { fixtureApp } from "../../../apps/backend/scripts/fixture-app.mjs";
 import { createServer } from "node:http";
@@ -14,6 +15,7 @@ import { join } from "node:path";
 // All Slack traffic terminates on loopback with synthetic credentials.
 // The configured model still handles real turns.
 const posts = [];
+const progress = slackProgress();
 const scripted = process.argv.includes("--scripted");
 let task,
   cancelled,
@@ -367,8 +369,8 @@ const server = createServer(async (req, res) => {
           args.tools.some(t => t.function.name === "partner__web_answer")) {
         const description = name => args.tools.find(t => t.function.name === "partner__" + name)?.function.description;
         assert.match(description("social_profile"), /identity and counts/);
-        assert.match(description("social_profile_posts"), /Reuse sampled posts/);
-        assert.match(description("crawl"), /Prefer dedicated tools/);
+        assert.match(description("social_profile_posts"), /pinned posts/);
+        assert.match(description("crawl"), /Use deepCrawl only/);
         const headers = { origin: root, "x-melon-workbench": "dashboard" };
         const [row] = await fetch(root + "/api/conversations?agent=brand-partner", { headers }).then(r => r.json());
         const activity = await fetch(root + "/api/conversations/" + row.id + "?activity=1", { headers }).then(r => r.json());
@@ -402,15 +404,16 @@ const server = createServer(async (req, res) => {
     return res.end(JSON.stringify({ ok: false, error: "missing_scope" }));
   }
   const ts = String(Date.now() / 1000);
+  const posted = progress.receive(method, args, ts);
   if (
-    method === "chat.postMessage" &&
+    posted && (method === "chat.postMessage" || method === "chat.update") &&
     (!scripted ||
       /paste the brief|usage period|Second speaker checked|Cold recovery succeeded|Roster comparison complete|Study stopped|Resumed after cancellation|Contact lookup complete|Shared outreach confirmed|Shared note available|DM inspection ready|Roster entry verified|Roster removal confirmed|Resumed from checkpoint|Should have stopped/.test(
         JSON.stringify(args),
       ))
   ) {
     posts.push({
-      ...args,
+      ...posted,
       text: args.text || args.markdown_text || JSON.stringify(args.blocks),
     });
   }
@@ -653,6 +656,8 @@ try {
       body: JSON.stringify({ path, parent: note.revision, body: note.body + "\ndashboard-edit-935" }),
     });
     assert.equal(edit.status, 200);
+    assert.ok(progress.updates.includes("◉ Brand research"), JSON.stringify(progress.updates));
+    assert.doesNotMatch(progress.updates.join(" "), /fahrradtaschen|partner__|marker/i);
     assert.equal(snapshot.source, "Slack");
     assert.equal(snapshot.messages.filter(m => m.author === "participant").length, 2);
     assert.match(JSON.stringify(snapshot.messages), /boost our Reel/);
@@ -660,7 +665,8 @@ try {
     assert.ok(snapshot.metrics.requests);
     const report = await fetch(detail + "?activity=1", { headers }).then(r => r.json());
     assert.ok(report.agents.some(a => a.tools.some(t => t.name === "web_answer" && t.result?.includes("linkless-answer-marker"))));
-    assert.ok(report.agents.some(agent => agent.assignments.length === 2), "Follow-up reused the same researcher");
+    assert.deepEqual(report.agents[0].assignments, []);
+    assert.ok(report.agents.slice(1).some(agent => agent.assignments.length === 2), "Follow-up reused the same researcher");
     for (const agent of report.agents) assert.equal(agent.metrics.window, 256000);
     assert.ok(report.agents.slice(1).some(a => a.assignments.length && a.tools.length));
     const delegated = report.agents[0].tools.filter(t => t.name === "brand_research");
@@ -754,7 +760,10 @@ try {
     const changes = await fetch(current + "?events=1", { headers, signal: AbortSignal.timeout(20000) });
     assert.match(changes.headers.get("content-type"), /event-stream/);
     const reader = changes.body.getReader();
-    assert.match(new TextDecoder().decode((await reader.read()).value), /connected/);
+    const handshake = new TextDecoder().decode((await reader.read()).value);
+    const streamSnapshot = await fetch(current, { headers }).then(r => r.json());
+    assert.match(handshake, /^id: \d+\ndata: connected/);
+    assert.equal(Number(handshake.split("\n")[0].slice(4)), streamSnapshot.position);
     assert.ok((await send("Research checkpoint-812.")).ok);
     assert.match(new TextDecoder().decode((await reader.read()).value), /data: changed/);
     await reader.cancel();

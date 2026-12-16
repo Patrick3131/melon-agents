@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Pool } from "pg";
-import { reviewReasons, type ReviewFailure, redact, type Activity, type Run, type RunContext, type Json, type Status } from "@melon/agent-contract";
+import { itemFailed, reviewReasons, type ReviewFailure, redact, type Activity, type Run, type RunContext, type Json, type Status } from "@melon/agent-contract";
 import type { Query } from "@melon/agent-runtime/host";
 import { storage } from "./config";
 
@@ -57,6 +57,11 @@ async function connect(): Promise<Query> {
     id TEXT PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT NOT NULL,
     address TEXT NOT NULL, updated TEXT NOT NULL, UNIQUE(agent, session_id)
   )`);
+  await query(`CREATE TABLE IF NOT EXISTS melon_schedule_sessions (
+    agent TEXT NOT NULL, occurrence TEXT NOT NULL, conversation TEXT NOT NULL,
+    delivery TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(agent, occurrence)
+  )`);
+  await query("CREATE INDEX IF NOT EXISTS melon_schedule_chat ON melon_schedule_sessions(conversation, agent)");
   return query;
 }
 export async function sql(stmt: string, args: Param[] = []) {
@@ -87,21 +92,28 @@ function map(row: Record<string, unknown>): Run {
     error: row.error ? String(row.error) : undefined,
   };
 }
-export async function progressFor(run: Run, spec: {unit: string; help: string; setupLabels: string[]}) {
-  const rows = await sql(`SELECT id,parent,title FROM melon_activity WHERE run_id=$1 AND
-    (parent='run' OR id=parent || '/start' OR (parent='' AND id LIKE 'discovery-%'))
-    UNION ALL SELECT DISTINCT parent, parent, '' FROM melon_activity WHERE run_id=$1 AND parent NOT IN ('','run') AND parent NOT LIKE 'discovery-%' AND parent NOT LIKE 'actor-%' AND parent != 'checkpoint'
+export async function progressFor(run: Run, spec: {unit: string; help: string; setupCount: number}) {
+  // Read only classification fields. Outputs can contain entire reports.
+  const field = (key: string) => storage.postgres
+    ? "data::json->>'" + key + "'" : "json_extract(data, '$." + key + "')";
+  const rows = await sql(`SELECT id,parent,title,${field("phase")} AS phase,${field("status")} AS status,
+    CASE WHEN id='run' THEN data END AS header FROM melon_activity WHERE run_id=$1 AND
+    (id='run' OR parent='run' OR id=parent || '/start' OR (parent='' AND id LIKE 'discovery-%'))
+    UNION ALL SELECT DISTINCT parent, parent, '', NULL, NULL, NULL FROM melon_activity WHERE run_id=$1 AND parent NOT IN ('','run') AND parent NOT LIKE 'discovery-%' AND parent NOT LIKE 'actor-%' AND parent != 'checkpoint'
       AND time >= COALESCE((SELECT MAX(time) FROM melon_activity WHERE run_id=$1 AND id LIKE 'resume-%'),'')`, [run.id]);
-  const { unit, help, setupLabels } = spec;
-  const setup = new Set(setupLabels);
-  const discovering = rows.filter(row => !row.parent && String(row.id).startsWith("discovery-")).length < setup.size;
-  const total = Math.max(0, run.total - setup.size);
-  const finished = rows.filter(row => row.parent === "run" && !setup.has(String(row.title)));
-  const failed = finished.filter(row => String(row.title).startsWith("Review failed: ")).length;
+  const { unit, help, setupCount } = spec;
+  const header = rows.find(row => row.id === "run")?.header;
+  const legacy = new Set(header ? JSON.parse(String(header)).setupLabels : []);
+  const preparation = (row: Record<string, unknown>) => row.phase != null
+    ? row.phase === "prepare" : legacy.has(String(row.title).replace(/^Processing /, ""));
+  const discovering = rows.filter(row => !row.parent && String(row.id).startsWith("discovery-")).length < setupCount;
+  const total = Math.max(0, run.total - setupCount);
+  const finished = rows.filter(row => row.parent === "run" && !preparation(row));
+  const failed = finished.filter(row => itemFailed(row.status, String(row.title))).length;
   const active = new Set(rows.filter(row => row.id === row.parent).map(row => row.id));
   for (const row of rows) {
     if (row.parent === "run") active.delete(row.id);
-    if (setup.has(String(row.title).replace(/^Processing /, ""))) active.delete(row.parent);
+    if (preparation(row)) active.delete(row.parent);
   }
   const running = run.status === "running" ? Math.min(Math.max(0, total - finished.length), active.size) : 0;
   return { unit, help, discovering, total, completed: finished.length - failed, failed, running };
@@ -234,9 +246,10 @@ export async function reviewRecords(run: string) {
     if (!row.data) continue;
     const data = JSON.parse(String(row.data));
     if (row.parent === "run" && "output" in data) {
+      if (data.kind === "item" && Object.hasOwn(reviewReasons, data.reason)) errors.set(String(row.id), data.reason);
       outputs.set(String(row.id), { input: data.input, output: data.output,
-        failed: String(row.title).startsWith("Review failed: ") });
-    } else if (row.title === "Assessment budget reached") errors.set(String(row.parent), "legacyBudget");
+        failed: itemFailed(data.status, String(row.title)) });
+    } else if (!data.kind && row.title === "Assessment budget reached") errors.set(String(row.parent), "legacyBudget");
     else if (data.kind === "review-error" && Object.hasOwn(reviewReasons, data.reason))
       errors.set(String(row.parent), data.reason);
   }
@@ -366,4 +379,16 @@ export async function bindTurn(id: string, agent: string, title: string, after?:
   }
   const [row] = await sql("SELECT * FROM melon_turns WHERE run_id=$1", [id]);
   return row?.agent === agent && (row.predecessor ?? undefined) === after;
+}
+
+// A follow-up or scheduled delivery to an existing chat keeps the original address.
+export async function registerConversation(agent: string, session: string, address: string, updated = now()) {
+  const [row] = await sql(
+    `INSERT INTO melon_channel_sessions(id,agent,session_id,address,updated)
+     VALUES ($1,$2,$3,$4,$5) ON CONFLICT(agent,session_id) DO UPDATE SET updated =
+       CASE WHEN excluded.updated > melon_channel_sessions.updated THEN excluded.updated
+       ELSE melon_channel_sessions.updated END RETURNING id`,
+    [randomUUID(), agent, session, address, updated],
+  );
+  return String(row.id);
 }

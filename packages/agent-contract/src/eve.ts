@@ -1,7 +1,7 @@
 import type { AgentInfoResult } from "eve/client";
-import type { Agent, AgentRole, Capability, Definition } from "./index";
+import type { Agent } from "./agent.ts";
+import type { AgentRole, Capability, Definition } from "./catalog.ts";
 import agentTool from "eve/tools/agent";
-import { z } from "zod";
 
 const label = (name: string) =>
   name.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -118,8 +118,9 @@ export function projectEve(
   // Eve's info endpoint only lists static tools on the root.
   if (roles.length > 1) {
     for (const [name, tool] of Object.entries(options.specialistTools ?? {})) {
-      add({ name, description: tool.description, schema: toolSchema(tool.inputSchema),
-        roleIds: roles.slice(1).map(role => role.id) });
+      const roleIds = roles.slice(1).map(role => role.id)
+        .filter(id => !tool.roleIds || tool.roleIds.includes(id));
+      if (roleIds.length) add({ name, description: tool.description, schema: toolSchema(tool.inputSchema), roleIds });
     }
   }
   // Never run an authorization-dependent resolver on behalf of a catalog visitor.
@@ -152,7 +153,7 @@ export function projectEve(
         conditional: true,
         name: name === local ? slug : prefix + name,
         description: tool.description,
-        schema: z.toJSONSchema(tool.inputSchema, { io: "input" }),
+        schema: toolSchema(tool.inputSchema),
         roleIds: [lead.id],
       });
     }

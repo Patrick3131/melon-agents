@@ -292,7 +292,7 @@ test("model failures propagate for retry instead of producing a page verdict", a
 });
 
 test("parallel review respects the worker limit and preserves input order", async () => {
-  const { pipeline } = await import("@melon/agent-contract/pipeline");
+  const { pipeline } = await import("@melon/agent-runtime/pipeline");
   const release = Promise.withResolvers<void>();
   let active = 0,
     peak = 0;

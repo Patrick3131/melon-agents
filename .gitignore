@@ -21,3 +21,6 @@ node_modules/
 audit-evidence/
 .ad-destination-audit/
 .audit-run-*/
+
+# Shared local knowledge checkout
+/melon-brain

@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint .",
-    "build": "eve extension build && node ../../scripts/package-agent.mjs",
+    "build": "eve extension build && node ../../scripts/agents/package.mjs",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "exports": {

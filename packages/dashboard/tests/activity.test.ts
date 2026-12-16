@@ -107,3 +107,14 @@ test("agent shares use direct requests and group repeated specialist sessions", 
   });
   assert.equal(usageByRole([]).recorded, 0);
 });
+
+test("outcomes and phases survive translated and misleading titles", () => {
+  const groups = groupActivity([
+    { ...event("one", { kind: "item", status: "completed", phase: "prepare" }, "run"), title: "Review failed: one" },
+    { ...event("two", { kind: "item", status: "failed", phase: "run" }, "run"), title: "Complete" },
+  ], false);
+  const setup = groups.find(g => g.id === "one")!;
+  assert.equal(setup.phaseKey, "prepare");
+  assert.equal(setup.rows[0].status, "completed");
+  assert.equal(groups.find(g => g.id === "two")?.rows[0].status, "failed");
+});

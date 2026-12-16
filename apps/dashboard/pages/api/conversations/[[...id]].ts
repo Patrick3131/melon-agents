@@ -9,7 +9,7 @@ export default async function conversations(
   res.setHeader("Cache-Control", "private, no-store");
   const { id } = req.query;
   if (
-    (req.method !== "GET" && !(id && req.method === "POST")) ||
+    (req.method !== "GET" && req.method !== "POST") ||
     (id &&
       (!Array.isArray(id) ||
         id.length !== 1 ||
@@ -29,11 +29,12 @@ export default async function conversations(
   try {
     const response = await fetch(url, {
       method: req.method, signal: abort.signal,
+      body: req.method === "POST" && req.body ? JSON.stringify(req.body) : undefined,
       redirect: "error",
       cache: "no-store",
       headers:
         local && sameSite
-          ? { origin: url.origin, "x-melon-workbench": "dashboard" }
+          ? { origin: url.origin, "x-melon-workbench": "dashboard", "content-type": "application/json" }
           : {},
     });
     if (response.body && response.headers.get("content-type")?.startsWith("text/event-stream")) {

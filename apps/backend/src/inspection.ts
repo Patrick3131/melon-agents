@@ -1,4 +1,5 @@
 import { sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
+import { toolLabel, toolPreview } from "@melon/agent-runtime/inspection";
 import { filePath, shellPreview, workflowPreview } from "./tool-previews";
 import { sessions } from "eve/server";
 import { conversationOf, type SessionStreamEvent } from "eve/client";
@@ -23,7 +24,7 @@ import {
 import type { Installation } from "@melon/agent-runtime/host";
 import { configuredWindow } from "@melon/agent-runtime";
 
-type Channel = NonNullable<Installation["conversations"]>;
+type Channel = NonNullable<Installation["conversations"]> & { mount?: string };
 
 export async function readSession(id: string, signal: AbortSignal) {
   const events: SessionStreamEvent[] = [];
@@ -100,10 +101,13 @@ export function toolDetails(
             : typeof data.count === "number"
               ? data.count + " matches"
               : undefined;
-    return { summary: safePath, request: safePath, result: outcome };
+    return { summary: safePath, request: safePath ?? "File details hidden", result: outcome };
   }
-  if (name === "workflow") return workflowPreview(args, data);
-  return channel.tool?.(name, input, output);
+  if (name === "workflow") {
+    const details = workflowPreview(args, data);
+    return { ...details, request: details.request ?? "Script hidden" };
+  }
+  return channel.tool?.(name, input, output) ?? toolPreview(name, input, output);
 }
 
 function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
@@ -113,12 +117,14 @@ function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
     const details = toolDetails(name, c.input, c.output, channel, c.kind);
     return {
       name,
+      delegation: c.kind === "agent" || undefined,
+      label: toolLabel(c.name, channel.mount, channel.toolLabels),
       status: c.state,
       failure: c.state === "failed" ? inspectFailure(c.error) : undefined,
       start: c.startedAt,
       end: c.endedAt,
       summary: preview(details?.summary, 120),
-      request: preview(details?.request, 1400),
+      request: preview(details?.request ?? (c.inputRef ? "Input stored separately" : undefined), 1400),
       result: preview(
         details?.result ??
           (c.outputRef ? "Result stored separately" : undefined),
@@ -157,14 +163,12 @@ function describe(
   root = false,
 ): AgentInspection {
   const { view } = snapshot;
-  const assignments = turns(view).flatMap(({ turnId, outcome }) => {
+  // Coordinator turns belong to Chat. Only delegated work has assignments.
+  const assignments = root ? [] : turns(view).flatMap(({ turnId, outcome }) => {
     const prompt = deliveries(view, { turnId })
-      .flatMap((d) => d.parts ?? [])
-      .flatMap((p) =>
-        p.kind === "text"
-          ? [root ? channel.participantText(p.text) : p.text]
-          : [],
-      )
+      .flatMap(d => (d.parts ?? []).flatMap(p =>
+        p.kind === "text" ? [p.text] : [],
+      ))
       .filter(Boolean)
       .join("\n");
     if (!prompt) return [];
@@ -180,18 +184,6 @@ function describe(
               p.phase === "reply" && !p.interrupted && p.value !== undefined,
           )
         : undefined);
-    if (root) {
-      const response = answer
-        .filter((p) => p.kind === "text")
-        .map((p) => p.value)
-        .join("\n");
-      return [
-        {
-          question: preview(prompt),
-          answer: preview(response || result?.value, 4000),
-        },
-      ];
-    }
     const detail = channel.assignment?.(name, prompt, result?.value);
     return detail
       ? [

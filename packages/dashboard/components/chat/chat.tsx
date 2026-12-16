@@ -6,8 +6,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import Link from "next/link";
-import { definitionHref } from "../../lib/utils";
 import { ProjectChanges } from "./project-changes";
 import { ProjectFiles } from "./project-files";
 import { ConversationList } from "./conversation-list";
@@ -16,7 +14,7 @@ import { agentCallActivity } from "eve/client";
 import { useEveAgent } from "eve/react";
 
 import {
-  ArrowUpRight,
+  ArrowDown,
   FolderOpen,
   Layers2,
   MessageSquare,
@@ -36,7 +34,7 @@ import { groupRuns, type RunSummary } from "../../lib/history";
 type Options = {
   sessionId?: string;
   title?: string;
-  recipient: { name: string; description?: string; channelOnly?: { channel: string } };
+  recipient: { name: string; description?: string; dashboardChat?: boolean; channelOnly?: { channel: string } };
   recipients?: { name: string; href: string }[];
   sessionBase?: string;
   baseUrl?: string;
@@ -266,6 +264,9 @@ export function ChatSurface({
   children,
   files,
   filesLabel = "Files",
+  results,
+  schedules,
+  agentOverview,
   changes,
   activity,
   activityLabel,
@@ -278,6 +279,9 @@ export function ChatSurface({
   children: ReactNode;
   files?: ReactNode;
   filesLabel?: string;
+  results?: ReactNode;
+  schedules?: ReactNode;
+  agentOverview?: ReactNode;
   changes?: ReactNode;
   activity?: ReactNode;
   activityLabel?: ReactNode;
@@ -298,22 +302,20 @@ export function ChatSurface({
     if (tab === "files") showFiles(true);
   }, [tab]);
   useEffect(() => {
-    if (started || baseUrl) return;
+    if (started || baseUrl || agentId) return;
     const controller = new AbortController();
     setHistoryFailed(false);
     setRefreshing(true);
 
     api<RunSummary[]>(
-      agentId ? "conversations?agent=" + encodeURIComponent(agentId) : "runs",
+      "runs",
       { signal: controller.signal },
     )
       .then((rows) => {
         if (controller.signal.aborted) return;
         setRecent(
           groupRuns(
-            rows.filter((r) =>
-              agentId ? r.agentId === agentId : !!r.conversationId,
-            ),
+            rows.filter((r) => !!r.conversationId),
           ).map((group) => group[0]),
         );
       })
@@ -326,18 +328,16 @@ export function ChatSurface({
       .finally(() => {
         if (!controller.signal.aborted) setRefreshing(false);
       });
-    const reload = () => retryHistory(n => n + 1);
-    if (agentId) window.addEventListener("focus", reload);
-    return () => {
-      controller.abort();
-      window.removeEventListener("focus", reload);
-    };
+    return () => controller.abort();
   }, [started, baseUrl, agentId, historyAttempt]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     function readTab() {
-      const hash = location.hash.slice(1);
+      const hash = location.hash.slice(1).split("/")[0];
       setTab(
         (hash === "files" && files) ||
+          (hash === "results" && results) ||
+          (hash === "schedules" && schedules) ||
+          (hash === "agent" && agentOverview) ||
           (hash === "activity" && activity) ||
           (hash === "changes" && changes)
           ? hash
@@ -347,7 +347,7 @@ export function ChatSurface({
     readTab();
     window.addEventListener("hashchange", readTab);
     return () => window.removeEventListener("hashchange", readTab);
-  }, [id, !!files, !!activity, !!changes]);
+  }, [id, !!files, !!activity, !!changes, !!results, !!schedules, !!agentOverview]);
   function selectTab(next: string) {
     history.pushState(
       history.state,
@@ -357,6 +357,7 @@ export function ChatSurface({
         (next === "conversation" ? "" : "#" + next),
     );
     setTab(next);
+    if (agentId) sessionStorage.setItem("melon:view:" + agentId, location.pathname + location.hash);
   }
   useLayoutEffect(() => {
     const panel = transcript.current;
@@ -374,30 +375,22 @@ export function ChatSurface({
     observer.observe(content);
     return () => observer.disconnect();
   }, [id, tab, status, jump]);
-  const agentName = agentId ? (
-    <Link
-      className="chat-agent-link"
-      href={definitionHref(agentId) + "#overview"}
-      title="View agent definition"
-    >
-      {recipient.name} <ArrowUpRight size={14} aria-hidden />
-    </Link>
-  ) : recipient.name;
+  const Shell = agentId ? "div" : "main";
   return (
-    <main className="chat-shell">
-      <WorkspaceHeader
+    <Shell className={agentId ? "chat-pane" : "chat-shell"}>
+      {!agentId && <WorkspaceHeader
         title={title}
         active="chat"
         agentsHref={agentsHref}
         runsHref={runsHref}
         chatHref={newSessionHref}
-      />
-      {!started ? (
+      />}
+      {!started && !agentId ? (
         <div className="chat-start">
           <span className="chat-emblem">
             <Layers2 size={27} />
           </span>
-          <h1>{agentName}</h1>
+          <h1>{recipient.name}</h1>
           {recipient.description && (
             <p className="chat-intro">{recipient.description}</p>
           )}
@@ -438,7 +431,6 @@ export function ChatSurface({
               rows={recent}
               sessionBase={sessionBase}
               refreshing={refreshing}
-              onRefresh={agentId ? () => retryHistory(n => n + 1) : undefined}
             />
           )}
         </div>
@@ -450,17 +442,17 @@ export function ChatSurface({
                 <Layers2 size={17} />
               </span>
               <div className="chat-identity">
-                <h1>{subject || agentName}</h1>
-                {subject && <small>{agentName}</small>}
+                <h1>{subject || recipient.name}</h1>
+                {subject && <small>{recipient.name}</small>}
               </div>
             </div>
             {turnControl}
             {accessHref && <a href={accessHref}>View access</a>}
-            <a href={newSessionHref}>
+            {started && !agentId && <a href={newSessionHref}>
               {recipient.channelOnly
                 ? <><MessageSquare size={16} /> All chats</>
                 : <><Plus size={16} /> New chat</>}
-            </a>
+            </a>}
           </div>
           <nav className="chat-tabs" aria-label="Session views">
             <button
@@ -471,6 +463,11 @@ export function ChatSurface({
               Chat
             </button>
 
+            {results && (
+              <button aria-pressed={tab === "results"} onClick={() => selectTab("results")}>
+                Results
+              </button>
+            )}
             {changes && (
               <button
                 aria-pressed={tab === "changes"}
@@ -496,9 +493,30 @@ export function ChatSurface({
                 Activity {activityLabel}
               </button>
             )}
+            {schedules && (
+              <button aria-pressed={tab === "schedules"} onClick={() => selectTab("schedules")}>
+                Schedules
+              </button>
+            )}
+            {agentOverview && (
+              <button aria-pressed={tab === "agent"} onClick={() => selectTab("agent")}>
+                Agent
+              </button>
+            )}
           </nav>
           <div className="chat-content" data-view={tab}>
-            <div className="chat-thread">
+            {!started ? (
+              <div className="chat-thread">
+                <div className="chat-start">
+                  <div className="chat-welcome">
+                    <span className="melon-mark" aria-hidden="true" />
+                    <h2>{recipient.channelOnly && !recipient.dashboardChat ? "Review conversations" : "How can I help?"}</h2>
+                    <p className="chat-intro">{recipient.description}</p>
+                  </div>
+                  {composer}
+                </div>
+              </div>
+            ) : <div className="chat-thread">
               <div
                 className="chat-scroll"
                 ref={transcript}
@@ -518,23 +536,28 @@ export function ChatSurface({
                   </section>
                 </div>
               </div>
-              {jump && tab === "conversation" && (
-                <button
-                  className="chat-jump"
-                  onClick={() => {
-                    history.replaceState(history.state, "", location.pathname);
-                    setJump(false);
-                  }}
-                >
-                  Jump to latest ↓
-                </button>
-              )}
-              <div className="chat-dock">{composer}</div>
-            </div>
+              <div className="chat-dock">
+                {jump && tab === "conversation" && (
+                  <button className="chat-jump" aria-label="Jump to latest" title="Jump to latest"
+                    onClick={() => {
+                      history.replaceState(history.state, "", location.pathname);
+                      setJump(false);
+                    }}>
+                    <ArrowDown size={16} aria-hidden />
+                  </button>
+                )}
+                {composer}
+              </div>
+            </div>}
             {files && openedFiles && (
               <div className="chat-scroll chat-files" hidden={tab !== "files"}>
                 {files}
               </div>
+            )}
+            {tab === "schedules" && <div className="chat-scroll">{schedules}</div>}
+            {tab === "results" && <div className="chat-scroll">{results}</div>}
+            {tab === "agent" && (
+              <div className="chat-scroll chat-agent-detail">{agentOverview}</div>
             )}
             {tab === "changes" && (
               <div className="chat-scroll">
@@ -549,6 +572,6 @@ export function ChatSurface({
           </div>
         </>
       )}
-    </main>
+    </Shell>
   );
 }
