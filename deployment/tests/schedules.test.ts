@@ -87,6 +87,10 @@ test("Eve schedules preserve identity and isolate tool receipts and task payload
   assert.deepEqual(await provider.create(ctx, task), record);
   assert.equal(await provider.get(context("two"), task.name), null);
   assert.equal(await provider.get(context("one", "other"), task.name), null);
+  assert.ok(provider.getPayload);
+  assert.deepEqual(await provider.getPayload(context(), task.name), task.payload);
+  assert.equal(await provider.getPayload(context("two"), task.name), null);
+  assert.equal(await provider.getPayload(context("one", "other"), task.name), null);
   await provider.create(context("two"), task);
   const page = await provider.list(context(), {});
   assert.deepEqual(page.data, [record]);
@@ -95,6 +99,9 @@ test("Eve schedules preserve identity and isolate tool receipts and task payload
   const edited = await provider.update(context(), task.name, {
     expression: { ...task.expression, cron: "15 9 * * *" },
   });
+  assert.deepEqual(await provider.getPayload(context(), task.name), task.payload);
+  await provider.update(context(), task.name, { payload: { private: "edited" } });
+  assert.deepEqual(await provider.getPayload(context(), task.name), { private: "edited" });
   assert.equal(edited.state, "inactive");
   assert.equal(edited.scheduleId, record.scheduleId);
   await provider.enable(context(), task.name);
@@ -102,6 +109,7 @@ test("Eve schedules preserve identity and isolate tool receipts and task payload
   assert.equal(receipts.length, 1);
   assert.ok(await provider.delete(context(), task.name));
   assert.equal(await provider.get(context(), task.name), null);
+  assert.equal(await provider.getPayload(context(), task.name), null);
 });
 
 test("cold start, concurrent ticks and Berlin daylight saving preserve one daily occurrence", async () => {

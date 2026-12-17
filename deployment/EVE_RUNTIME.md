@@ -58,7 +58,7 @@ Finish active audits before deploying the extension migration. In-flight workflo
 | Research tools | [Providers](../packages/tool-providers/README.md) normalize sources and protect credentials. Enforce approvals outside prompts. | Provider and Brand Partner tests |
 | CLI and MCP | The standalone audit shares hosted execution code but has no dashboard or hosted document access. | `verify:agent`, `test:eve-audit` |
 
-Dynamic Eve 1.16 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible ID with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
+Dynamic Eve 1.18 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible ID with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
 
 ## Slack progress
 
@@ -82,6 +82,8 @@ Saved-results reports use Eve’s [dynamic schedules](https://eve.dev/docs/dynam
 
 Schedule History resolves each occurrence through the installation’s conversation index. A delivery receipt records acceptance. Inspect the Eve turn for processing and the channel for actual delivery. Silent checks need no session. The Scheduled group contains read-only results. If Eve reuses an existing human conversation, its original access rules still apply. The index stores references only. The transcript stays in Eve.
 
+The SQL provider implements Eve’s `getPayload` so a scoped schedule lookup can return editable input. Eve verifies the envelope and projects the input. Lists and mutation receipts omit the payload.
+
 In Eve 1.16 the fixed clock context lacks the compiled agent required by `target.deliver`. The clock checks for due reports through a scoped list. Only when due, an authenticated loopback request invokes a registered tool in a compiled Eve session. Its scoped list supplies a fresh delivery target even after a cold restart. The clock identity cannot edit schedules. Local operator controls use the same scoped client with a separate identity and can change timing without replacing creator or payload. See [the provider](../packages/agent-runtime/schedules/provider.ts) and [the backend adapter](../apps/backend/src/scheduled-tools.ts). Verify this boundary with the tracker’s restart and revocation fixtures when upgrading Eve.
 
 ## Large tool results
@@ -96,7 +98,7 @@ Eve 1.13 fixed JustBash file listing. Use native `offloadContent()` and check it
 
 Delegate through native subagent tools and reuse the idle `taskId` for follow-ups. Keep Code Mode on specialists. Eve requires a static workflow tool, which would make it available to unrelated sessions on the shared root. A child invoked inside a workflow ends with that call. Only active and idle tasks can receive follow-ups.
 
-Eve resolves retention per agent. Static agents set `experimental.workflow` to the shared `sessionHistory`. Eve 1.11 rejects this field on dynamic researchers. The local workbench uses [Eve’s trace policy](https://eve.dev/docs/observability/otel) to keep their session streams under the world’s default retention. It has no trace exporter. Review content capture before adding any destination. Outside local mode Eve’s audience policy applies to dynamic agents.
+Eve resolves retention per agent. Static agents set `experimental.workflow` to the shared `sessionHistory`. Since [#7861](https://github.com/vercel/eve/issues/7861), Eve also rejects this field at compile time on dynamic researchers. Keep their session and turn checks in the resolver. The local workbench uses [Eve’s trace policy](https://eve.dev/docs/observability/otel) to keep their session streams under the world’s default retention. It has no trace exporter. Review content capture before adding any destination. Outside local mode Eve’s audience policy applies to dynamic agents.
 
 The trusted local dashboard reads an authorized root session when Activity opens. It checks the parent of each linked specialist before projecting assignments, findings and tool previews. Only the first 32 direct specialists are inspected. Ordinary tools show their supplied JSON inputs through the shared inspector, including while running. Credentials and private fields are masked recursively. Shell, workspace and restricted tools expose limited metadata. An installation can override a preview for a sensitive tool. Returning a preview suppresses the generic fallback. Studio uses its existing Eve observations with the same inspector.
 

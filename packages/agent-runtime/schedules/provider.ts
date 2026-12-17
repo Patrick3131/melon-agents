@@ -113,6 +113,10 @@ export function sqlSchedules(sql: Query, now = Date.now) {
     });
   }
 
+  async function lookup(ctx: Context, name: string) {
+    return (await read(ctx)).bucket.jobs.find((job) => job.name === name);
+  }
+
   const provider: ScheduleProvider = {
     kind: "melon-sql",
     validateExpression(expression) {
@@ -137,8 +141,12 @@ export function sqlSchedules(sql: Query, now = Date.now) {
       });
     },
     async get(ctx, name) {
-      const job = (await read(ctx)).bucket.jobs.find((j) => j.name === name);
+      const job = await lookup(ctx, name);
       return job ? record(job) : null;
+    },
+    async getPayload(ctx, name) {
+      // Eve checks the envelope scope and projects only the editable input.
+      return (await lookup(ctx, name))?.payload ?? null;
     },
     async list(ctx, { cursor, limit = 20 }) {
       const scope = binding.getStore();
