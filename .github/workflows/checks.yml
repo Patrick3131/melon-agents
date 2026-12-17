@@ -15,7 +15,6 @@ jobs:
           node-version: 24.22.1
           cache: npm
       - run: npm ci
-      - run: npx turbo run lint typecheck test
-      - run: npm run build
+      - run: npm run check
       - run: npm run test:eve-tracker
       - run: npm run verify:agent -- ad-destination-audit

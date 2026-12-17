@@ -12,7 +12,7 @@ type HistoryPage = {
 };
 const size = 10;
 
-// Studio can supply a plain list. Hosts with server pagination return a page.
+// Hosts can supply a plain list or a page of results.
 export function useRunHistory(enabled: boolean, revision: number, paged: boolean,
   isChat: (run: RunSummary) => boolean, selectedChat: boolean) {
   const [response, setResponse] = useState<{ path: string; data: HistoryPage | RunSummary[] }>();

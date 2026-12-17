@@ -3,7 +3,7 @@ import { runDue } from "@melon/agent-runtime/schedules";
 import type { Query } from "@melon/agent-runtime/host";
 import { linkedinSource } from "@melon/tool-providers/linkedin";
 import { monitor, installationScope, type Run } from "../agent/lib/monitor";
-import { trackerConfig } from "./config";
+import { trackerConfig } from "../config";
 
 type Send = (team: string, channel: string, run: string, thread?: string) => Promise<void>;
 

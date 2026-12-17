@@ -1,3 +1,4 @@
+import { delegatedModel } from "../models/model";
 import { defineAgent, defineDynamic } from "eve";
 import { defineInstructions } from "eve/instructions";
 import { webTools } from "../tools/web";
@@ -19,10 +20,10 @@ export const webInstructions = defineInstructions({ content: instructions });
 
 // Each extension supplies its own authorization. Eve owns the task, tool namespace
 // and sandbox. The same task session also owns the crawler's saved pages.
-export function webResearcher(allowed: ResearchAccess) {
+export function webResearcher(allowed: ResearchAccess, model?: string) {
   const agent = defineDynamic((ctx) =>
     allowed(ctx.session)
-      ? defineAgent({ description: webRole.description, model: ctx.model.id })
+      ? defineAgent({ description: webRole.description, model: delegatedModel(ctx.model.id, model) })
       : null,
   );
   return { agent, tools: webTools(allowed) };

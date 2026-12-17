@@ -1,8 +1,18 @@
 import { defineAgent } from "eve";
 import { storage } from "../src/config";
-import { model, configureProvider, sessionHistory } from "@melon/agent-runtime";
+import { installations } from "../src/installation";
+import { defineDynamic } from "eve/models";
+import { selectModel, configureProvider, sessionHistory } from "@melon/agent-runtime";
 
-configureProvider();
+const byMount = new Map(installations.map(({ agent }) => [agent.eve?.mount, agent.eve?.models]));
+configureProvider([...byMount.values()].flatMap(models =>
+  models ? [models.lead, ...Object.values(models.subagents)] : [],
+));
+const model = defineDynamic(({ session }) => {
+  const mount = session.auth.current?.attributes.melonMount;
+  return selectModel(session.id, typeof mount === "string" ? byMount.get(mount)?.lead : undefined);
+});
+
 export default defineAgent({
   model,
   // Expose file tools only through the authenticated workspace resolver.

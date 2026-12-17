@@ -1,8 +1,8 @@
-import ts from "typescript";
+import { workspaceChecks } from "@melon/repo-checks";
 import assert from "node:assert/strict";
-import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { stageApp } from "../../apps/backend/scripts/stage";
 import { installations } from "../../apps/backend/src/installation";
@@ -11,70 +11,22 @@ import { agentViews } from "../agent-views.config";
 const root = resolve(import.meta.dirname, "../..");
 const ids = installations.map(entry => entry.agent.definition.id);
 
-const workspaces = [
-  ...globSync("agents/*/package.json", { cwd: root }).map(path => dirname(path)),
-  ...JSON.parse(readFileSync(join(root, "package.json"), "utf8")).workspaces
-    .filter((name: string) => name.startsWith("packages/")),
-  "apps/backend", "apps/dashboard",
-].map((folder: string) => ({
-  folder, ...JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8")),
-}));
-
-function checkImport(folder: string, file: string, specifier: string) {
-  const relativePath = specifier.startsWith(".");
-  const target = relativePath ? relative(root, resolve(root, folder, dirname(file), specifier)).split(sep).join("/") : "";
-  const dep = workspaces.find(w => relativePath
-    ? target === w.folder || target.startsWith(w.folder + "/")
-    : specifier === w.name || specifier.startsWith(w.name + "/"));
-  if (!dep || dep.folder === folder) return;
-  const message = folder + "/" + file + " imports " + specifier;
-  assert.ok(!dep.folder.startsWith("agents/"), message);
-  assert.ok(!relativePath, message + " outside public exports");
-  if (dep.exports && file !== "package.json") assert.ok(Object.hasOwn(dep.exports, "." + specifier.slice(dep.name.length)), message);
-  if (folder.startsWith("packages/")) {
-    const allowed = folder === "packages/agent-runtime" ? ["@melon/agent-contract", "@melon/tool-providers"]
-      : folder === "packages/dashboard" ? ["@melon/agent-contract"] : [];
-    assert.ok(allowed.includes(dep.name), message);
-  }
-}
-
-function checkToolOwner(path: string, source: string) {
-  if (!source.includes("eve/tools")) return;
-  if (/^packages\/(agent-runtime|tool-providers)\//.test(path)) return;
-  if (/^(agents\/[^/]+\/(agent|standalone)|apps\/backend\/agent)\/(subagents\/[^/]+\/)?tools\/[^/]+\.ts$/.test(path)) return;
-
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
-  const definitions = new Set(["defineTool", "defineWorkflowTool", "defineDynamic", "disableTool"]);
-  for (const node of file.statements) {
-    if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) continue;
-    const mod = node.moduleSpecifier;
-    if (!mod || !ts.isStringLiteral(mod) || mod.text !== "eve/tools") continue;
-    if (ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly : node.isTypeOnly) continue;
-    const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
-    if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
-        !bindings.elements.some(e => !e.isTypeOnly && definitions.has((e.propertyName ?? e.name).text))) continue;
-    assert.fail(path + " must register Eve tools in the owning role's tools/ folder. Share tools through agent-runtime or tool-providers.");
-  }
-}
+const { checkAll, checkImport, checkToolOwner } = workspaceChecks(root, {
+  agentIds: ids,
+  sharedTools: ["packages/agent-runtime", "packages/tool-providers"],
+  standalone: true,
+  allowBackendTools: true,
+  // This deployment wires source modules directly into the staged Eve application.
+  exclude: ["deployment"],
+  packageDependencies: {
+    "packages/agent-runtime": ["@melon/agent-contract", "@melon/tool-providers"],
+    "packages/dashboard": ["@melon/agent-contract"],
+  },
+});
 
 test("production code respects tool ownership and workspace boundaries", () => {
   for (const id of agentViews.keys()) assert.ok(ids.includes(id), "Unknown view " + id);
-  for (const { folder, dependencies, devDependencies, peerDependencies } of workspaces) {
-    for (const name of Object.keys({ ...dependencies, ...devDependencies, ...peerDependencies }))
-      checkImport(folder, "package.json", name);
-    const cwd = join(root, folder);
-    const files = globSync(["**/*.{ts,tsx,mts,cts,mjs,cjs,js}"], {
-      cwd, exclude: ["node_modules/**", "tests/**", "dist/**", "**/*.test.ts", "**/test-*.mjs", ".next/**", ".eve/**"],
-    });
-    for (const file of files) {
-      const source = readFileSync(join(cwd, file), "utf8");
-      checkToolOwner(folder + "/" + file, source);
-      if (!folder.startsWith("agents/")) for (const id of ids)
-        assert.ok(!source.includes(id), folder + "/" + file + " names " + id);
-      for (const ref of ts.preProcessFile(source, true, true).importedFiles)
-        checkImport(folder, file, ref.fileName);
-    }
-  }
+  checkAll();
 });
 
 test("tool definitions belong to the owning role or a shared tool package", () => {
@@ -83,12 +35,6 @@ test("tool definitions belong to the owning role or a shared tool package", () =
     checkToolOwner("agents/example/" + dir + "/lookup.ts", action);
   checkToolOwner("packages/agent-runtime/tools/lookup.ts", action);
   checkToolOwner("packages/tool-providers/src/lookup.ts", action);
-  const helper = "agents/example/agent/lib/lookup.ts";
-  checkToolOwner(helper, 'import type { ToolContext } from "eve/tools";');
-  assert.throws(() => checkToolOwner(helper, action), /must register/);
-  assert.throws(() => checkToolOwner(helper, 'import * as tools from "eve/tools";'), /must register/);
-  assert.throws(() => checkToolOwner("apps/backend/src/tool.ts", 'import { defineDynamic } from "eve/tools";'), /must register/);
-  assert.throws(() => checkToolOwner("packages/dashboard/tools/a.ts", 'export { defineWorkflowTool } from "eve/tools";'), /must register/);
 });
 
 test("forbidden imports include sibling agents, internal paths and reverse dependencies", () => {

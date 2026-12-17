@@ -31,6 +31,12 @@ export function rolePanels(def: Definition, role: AgentRole) {
   return def.hasProviderTools || tools.length ? ["Instructions", "Tools"] : ["Instructions"];
 }
 
+export function RoleModel({ def, role }: { def: Definition; role?: AgentRole }) {
+  const model = role?.model ?? def.model;
+  if (!model) return null;
+  return <>{model}{role?.kind === "delegate" && !role.model && " (inherited)"}</>;
+}
+
 export function RoleInstructions({ role }: { role: AgentRole }) {
   return (
     <>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { configureProvider, configuredWindow, selectModel } from "@melon/agent-runtime";
+import { delegatedModel, configureProvider, configuredWindow, selectModel } from "@melon/agent-runtime";
 
 test("the deployment window applies independently to each compatible model session", t => {
   const saved = { ...process.env };
@@ -64,4 +64,36 @@ test("only OpenCode receives hashed session headers on direct and delegated requ
   assert.notEqual(headers[0], headers[1]);
   assert.equal(headers[1], headers[2]);
   assert.deepEqual(headers.slice(3), [null, null, null]);
+});
+
+test("lead and specialist overrides stay on the configured provider", t => {
+  const saved = process.env;
+  const sdk = globalThis as typeof globalThis & {
+    AI_SDK_DEFAULT_PROVIDER?: { languageModel(id: string): { modelId: string } };
+  };
+  const previous = sdk.AI_SDK_DEFAULT_PROVIDER;
+  t.after(() => {
+    process.env = saved;
+    if (previous) sdk.AI_SDK_DEFAULT_PROVIDER = previous;
+    else delete sdk.AI_SDK_DEFAULT_PROVIDER;
+  });
+  process.env = {};
+  assert.equal(selectModel("a", "provider/lead"), "provider/lead");
+  assert.equal(delegatedModel("provider/lead"), "provider/lead");
+  assert.equal(delegatedModel("provider/lead", "other/child"), "other/child");
+  Object.assign(process.env, {
+    OPENAI_COMPATIBLE_BASE_URL: "https://example.test/v1",
+    OPENAI_COMPATIBLE_API_KEY: "fixture",
+    OPENAI_COMPATIBLE_MODEL: "default",
+  });
+  configureProvider(["lead", "child"]);
+  const lead = selectModel("a", "lead");
+  assert.ok(typeof lead === "object");
+  assert.equal(lead.model.modelId, "lead");
+  assert.equal(lead.modelContextWindowTokens, undefined);
+  const parent = "openai-compatible/lead";
+  for (const id of [undefined, "child"]) {
+    const model = delegatedModel(parent, id);
+    assert.equal(sdk.AI_SDK_DEFAULT_PROVIDER!.languageModel(model).modelId, id ?? "lead");
+  }
 });

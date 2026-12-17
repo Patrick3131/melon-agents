@@ -14,15 +14,20 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
-if (!process.argv[2]) throw Error("Pass the Studio checkout path.");
+if (!process.argv[2]) throw Error("Pass the consumer checkout path.");
 const cwd = resolve(process.argv[2]);
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const root = read(join(cwd, "package.json"));
 const app = read(join(cwd, "apps/dashboard/package.json"));
-assert.equal(root.name, "melon-studio");
+const packages = ["agent-contract", "dashboard"];
+for (const name of packages) {
+  const id = "@melon/" + name;
+  assert.ok(root.dependencies?.[id]?.startsWith("file:vendor/"), "Expected a vendored " + id);
+  assert.ok(app.dependencies?.[id], "Expected apps/dashboard to depend on " + id);
+}
 const staging = mkdtempSync(join(tmpdir(), "dashboard-pack-"));
 try {
-  const artifacts = ["agent-contract", "dashboard"].map((name) => {
+  const artifacts = packages.map((name) => {
     const [info] = JSON.parse(
       execFileSync(
         "npm",

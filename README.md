@@ -30,7 +30,7 @@ What do you check every week? [Suggest an agent](https://github.com/Patrick3131/
 
 Building an agent? [Add it to the shared dashboard](packages/dashboard/README.md#add-an-agent) to reuse the launch form, run history and activity log.
 
-[Report a bug](https://github.com/Patrick3131/melon-agents/issues/new?template=bug-report.yml) or [browse open issues](https://github.com/Patrick3131/melon-agents/issues). Run `npx turbo run lint typecheck test` before submitting changes. Keep credentials and client data private.
+[Report a bug](https://github.com/Patrick3131/melon-agents/issues/new?template=bug-report.yml) or [browse open issues](https://github.com/Patrick3131/melon-agents/issues). Run [`npm run check`](packages/repo-checks/README.md) before submitting changes. Keep credentials and client data private.
 
 ## Work with Melon Labs
 

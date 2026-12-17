@@ -1,7 +1,7 @@
 import { scheduledAddress } from "@melon/agent-runtime/slack";
 import { registerScheduledChat, scheduleClock } from "@melon/backend/scheduled-tools";
 import report, { reports } from "./reports";
-import { trackerConfig } from "@melon/linkedin-competitor-tracker/host/config";
+import { trackerConfig } from "@melon/linkedin-competitor-tracker/config";
 import { schedules } from "eve/schedules";
 import slack from "../channels/tracker-slack";
 import { sql } from "@melon/backend/store";
@@ -18,7 +18,7 @@ export default scheduleClock({
         auth: {
           ...appAuth,
           authenticator: "tracker-digest",
-          attributes: { team_id: team, channel_id: channelId, run },
+          attributes: { melonMount: "tracker", team_id: team, channel_id: channelId, run },
         },
         idempotencyKey: ["tracker", team, channelId, run].join(":"),
       });

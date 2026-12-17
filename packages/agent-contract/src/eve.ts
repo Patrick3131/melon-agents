@@ -62,6 +62,7 @@ export function projectEve(
         name: label(child.name),
         activation: "When delegated",
         ...extra,
+        model: options.models?.subagents[child.name] ?? extra?.model,
         description: child.description || extra?.description || label(child.name),
       };
     }),
@@ -176,7 +177,7 @@ export function projectEve(
       info.tools.dynamic.some(({ slug }) => slug === "files"),
     delegation: roles.length > 1,
     capabilities: [...tools.values()],
-    model: info.agent.model.id ?? def.model,
+    model: options.models?.lead ?? info.agent.model.id ?? def.model,
     skills: info.skills.static.map((s) => s.name),
   };
 }
@@ -225,6 +226,7 @@ export function sessionDefinitions(
       id: child.id,
       name: child.name,
       description: child.description,
+      model: child.model,
       capabilities: root.capabilities?.filter((t) =>
         t.roleIds?.includes(child.id),
       ),

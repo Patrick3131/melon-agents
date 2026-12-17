@@ -21,8 +21,7 @@ function visible(value: unknown) {
   return typeof safe === "string" ? safe : JSON.stringify(safe, null, 2);
 }
 
-// Studio already observes authorized sessions with useEveAgent. Reuse those
-// views when the tab opens, without opening a second stream for every agent.
+// Reuse authorized useEveAgent views when the tab opens to avoid a second stream per agent.
 export function SessionActivity({
   view,
   agents,

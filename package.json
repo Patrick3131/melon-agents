@@ -12,6 +12,7 @@
     "packages/agent-runtime",
     "packages/dashboard",
     "packages/tool-providers",
+    "packages/repo-checks",
     "agents/*",
     "apps/*",
     "deployment"
@@ -23,7 +24,9 @@
     "test:eve-partner": "turbo run build --filter=@melon/backend && node agents/brand-partner/scripts/test-partner-slack.mjs --scripted",
     "test:eve-workspace": "node --import tsx deployment/tests/workspace.mjs",
     "test:eve-audit": "turbo run build --filter=@melon/backend && node agents/ad-destination-audit/scripts/test-eve-audit.mjs",
-    "verify:agent": "node scripts/agents/verify.mjs",
+    "check": "repo-checks",
+    "check:evals": "repo-checks evals",
+    "verify:agent": "repo-checks verify-agent",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
@@ -31,6 +34,7 @@
     "slack": "node --import tsx --env-file-if-exists=.env apps/backend/scripts/slack.mjs"
   },
   "devDependencies": {
+    "@melon/repo-checks": "*",
     "@types/node": "^26.6.12",
     "eslint": "^10.17.0",
     "tsx": "^4.23.16",

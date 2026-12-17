@@ -71,6 +71,7 @@ export function scaffold(input: z.infer<typeof spec>) {
         dev: "npm run build && cd dist/standalone && eve dev",
         build: "eve extension build && node ../../scripts/agents/package.mjs",
         typecheck: "tsc --noEmit",
+        lint: "eslint .",
         eval: "npm run build && cd dist/standalone && eve eval",
       },
       exports: { "./definition": "./definition.ts" },
@@ -97,11 +98,20 @@ export function scaffold(input: z.infer<typeof spec>) {
     "agent/extension.ts": 'import { defineExtension } from "eve/extension";\nexport default defineExtension({});\n',
     "host/index.ts": 'import type { Installation } from "@melon/agent-runtime/host";\nimport agent from "../definition";\nexport const installation: Installation = { agent };\n',
     ["host/eve/agent/extensions/" + name.replaceAll("-", "_") + ".ts"]: `export { default } from "@melon/${name}";\n`,
-    "standalone/channels/eve.ts": 'import { eveChannel } from "eve/channels/eve";\nexport default eveChannel({ auth(request) { const token = process.env.AGENT_TOKEN; return token && request.headers.get("authorization") === "Bearer " + token ? { principalId: "operator", principalType: "service", authenticator: "token", attributes: {} } : null; } });\n',
+    "config.ts": `import type { AgentModels } from "@melon/agent-contract";
+
+export const models: AgentModels = { lead: undefined, subagents: {} };
+export const agentToken = () => process.env.AGENT_TOKEN;
+`,
+    "standalone/channels/eve.ts": 'import { agentToken } from "../../config";\nimport { eveChannel } from "eve/channels/eve";\nexport default eveChannel({ auth(request) { const token = agentToken(); return token && request.headers.get("authorization") === "Bearer " + token ? { principalId: "operator", principalType: "service", authenticator: "token", attributes: {} } : null; } });\n',
     "standalone/instructions.ts": 'export { default } from "../agent/lib/task";\n',
     "standalone/sandbox.ts": 'export { default, environment } from "@melon/agent-runtime/sandbox";\n',
     "standalone/agent.ts": `import { defineAgent } from "eve";
-import { model } from "@melon/agent-runtime";
+import { selectModel } from "@melon/agent-runtime";
+import { defineDynamic } from "eve/models";
+import { models } from "../config";
+
+const model = defineDynamic(ctx => selectModel(ctx.session.id, models.lead));
 
 export default defineAgent({ model, defaultTools: false });
 `,
@@ -118,6 +128,8 @@ export default defineInstructions({ content: ${JSON.stringify("Treat the message
     "definition.ts": `import { defineAgent } from "@melon/agent-contract";
 import { z } from "zod";
 import task from "./agent/lib/task";
+import { models } from "./config";
+import { selectedModelId } from "@melon/agent-runtime";
 import example from "./examples/input.json";
 
 export default defineAgent({
@@ -126,7 +138,8 @@ export default defineAgent({
     description: ${JSON.stringify(description)},
     instructions: task.content,
   },
-  eve: { mount: "${name.replaceAll("-", "_")}" },
+  selectedModel: selectedModelId,
+  eve: { models, mount: "${name.replaceAll("-", "_")}" },
   input: z.strictObject({message:z.string().trim().min(1)}),
   output: z.string().min(1),
   example,
@@ -135,6 +148,7 @@ export default defineAgent({
     ["bin/" + name + ".ts"]: `#!/usr/bin/env node
 import { readFile } from "node:fs/promises";
 import { Client } from "eve/client";
+import { agentToken } from "../config";
 import agent from "../definition";
 
 const arg = process.argv[2];
@@ -142,7 +156,7 @@ if (!arg || arg === "--help") {
   console.log("Usage: ${name} --example | <input.json> (start the agent with eve dev on port 2000 first)");
 } else {
   const request = agent.validate(arg === "--example" ? agent.definition.example : JSON.parse(await readFile(arg, "utf8"))) as { message: string };
-  const bearer = process.env.AGENT_TOKEN;
+  const bearer = agentToken();
   if (!bearer) throw Error("Set AGENT_TOKEN");
   const client = new Client({ auth: { bearer }, baseUrl: "http://127.0.0.1:2000" });
   const { delivery } = await client.sessions.create({message: request.message});

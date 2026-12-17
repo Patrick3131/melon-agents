@@ -67,7 +67,7 @@ export const packet = z.strictObject({
 });
 export type Packet = z.infer<typeof packet>;
 const line = z.string().trim().min(1).max(650);
-export const specialistName = (role: Role) => role + "_research";
+export const specialistName = (role: Role) => `${role}_research` as const;
 // The operator provides one message. The coordinator owns all research parameters.
 export const launch = z.strictObject({
   question: z

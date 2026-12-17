@@ -52,6 +52,11 @@ export interface WorkHost {
   commit(item: Item, output: Json): Promise<Json>;
   checkpoint?(id: string, value?: Json): Promise<Json | undefined>;
 }
+export interface AgentModels<Role extends string = string> {
+  lead?: string;
+  subagents: Partial<Record<Role, string>>;
+}
+
 export interface Agent {
   /** Bind this definition to the host Eve conversation. Overrides are public display data. */
   eve?: {
@@ -59,6 +64,7 @@ export interface Agent {
     publicSystemPaths?: readonly string[];
     /** Eve mount filename. Public descriptors use local names within this mount. */
     mount?: string;
+    models?: AgentModels;
     lead?: Partial<Omit<AgentRole, "kind">>;
     /** Public descriptions keyed by Eve resolver slug, then by tool name. */
     dynamicTools?: Record<string, Record<string, { description: string; inputSchema: unknown }>>;
@@ -131,7 +137,7 @@ export function defineAgent<I extends Json, O extends Json>(spec: {
       }),
       ...spec.meta,
       get model() {
-        return spec.selectedModel?.() ?? spec.meta.model;
+        return spec.eve?.models?.lead ?? spec.selectedModel?.() ?? spec.meta.model;
       },
       example: spec.input.parse(spec.example),
       inputSchema: z.toJSONSchema(spec.input),

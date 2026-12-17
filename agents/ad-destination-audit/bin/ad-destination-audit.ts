@@ -4,7 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkModel } from "@melon/agent-runtime";
-import { mcpToken, serverPort } from "../agent/lib/config";
+import { mcpToken, serverEnvironment, serverPort } from "../config";
 import demo from "../examples/output.json";
 import audit from "../definition";
 import { createServer } from "node:net";
@@ -70,13 +70,7 @@ async function serve(
   for (const file of ["package.json", "agent", "contracts", "lib"]) {
     await cp(join(root, file), join(cwd, file), { recursive: true });
   }
-  const env = {
-    ...process.env,
-    PORT: port,
-    WORKFLOW_LOCAL_BASE_URL: origin,
-    AUDIT_CLI_KEY: cli ? key : "",
-    AUDIT_EVIDENCE_ROOT: resolve(cli ? "." : cwd, "audit-evidence"),
-  };
+  const env = serverEnvironment(port, origin, cli ? key : "", resolve(cli ? "." : cwd, "audit-evidence"));
   execFileSync(process.execPath, [eve, "build"], {
     cwd,
     env,

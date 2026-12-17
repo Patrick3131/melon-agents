@@ -6,11 +6,7 @@ import {
 import { delivery, emptySessionView, foldEvents, reply } from "eve/events";
 import { z } from "zod";
 
-export function eveOrigin() {
-  const port = process.env.PORT || "3211";
-  if (!/^\d+$/.test(port)) throw Error("Invalid local Eve port");
-  return "http://127.0.0.1:" + port;
-}
+export { eveOrigin } from "./config";
 
 // A dashboard run can stop outside Eve. Check ownership without overlapping
 // database reads. The caller cancels its own Eve session or specific turn.

@@ -1,3 +1,5 @@
+import { development } from "./config";
+
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch("/api/" + path, { ...options, cache: "no-store" });
   if (!res.ok) {
@@ -24,7 +26,7 @@ export async function readWhenReady<T>(
       const status = (error as { status?: number }).status;
       const transient = error instanceof TypeError || (status && [502, 503, 504].includes(status));
       if (!transient || (path !== "catalog" && attempt >= 8)) throw error;
-      onRetry(path === "catalog" && process.env.NODE_ENV === "development"
+      onRetry(path === "catalog" && development
         ? "Waiting for the local backend. Eve builds the agents on startup. Retrying automatically…"
         : "Waiting for the backend. Retrying…");
       // Stay responsive during an initial build, then back off for longer outages.

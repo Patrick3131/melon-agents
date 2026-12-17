@@ -1,7 +1,7 @@
 import { assignment } from "@melon/agent-runtime/inspection";
 import { tool } from "./inspection";
 import { slackConversations } from "@melon/agent-runtime/slack";
-import { partnershipConfig, toolLabels } from "./config";
+import { partnershipConfig, toolLabels } from "../config";
 import { brandPartner } from "../definition";
 import { authenticate } from "./partnership-auth";
 import { access, sharedWorkspace } from "./workspace";

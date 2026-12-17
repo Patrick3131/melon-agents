@@ -39,7 +39,7 @@ Finish active audits before deploying the extension migration. In-flight workflo
 
 - Keep [workflow entry points](../apps/backend/src/execute.ts) at stable paths. Eve includes paths in workflow and step IDs. Put coordination and recovery in [runs](../apps/backend/src/runs).
 - Keep document storage, permissions, tools and the session guard together in [workspace](../apps/backend/src/workspace).
-- Share model configuration across agents. Keep assessment tools, callbacks and instrumentation in [assessment](../packages/agent-runtime/assessment).
+- Share provider setup and model resolution across agents. Keep assessment tools, callbacks and instrumentation in [assessment](../packages/agent-runtime/assessment).
 - Group [dashboard components](../packages/dashboard/components) by feature. Hosts import the public package exports so internal moves stay local.
 
 ## Ownership and regression checks
@@ -58,7 +58,11 @@ Finish active audits before deploying the extension migration. In-flight workflo
 | Research tools | [Providers](../packages/tool-providers/README.md) normalize sources and protect credentials. Enforce approvals outside prompts. | Provider and Brand Partner tests |
 | CLI and MCP | The standalone audit shares hosted execution code but has no dashboard or hosted document access. | `verify:agent`, `test:eve-audit` |
 
-Dynamic Eve 1.18 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible ID with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
+Set model IDs at the top of each agent’s root `config.ts` (see [Tracker](../agents/linkedin-competitor-tracker/config.ts)). Leave `lead` undefined for the deployment default. Each undefined subagent inherits the lead. Use local Eve names such as `post_analyst`. Keep the model IDs on the configured provider. Use the endpoint’s native IDs for OpenAI-compatible deployments and provider-prefixed IDs for Gateway. The deployment context window applies only to its matching model. Rebuild after edits. The dashboard shows the configured selection, while execution details show reported usage.
+
+Hosted sessions identify the installation through the trusted `melonMount` auth attribute. Set it for every entry point, including scheduled and internal sessions. Keep provider credentials in the shared runtime config and agent-specific environment reads in the agent’s root config.
+
+Dynamic Eve 1.18 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible IDs with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
 
 ## Slack progress
 
@@ -100,7 +104,7 @@ Delegate through native subagent tools and reuse the idle `taskId` for follow-up
 
 Eve resolves retention per agent. Static agents set `experimental.workflow` to the shared `sessionHistory`. Since [#7861](https://github.com/vercel/eve/issues/7861), Eve also rejects this field at compile time on dynamic researchers. Keep their session and turn checks in the resolver. The local workbench uses [Eve’s trace policy](https://eve.dev/docs/observability/otel) to keep their session streams under the world’s default retention. It has no trace exporter. Review content capture before adding any destination. Outside local mode Eve’s audience policy applies to dynamic agents.
 
-The trusted local dashboard reads an authorized root session when Activity opens. It checks the parent of each linked specialist before projecting assignments, findings and tool previews. Only the first 32 direct specialists are inspected. Ordinary tools show their supplied JSON inputs through the shared inspector, including while running. Credentials and private fields are masked recursively. Shell, workspace and restricted tools expose limited metadata. An installation can override a preview for a sensitive tool. Returning a preview suppresses the generic fallback. Studio uses its existing Eve observations with the same inspector.
+The trusted local dashboard reads an authorized root session when Activity opens. It checks the parent of each linked specialist before projecting assignments, findings and tool previews. Only the first 32 direct specialists are inspected. Ordinary tools show their supplied JSON inputs through the shared inspector, including while running. Credentials and private fields are masked recursively. Shell, workspace and restricted tools expose limited metadata. An installation can override a preview for a sensitive tool. Returning a preview suppresses the generic fallback. Hosts can reuse existing Eve session observations with the same inspector.
 
 Use [Eve selectors](https://eve.dev/docs/concepts/session-views-and-selectors) for live activity, failures and calls by turn. The [React hook](https://eve.dev/docs/guides/frontend/use-eve-agent) owns the session store. Remount it when the session or endpoint changes. Gate Stop and Steer with `activeTurn`, since a busy store can have background work alone.
 

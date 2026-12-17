@@ -1,5 +1,5 @@
 import { defineChannel, POST } from "eve/channels";
-import { cliKey } from "../../agent/lib/config";
+import { cliKey } from "../../config";
 import { runAudit } from "../../agent/lib/run";
 
 export default defineChannel({

@@ -1,9 +1,10 @@
 # Where does this code belong?
 
-The root [npm workspace list](../package.json) selects four shared packages. Use their public `@melon/…` imports across package boundaries.
+The root [npm workspace list](../package.json) selects four runtime packages and one development package. Use their public `@melon/…` imports across package boundaries.
 
 | If you are changing… | Start here | Example |
 | --- | --- | --- |
+| Shared lint, architecture tests and check commands | [Repository checks](repo-checks/README.md) | Enforce tool ownership |
 | What an agent accepts, returns or shows to clients | [Agent definitions and shared data](agent-contract/README.md) | Add a field to a results table |
 | How several agents run in Eve | [Eve runtime](agent-runtime/README.md) | Schedule a task or bind a tool to a session |
 | How an external service is called | [Tool providers](tool-providers/README.md) | Parse a response from a research API |
@@ -21,16 +22,8 @@ Shared packages import through public exports. The dashboard reads contracts. Th
 
 ## Where scripts live
 
-Keep repository-wide agent packaging and verification in [scripts/agents](../scripts/agents/). Put application, agent and package scripts next to their owner. Shared integration scenarios and [test fixtures](../deployment/tests/fixtures/) live under deployment. Use the root npm commands to run them.
+Keep agent packaging in [scripts/agents](../scripts/agents/) and reusable verification in [repo-checks](repo-checks/README.md). Put application, agent and package scripts next to their owner. Shared integration scenarios and [test fixtures](../deployment/tests/fixtures/) live under deployment. Use the root npm commands to run them.
 
-## Studio development packages
+## Agent generator
 
-Local checkouts may also contain these independently packed Studio sources. They are outside the Melon Agents workspace, build and deployment. The standard checkout needs only the four packages above.
-
-| Local directory | Used by Studio for |
-| --- | --- |
-| `agent-scaffold` | Generating the starter files for a new agent from a brief and examples |
-| `coordinator` | Providing reusable instructions for discussing and executing a brief |
-| `repository-tools` | Searching and editing permitted Git files, reviewing a diff and opening a draft pull request |
-
-A scaffold produces files once. Each generated agent uses the contract to declare its inputs and outputs, and the runtime to execute work in Eve. Repository access belongs to Studio's project workspace. Installing an agent here grants it no Git access.
+The [agent scaffold](agent-scaffold/README.md) generates starter files from a brief and examples. It is packaged separately from the npm workspaces. Each generated agent uses the contract to declare its inputs and outputs, and the runtime to execute work in Eve.

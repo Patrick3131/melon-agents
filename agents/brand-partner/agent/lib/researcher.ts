@@ -1,3 +1,6 @@
+import { specialistName } from "../../contracts";
+import { delegatedModel } from "@melon/agent-runtime";
+import { models } from "../../config";
 import { partnerSession } from "./access";
 import { defineAgent, defineDynamic } from "eve";
 import { defineInstructions } from "eve/instructions";
@@ -21,7 +24,7 @@ export function researcher(role: Role) {
     }
     return defineAgent({
       description: descriptions[role],
-      model: ctx.model.id,
+      model: delegatedModel(ctx.model.id, models.subagents[specialistName(role)]),
     });
   });
 }

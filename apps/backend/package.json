@@ -8,7 +8,7 @@
     "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint .",
     "build": "tsx scripts/compose.ts build",
-    "dev": "tsx watch --clear-screen=false --include \"agent/**/*\" --include \"src/**/*.ts\" --include \"../../agents/*/{agent,host,contracts,workflows,examples}/**/*\" --include \"../../agents/*/definition.ts\" --include \"../../packages/{agent-contract,agent-runtime,tool-providers}/**/*.ts\" --exclude \"**/node_modules/**\" --exclude \"**/tests/**\" --exclude \"**/examples/output.json\" --include \"../../deployment/agents.config.ts\" --env-file-if-exists=../../.env scripts/dev.mjs",
+    "dev": "tsx watch --clear-screen=false --include \"agent/**/*\" --include \"src/**/*.ts\" --include \"../../agents/*/{agent,host,contracts,workflows,examples}/**/*\" --include \"../../agents/*/{config,definition}.ts\" --include \"../../packages/{agent-contract,agent-runtime,tool-providers}/**/*.ts\" --exclude \"**/node_modules/**\" --exclude \"**/tests/**\" --exclude \"**/examples/output.json\" --include \"../../deployment/agents.config.ts\" --env-file-if-exists=../../.env scripts/dev.mjs",
     "start": "node --env-file-if-exists=../../.env --import ./scripts/internal-key.mjs ../../node_modules/eve/bin/eve.js start --host 0.0.0.0 --port 3211",
     "test": "node --import tsx --test tests/*.test.ts",
     "eval": "node --env-file-if-exists=../../.env --import tsx scripts/compose.ts eval"

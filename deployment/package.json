@@ -8,6 +8,9 @@
     "typecheck": "node ../node_modules/typescript-compiler/bin/tsc --noEmit",
     "lint": "eslint tests *.ts"
   },
+  "devDependencies": {
+    "@melon/repo-checks": "*"
+  },
   "dependencies": {
     "@melon/brand-partner": "*",
     "@melon/linkedin-competitor-tracker": "*",

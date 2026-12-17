@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { ToolInputs, RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
+import { ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -112,4 +112,15 @@ test("tool inputs explain required fields, choices and alternative identifiers",
     required: ["platform"],
   } }));
   assert.match(html, /Supply a URL or handle.*platform.*Required.*A \/ B.*handle.*Optional.*Public handle/);
+});
+
+test("role model labels distinguish inherited models from explicit choices", () => {
+  const child = def.roles![1];
+  const render = (model?: string, override?: string) => renderToStaticMarkup(
+    React.createElement(RoleModel, { def: { ...def, model }, role: { ...child, model: override } }),
+  );
+  assert.equal(render(), "");
+  assert.equal(render("lead"), "lead (inherited)");
+  assert.equal(render("lead", "specialist"), "specialist");
+  assert.equal(render("lead", "lead"), "lead");
 });

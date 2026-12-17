@@ -3,7 +3,7 @@ import type { AgentStatus, ResultTable, ScheduleIssue } from "@melon/agent-contr
 import type { Query } from "@melon/agent-runtime/host";
 import { installationScope, monitor } from "../agent/lib/monitor";
 import { monitoring } from "../agent/lib/monitoring";
-import { trackerConfig } from "./config";
+import { trackerConfig } from "../config";
 
 function link(href: string, label: string) {
   return href ? { label, href } : label;

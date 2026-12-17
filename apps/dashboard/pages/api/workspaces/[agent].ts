@@ -1,3 +1,4 @@
+import { privateWorkbench } from "../../../config";
 import { operatorAccess } from "../../../operator";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { backendOrigin } from "@melon/dashboard/backend";
@@ -19,7 +20,7 @@ export default async function workspace(
     return res.status(404).end();
   const { local, sameSite } = operatorAccess(req);
   if (
-    (!local && process.env.MELON_WORKBENCH !== "private") || !sameSite ||
+    (!local && !privateWorkbench()) || !sameSite ||
     (req.method === "POST" &&
       (!req.headers.origin || req.headers["content-type"] !== "application/json"))
   )

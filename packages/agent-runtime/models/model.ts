@@ -9,13 +9,19 @@ export function selectedModelId() {
   return openAICompatibleConfig()?.modelId ?? gatewayModel;
 }
 
-export function selectModel(sessionId: string) {
+export function delegatedModel(parent: string, override?: string) {
+  if (!override) return parent;
+  return openAICompatibleConfig() ? "openai-compatible/" + override : override;
+}
+
+export function selectModel(sessionId: string, override?: string) {
   const config = openAICompatibleConfig();
-  if (!config) return gatewayModel;
+  if (!config) return override ?? gatewayModel;
+  const modelId = override ?? config.modelId;
 
   return {
-    model: compatibleModel(config, sessionId),
-    modelContextWindowTokens: contextWindowTokens(),
+    model: compatibleModel({ ...config, modelId }, sessionId),
+    ...(modelId === config.modelId && { modelContextWindowTokens: contextWindowTokens() }),
   };
 }
 
@@ -48,12 +54,15 @@ function compatibleModel(config: NonNullable<ReturnType<typeof openAICompatibleC
 
 // Dynamic Eve subagents accept a model ID only. Resolve that ID through the
 // AI SDK in this deployment, without redirecting unrelated Gateway models.
-export function configureProvider() {
+export function configureProvider(overrides: (string | undefined)[] = []) {
   const config = openAICompatibleConfig();
   if (!config) return;
+  const ids = new Set([config.modelId, ...overrides.filter((id): id is string => !!id)]);
   const sdk = globalThis as typeof globalThis & { AI_SDK_DEFAULT_PROVIDER?: typeof gateway };
   Object.assign(sdk, { AI_SDK_DEFAULT_PROVIDER: customProvider({
-    languageModels: { ["openai-compatible/" + config.modelId]: compatibleModel(config) },
+    languageModels: Object.fromEntries([...ids].map(modelId => [
+      "openai-compatible/" + modelId, compatibleModel({ ...config, modelId }),
+    ])),
     fallbackProvider: sdk.AI_SDK_DEFAULT_PROVIDER ?? gateway,
   }) });
 }

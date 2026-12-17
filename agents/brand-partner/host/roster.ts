@@ -4,7 +4,7 @@ import {
   slug,
   type RosterScope,
 } from "@melon/brand-partner/roster";
-import { partnershipConfig } from "./config";
+import { partnershipConfig } from "../config";
 
 type Actor = {
   authenticator: string;

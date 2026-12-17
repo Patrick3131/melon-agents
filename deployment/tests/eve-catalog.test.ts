@@ -151,11 +151,11 @@ test("workspace tools are conditional and shared by registered host roles", () =
   }
 });
 
-test("Studio and the product catalog discover the same native specialists and tools", async () => {
+test("Session views and the product catalog discover the same native specialists and tools", async () => {
   const { sessionDefinitions } = await import("@melon/agent-contract/eve");
   const source = info();
   const native = { ...source, instructions: { ...source.instructions, static: [] } };
-  const [lead, ...children] = sessionDefinitions(native, "Studio coordinator");
+  const [lead, ...children] = sessionDefinitions(native, "Session coordinator");
   assert.equal(lead.id, "coordinator");
   assert.deepEqual(children.map(child => child.id), ["partner__brand_research", "new_specialist"]);
   assert.deepEqual(lead.agentIds, children.map(child => child.id));
@@ -269,4 +269,12 @@ test("a new agent uses the shared surfaces without a dashboard registration", as
   assert.ok(!bare.hasResults && !bare.dashboardChat && !bare.sharedWorkspace && !bare.scheduling);
   const remote = catalogEntry(projected, entry, false);
   assert.ok(!remote.hasResults && !remote.dashboardChat && !remote.scheduling);
+});
+
+test("model overrides use local Eve names even when the dashboard role ID differs", () => {
+  const models = { lead: "lead-model", subagents: { brand_research: "brand-model" } };
+  const def = projectEve(agent.definition, { ...agent.eve, models }, info());
+  assert.equal(def.model, "lead-model");
+  assert.equal(def.roles?.find(role => role.id === "brand")?.model, "brand-model");
+  assert.equal(projectEve(agent.definition, { ...agent.eve, models: { subagents: {} } }, info()).roles?.[1].model, undefined);
 });

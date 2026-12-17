@@ -12,6 +12,7 @@ import {
   type Launch,
   type Result,
 } from "./contracts";
+import { models } from "./config";
 import { selectedModelId } from "@melon/agent-runtime";
 
 export function brandPartner(execute: (request: Launch, context: RunContext) => Promise<Result>) {
@@ -35,6 +36,7 @@ export function brandPartner(execute: (request: Launch, context: RunContext) => 
       ],
     },
     eve: {
+      models,
       mount: "partner",
       specialistTools: { workflow },
       dynamicTools: {

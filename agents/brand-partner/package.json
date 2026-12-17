@@ -26,6 +26,7 @@
       "default": "./dist/tools/index.mjs"
     },
     "./run": "./agent/lib/run.ts",
+    "./config": "./config.ts",
     "./host/*": "./host/*.ts",
     "./evals/*": "./evals/*.ts"
   },

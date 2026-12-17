@@ -1,5 +1,5 @@
 import type { HookContext } from "eve/hooks";
-import { trackerConfig } from "./config";
+import { trackerConfig } from "../config";
 
 // Transport-specific checks end here. An authorized connection never supplies a storage key.
 export function authorize(session: Pick<HookContext["session"], "auth">) {

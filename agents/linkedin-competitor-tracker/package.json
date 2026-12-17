@@ -16,6 +16,7 @@
       "default": "./dist/index.mjs"
     },
     "./definition": "./definition.ts",
+    "./config": "./config.ts",
     "./host/*": "./host/*.ts",
     "./tools": {
       "types": "./dist/tools/index.d.ts",

@@ -16,6 +16,7 @@ export interface AgentRole {
   id: string;
   name: string;
   activation: string;
+  model?: string;
   description: string;
   scope?: string;
   systemInstructions?: string;

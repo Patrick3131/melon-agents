@@ -62,7 +62,7 @@
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
 }
 .group a svg {
@@ -699,7 +699,8 @@
   }
 }
 @media (max-height: 640px), (max-width: 760px) {
-  .detail[data-pinned] .intro > :is(p, .meta) { display: none; }
+  .detail[data-pinned] .intro > p,
+  .detail[data-pinned] .meta > span:not([data-model]) { display: none; }
   .detail[data-pinned] .content { padding-block: 10px; }
 }
 

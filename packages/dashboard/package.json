@@ -8,7 +8,7 @@
     "./workbench": "./components/workbench.tsx",
     "./views": "./views.ts",
     "./styles.css": "./styles.css",
-    "./backend": "./lib/backend.ts",
+    "./backend": "./lib/backend.config.ts",
     "./proxy": "./proxy.ts",
     "./chat": "./components/chat/chat.tsx",
     "./chat.css": "./chat.css",

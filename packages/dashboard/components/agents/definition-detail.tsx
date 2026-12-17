@@ -22,7 +22,7 @@ import { api } from "../../lib/api";
 import { ScheduledTasks } from "./scheduled-tasks";
 import { Documents } from "../workspace/documents";
 import { Markdown } from "../markdown";
-import { ToolInputs, RoleInstructions, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
+import { ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -261,7 +261,10 @@ function RoleLinks({ def, selected, href }: {
           <li key={child.id}>
             <a href={href(child)} aria-current={child === selected ? "page" : undefined}>
               <Icon size={15} aria-hidden />
-              <span>{child.name}</span>
+              <span>
+                {child.name}
+                {(child.model ?? def.model) && <small className={styles.model}>{child.model ?? def.model}</small>}
+              </span>
               {child.kind === "lead" && <small className={styles.lead}>Lead</small>}
             </a>
           </li>
@@ -315,6 +318,7 @@ function Detail({
 }) {
   const prefix = inChat ? "#agent/" : "#";
   const id = useId();
+  const model = role?.model ?? def.model;
   const workflow = def.kind === "workflow";
   const Icon = role?.kind === "delegate" ? GitBranch : workflow ? Workflow : Bot;
   const linkedAgents = defs.filter((item) => def.agentIds?.includes(item.id));
@@ -366,26 +370,21 @@ function Detail({
         </div>
         <p>{role?.description ?? def.description}</p>
         {def.catalogNotice && <p role="status">{def.catalogNotice}</p>}
-        {!role && (
-          <div className={styles.meta}>
-            <span>
-              <Tags size={14} />v{def.version}
-            </span>
-            <span>
-              <Hash size={14} />
-              <code>{def.id}</code>
-            </span>
+        <div className={styles.meta}>
+          {!role && <>
+            <span><Tags size={14} />v{def.version}</span>
+            <span><Hash size={14} /><code>{def.id}</code></span>
             {def.delegation !== undefined && (
               <span>{def.delegation ? "Can delegate" : "Direct execution"}</span>
             )}
-            {def.model && (
-              <span>
-                <Cpu size={14} />
-                Model · {def.model}
-              </span>
-            )}
-          </div>
-        )}
+          </>}
+          {model && (
+            <span data-model>
+              <Cpu size={14} />
+              Model · <RoleModel def={def} role={role} />
+            </span>
+          )}
+        </div>
       </div>
       <div role="tablist" aria-label="Agent or workflow details" className={styles.tabs}>
         {panels.map((panel, index) => (
@@ -490,7 +489,10 @@ function Detail({
                 <div className={styles.roleLinks}>
                   {def.roles.map((item) => (
                     <a key={item.id} href={prefix + tabHash("Instructions", item).slice(1)}>
-                      <span>{item.name}</span>
+                      <span>
+                        {item.name}
+                        {(item.model ?? def.model) && <small className={styles.model}>{item.model ?? def.model}</small>}
+                      </span>
                       <small>{item.activation}</small>
                       <ChevronRight size={14} aria-hidden="true" />
                     </a>

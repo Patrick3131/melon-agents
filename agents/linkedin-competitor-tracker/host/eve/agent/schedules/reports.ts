@@ -5,7 +5,7 @@ import { sqlSchedules } from "@melon/agent-runtime/schedule-provider";
 import { sql } from "@melon/backend/store";
 import { workbenchMode } from "@melon/backend/config";
 import { authorize } from "@melon/linkedin-competitor-tracker/host/access";
-import { trackerConfig } from "@melon/linkedin-competitor-tracker/host/config";
+import { trackerConfig } from "@melon/linkedin-competitor-tracker/config";
 import slack from "../channels/tracker-slack";
 
 export const reports = sqlSchedules(sql);

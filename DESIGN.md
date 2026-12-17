@@ -1,6 +1,6 @@
 # Melon dashboard design system
 
-Studio and Agents share [components](packages/dashboard/components), [theme tokens](packages/dashboard/styles.css) and [chat styles](packages/dashboard/chat.css). Define each reusable style once in the package. Hosts supply content, permissions and actions.
+Dashboard hosts share [components](packages/dashboard/components), [theme tokens](packages/dashboard/styles.css) and [chat styles](packages/dashboard/chat.css). Define each reusable style once in the package. Hosts supply content, permissions and actions.
 
 ## Foundations
 

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { reviewFailure, redact, type Item, type Json, type RunContext } from "@melon/agent-contract";
-import { evidenceRoot } from "./config";
+import { evidenceRoot } from "../../config";
 import { eveAssessment, checkModel } from "@melon/agent-runtime";
 import { auditResult, retryDestination } from "../../contracts/audit-result";
 import { exampleDomain } from "../../examples/pages";

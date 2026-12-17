@@ -1,4 +1,4 @@
-import { backendOrigin } from "./lib/backend";
+import { backendOrigin } from "./lib/backend.config";
 import { isEvidencePath } from "./lib/evidence";
 async function forward(
   request: Request,

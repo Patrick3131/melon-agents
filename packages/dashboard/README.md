@@ -1,10 +1,10 @@
 # Melon dashboard
 
-Shared Next.js workbench and Eve chat for Melon Agents and Studio. Follow the [design reference](../../DESIGN.md) and [runtime guide](../../deployment/EVE_RUNTIME.md).
+Shared Next.js workbench and Eve chat for Melon Agents. Follow the [design reference](../../DESIGN.md) and [runtime guide](../../deployment/EVE_RUNTIME.md).
 
 ## Mount the dashboard
 
-Import `@melon/dashboard/styles.css`. Add `@melon/dashboard/chat.css` for conversations. Include `@melon/dashboard` and `@melon/agent-contract` in Next.js `transpilePackages`. Run `node packages/dashboard/scripts/verify.mjs` to test the packed dashboard in an isolated Next.js app. For Studio, bump changed package versions and run `node packages/dashboard/scripts/install.mjs ../melon-studio` from the repository root. This verifies both archive digests and updates the consumer lockfile.
+Import `@melon/dashboard/styles.css`. Add `@melon/dashboard/chat.css` for conversations. Include `@melon/dashboard` and `@melon/agent-contract` in Next.js `transpilePackages`. Run `node packages/dashboard/scripts/verify.mjs` to test the packed dashboard in an isolated Next.js app. To update a local consumer that already uses both packages from its vendor directory, bump changed package versions and run `node packages/dashboard/scripts/install.mjs <consumer-path>` from the repository root. This verifies both archive digests and updates the consumer lockfile.
 
 | Surface | Component | Server route |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Keep credentials server-side. Authenticate operators before sharing the dashboar
 
 Define the product in `agents/<id>/definition.ts` and register its installation in [agents.config.ts](../../deployment/agents.config.ts). Each hosted agent exports an Eve extension. Match `eve.mount` to the filename under `host/eve/agent/extensions/` and use local names for tools and specialists. See the [audit definition](../../agents/ad-destination-audit/definition.ts) and [mount](../../agents/ad-destination-audit/host/eve/agent/extensions/audit.ts).
 
-Use `projectEve` from `@melon/agent-contract/eve` for registered products and `sessionDefinitions` for Studio. Reuse Eve's static tools, roles, skills and model information. Never invoke privileged resolvers while building a public catalog.
+Use `projectEve` from `@melon/agent-contract/eve` for registered products and `sessionDefinitions` for authorized session views. Reuse Eve's static tools, roles, skills and model information. Never invoke privileged resolvers while building a public catalog.
 
 | Field | Publish |
 | --- | --- |

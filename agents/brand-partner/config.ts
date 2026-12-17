@@ -1,3 +1,15 @@
+import type { AgentModels } from "@melon/agent-contract";
+
+// Leave undefined to inherit the deployment default or the lead's model.
+export const models: AgentModels<"brand_research" | "contact_research" | "creator_research"> = {
+  lead: undefined,
+  subagents: {
+    brand_research: undefined,
+    contact_research: undefined,
+    creator_research: undefined,
+  },
+};
+
 export function partnershipConfig() {
   const botToken = process.env.PARTNER_SLACK_BOT_TOKEN;
   const signingSecret = process.env.PARTNER_SLACK_SIGNING_SECRET;

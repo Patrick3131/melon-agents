@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { partnershipConfig } from "./config";
+import { partnershipConfig } from "../config";
 export function credential(id: string, conversation = id) {
   const key = partnershipConfig().key;
   if (!key || key.length < 32) throw new Error("Missing backend session key");
@@ -30,6 +30,6 @@ export function authenticate(header: string | null) {
     authenticator: "partner",
     principalId: match[2],
     principalType: "user" as const,
-    attributes: { partnerRun: match[3] },
+    attributes: { melonMount: "partner", partnerRun: match[3] },
   };
 }

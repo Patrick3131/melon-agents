@@ -1,3 +1,14 @@
+import type { AgentModels } from "@melon/agent-contract";
+
+// Leave undefined to inherit the deployment default or the lead's model.
+export const models: AgentModels<"post_analyst" | "web_researcher"> = {
+  lead: undefined,
+  subagents: {
+    post_analyst: undefined,
+    web_researcher: undefined,
+  },
+};
+
 export function trackerConfig() {
   const botToken = process.env.TRACKER_SLACK_BOT_TOKEN;
   const signingSecret = process.env.TRACKER_SLACK_SIGNING_SECRET;

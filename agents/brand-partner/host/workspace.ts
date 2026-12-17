@@ -1,6 +1,6 @@
 import { slackConversations } from "@melon/agent-runtime/slack";
 import { slackMember } from "./roster";
-import { partnershipConfig } from "./config";
+import { partnershipConfig } from "../config";
 import type { Access } from "@melon/agent-runtime/host";
 
 export const sharedWorkspace = {

@@ -3,6 +3,7 @@ import { sandboxTools } from "@melon/agent-runtime/sandbox-tools";
 import { analystDescription, audience, readPost, remember } from "./agent/lib/capabilities";
 import { defineAgent } from "@melon/agent-contract";
 import { webCapabilities, webRole } from "@melon/agent-runtime/web-researcher";
+import { models } from "./config";
 import { selectedModelId } from "@melon/agent-runtime";
 import { z } from "zod";
 import example from "./examples/input.json" with { type: "json" };
@@ -34,6 +35,7 @@ export default defineAgent({
     },
   },
   eve: {
+    models,
     mount: "tracker",
     lead: { name: "Tracker coordinator", systemInstructions: instructions },
     dynamicTools: {

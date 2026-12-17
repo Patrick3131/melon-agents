@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { extractBearerToken } from "eve/channels/auth";
 import { mcpChannel } from "eve/channels/mcp";
-import { mcpToken } from "../../agent/lib/config";
+import { mcpToken } from "../../config";
 
 export default mcpChannel({
   auth(request) {
