@@ -2,6 +2,8 @@
 
 Enter an advertiser’s domain to check active Meta ads. Choose a country with a two-letter code such as `DE` or `GB`. The default is `US`. See which ads and carousel cards share a problem so you can prioritize fixes.
 
+**[Read the full Melon Labs case study · How we found 13 ads pointing to one missing product page](https://melonlabs.ai/agents/ad-destination-audit)**
+
 ![A shirt ad leads to three different purchase outcomes.](assets/ad-destination-audit.webp)
 
 ## What it checks
@@ -46,6 +48,10 @@ Fictional examples. Review evidence before pausing an ad.
 
 Live audits require model access and Melon Data or Monid. Coverage depends on the provider. Check `coverage` for gaps before drawing conclusions. See [setup, live commands and retries](OPERATIONS.md).
 
-## Run scheduled audits
+We can also [schedule recurring audits](https://melonlabs.ai/services/automation) and send your team the affected ads and supporting evidence.
 
-[Talk to Melon Labs](https://melonlabs.ai/services/automation) about checking client accounts on a schedule and sending your team the affected ads and supporting evidence.
+## One agent or a complete system.
+
+Start with one agent or let us build a complete system around your business. We design, integrate, host and maintain AI agents that work together across your existing tools.
+
+[Discuss your workflow](https://calendar.app.google/KDBwRWdc9KdxNMEr5) · [Explore our AI development services](https://melonlabs.ai/services/ai-agents)
