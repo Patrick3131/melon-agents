@@ -1,6 +1,6 @@
 {
   "name": "@melon/agent-standards",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Agent structure, test conventions, focused verification and CI for Eve workspaces",
   "license": "Apache-2.0",
   "type": "module",
@@ -12,6 +12,7 @@
       "types": "./index.d.mts",
       "default": "./index.mjs"
     },
+    "./guidance": "./runner/guidance.mjs",
     "./rules": "./rules.mjs",
     "./eslint": "./eslint.mjs",
     "./eve": "./runner/inspect.mjs",

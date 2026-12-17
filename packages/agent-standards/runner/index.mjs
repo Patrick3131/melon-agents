@@ -1,3 +1,4 @@
+import { checkGuidance } from "./guidance.mjs";
 import { join } from "node:path";
 import { summaryFile } from "./config.mjs";
 import { execFileSync } from "node:child_process";
@@ -243,6 +244,7 @@ async function execute({ task, target }) {
 }
 
 if (!flags.plan) {
+  if (!directMode) checkGuidance();
   for (const job of jobs) {
     const start = performance.now();
     const result = { task: job.task, target: job.target, status: "passed" };

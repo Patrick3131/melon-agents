@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 const [, , command, ...args] = process.argv;
-const helpers = { case: "case", guide: "guide", preflight: "preflight" };
+const helpers = { "guidance-length": "guidance", case: "case", guide: "guide", preflight: "preflight" };
 if (Object.hasOwn(helpers, command)) {
   execFileSync(process.execPath, [join(import.meta.dirname, "runner", helpers[command] + ".mjs"), ...args], {
     stdio: "inherit",
@@ -15,6 +15,6 @@ if (Object.hasOwn(helpers, command)) {
   process.argv.splice(2, 1, ...(command === "check" ? [] : [command === "ci" ? "--ci" : "standards"]));
   await import("./runner/index.mjs");
 } else {
-  console.log("Usage: agent-standards <check|lint|ci|case|guide|host|evals|preflight> [options]");
+  console.log("Usage: agent-standards <check|lint|ci|case|guide|host|evals|preflight|guidance-length> [options]");
   if (command && command !== "--help") process.exitCode = 1;
 }

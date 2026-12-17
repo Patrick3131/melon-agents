@@ -1,3 +1,4 @@
+import { checkGuidance } from "./guidance.mjs";
 import { outputFile } from "./config.mjs";
 // Runs before npm ci. Keep this module free of workspace dependencies.
 import { execFileSync } from "node:child_process";
@@ -41,6 +42,7 @@ export function checkLinks(file) {
 }
 
 if (import.meta.main) {
+  console.log(checkGuidance());
   let diff;
   try {
     diff = comparison(process.argv[2]);

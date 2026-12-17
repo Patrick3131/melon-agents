@@ -37,6 +37,7 @@
     "test": "turbo run test",
     "slack": "node --import tsx --env-file-if-exists=.env apps/backend/scripts/slack.mjs",
     "check:ci": "agent-standards ci",
+    "check:guidance-length": "node packages/agent-standards/runner/guidance.mjs",
     "check:guide": "agent-standards guide"
   },
   "devDependencies": {

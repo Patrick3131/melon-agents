@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { checkGuidance } from "../runner/guidance.mjs";
+
+test("guidance counts physical lines in Git and exported sources", t => {
+  const root = mkdtempSync(join(tmpdir(), "guidance-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const write = (name, body) => writeFileSync(join(root, name), body);
+  mkdirSync(join(root, "nested"));
+  mkdirSync(join(root, "node_modules"));
+  write("README.md", "\n".repeat(90));
+  write("node_modules/AGENTS.md", "\n".repeat(90));
+  write("AGENTS.md", "ok\r\n".repeat(75));
+  write("nested/context.MD", "\r".repeat(74) + "last");
+  assert.match(checkGuidance(root), /Checked 2/);
+  write("nested/context.MD", "\n".repeat(76));
+  assert.throws(() => checkGuidance(root), /context.MD has 76 lines/);
+  const git = (...args) => execFileSync("git", args, { cwd: root });
+  git("init", "-q");
+  git("add", "AGENTS.md");
+  write(".gitignore", "node_modules/\n");
+  assert.throws(() => checkGuidance(root), /context.MD has 76 lines/);
+  write(".gitignore", "node_modules/\nnested/\n");
+  assert.match(checkGuidance(root), /Checked 1/);
+  write("AGENTS.md", "\n".repeat(75) + "last");
+  assert.throws(() => checkGuidance(root), /AGENTS.md has 76 lines/);
+});

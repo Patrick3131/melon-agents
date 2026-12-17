@@ -18,6 +18,10 @@ checks.checkLayout("agents/example");
 checks.checkMounts();
 ```
 
+## Guidance files
+
+Run `agent-standards guidance-length` from the consuming repository or import `checkGuidance` from `@melon/agent-standards/guidance`. Each AGENTS.md and CONTEXT.md may have up to 75 physical lines. The runner checks tracked and non-ignored untracked files, or walks an archive without node_modules.
+
 ## Verification CLI
 
 Use Node 24.22.1 or later with npm workspaces, Turbo and tsx. Add these root scripts and give each agent its own `lint`, `typecheck` and `test` scripts.
