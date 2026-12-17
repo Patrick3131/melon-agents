@@ -2,7 +2,7 @@
   "name": "@melon/tool-providers",
   "license": "Apache-2.0",
   "description": "Clients and adapters for external research, crawling, advertising and contact services",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "exports": {
