@@ -14,7 +14,7 @@ for (const app of ["backend", "dashboard"]) {
     if (name !== "@melon/installation") assert.equal(dependencies[name], version, "Update host dependency " + name);
   }
 }
-const files = execFileSync("git", ["ls-files", "-z", "--", "apps", "scripts/agents/stage-check.mjs",
+const files = execFileSync("git", ["ls-files", "-z", "--", "apps",
   "tsconfig.base.json"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
 const source = join(import.meta.dirname, "source");
 rmSync(source, { recursive: true, force: true });

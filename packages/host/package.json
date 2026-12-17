@@ -1,15 +1,16 @@
 {
   "name": "@melon/host",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Melon Agents dashboard and Eve backend for a local agent installation",
   "bin": {
-    "melon-host": "./prepare.mjs"
+    "melon-host": "./cli.mjs"
   },
   "files": [
-    "prepare.mjs",
-    "source"
+    "config.mjs", "prepare.mjs",
+    "source",
+    "cli.mjs"
   ],
   "scripts": {
     "prepack": "node pack.mjs"
@@ -32,6 +33,10 @@
     "react-dom": "19.3.1",
     "tailwindcss": "^4.3.5",
     "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0"
+    "@types/react-dom": "^19.3.0",
+    "concurrently": "^9.2.1"
+  },
+  "peerDependencies": {
+    "tsx": "^4"
   }
 }

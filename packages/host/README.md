@@ -1,7 +1,9 @@
 # Melon host
 
-Run `npm pack ./packages/host` in the Melon Agents checkout. The package ships the tracked backend and dashboard sources without any agent registrations. Configure the consuming project in `deployment/agents.config.ts` and export a client-safe `agentViews` map from `deployment/agent-views.config.ts`.
+Run `npm pack ./packages/host` in the Melon Agents checkout. The package ships the tracked backend and dashboard sources without agent registrations. Packing verifies that dependency versions match both applications.
 
-Use `melon-host` in the consumer’s npm prepare script. Keep the generated `apps/`, `tsconfig.base.json` and `scripts/agents/stage-check.mjs` out of source control. Build the agent extensions before running the host applications. The two apps run their original npm scripts from the generated directories.
+Install the archive, the matching Melon dependencies and tsx in the consumer. Register agents in `deployment/agents.config.ts` and export a client-safe `agentViews` map from `deployment/agent-views.config.ts`. Keep server credentials out of client code.
 
-Use `NODE_OPTIONS=--import=tsx` for backend builds and host inspection when installing the TypeScript runtime from npm archives. Install `tsx` and supply matching versions of the Melon workspace dependencies in the consumer. Repack the host when either application changes. Packing checks the app dependency versions against the host manifest.
+Use `melon-host prepare` as the npm prepare script. Ignore the generated `.melon/` and `tsconfig.base.json`. Build the agent extensions before running `melon-host dev`, `melon-host build` or `melon-host eval --list`. Local development uses PORT 3211 and DASHBOARD_PORT 3210 by default. Eve history defaults to the consumer’s `.eve/.workflow-data`. Override it with WORKFLOW_LOCAL_DATA_DIR.
+
+For focused host inspection, configure the standards runner with `eve.stage` set to `.melon/backend/scripts/inspect.mjs` and run it with `NODE_OPTIONS=--import=tsx`.
