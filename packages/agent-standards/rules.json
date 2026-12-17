@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "rules": [
+    {
+      "id": "agent.layout",
+      "appliesTo": [
+        "hostedExtension"
+      ],
+      "requirement": "Each hosted product owns its root configuration, product definition, extension entry and example. Resolve extension source from the package manifest.",
+      "enforcement": "static",
+      "implementation": "layout",
+      "options": {
+        "required": [
+          "definition.ts",
+          "config.ts",
+          "examples/input.json"
+        ],
+        "extensionEntry": "extension.ts"
+      }
+    },
+    {
+      "id": "config.environment",
+      "appliesTo": [
+        "production"
+      ],
+      "requirement": "Read environment variables in the owning configuration module.",
+      "enforcement": "lint",
+      "implementation": "environmentAccess",
+      "options": {
+        "allowed": [
+          "**/config.*",
+          "**/*.config.*"
+        ]
+      }
+    },
+    {
+      "id": "tools.single",
+      "appliesTo": [
+        "production"
+      ],
+      "requirement": "Declare at most one Eve tool per file.",
+      "enforcement": "lint",
+      "implementation": "oneToolPerFile"
+    },
+    {
+      "id": "tools.owner",
+      "appliesTo": [
+        "production"
+      ],
+      "requirement": "Register tools in the owning role or a designated shared tools package.",
+      "enforcement": "static",
+      "implementation": "toolOwnership"
+    },
+    {
+      "id": "imports.public",
+      "appliesTo": [
+        "workspace"
+      ],
+      "requirement": "Use public workspace exports and keep agents independent of sibling agents.",
+      "enforcement": "static",
+      "implementation": "workspaceImports"
+    },
+    {
+      "id": "tests.independent",
+      "appliesTo": [
+        "changedTest"
+      ],
+      "requirement": "Each changed test must run alone and alongside its neighbors with controlled fixtures.",
+      "enforcement": "execution",
+      "implementation": "isolatedChangedCase"
+    },
+    {
+      "id": "tests.product",
+      "appliesTo": [
+        "test",
+        "integration"
+      ],
+      "requirement": "Protect a failure the consuming project can introduce.",
+      "enforcement": "review",
+      "question": "Which change to our code would break this assertion, and what outcome would a user observe?"
+    },
+    {
+      "id": "tests.layer",
+      "appliesTo": [
+        "test",
+        "integration"
+      ],
+      "requirement": "Use the cheapest reliable layer. Justify overlapping coverage by a distinct failure.",
+      "enforcement": "review",
+      "question": "What additional failure can only this layer detect?"
+    },
+    {
+      "id": "evals.outcome",
+      "appliesTo": [
+        "evaluation"
+      ],
+      "requirement": "Grade behavior against explicit evidence and an expected outcome.",
+      "enforcement": "review",
+      "question": "Would a fluent but incorrect answer fail? Would a different valid approach pass?"
+    },
+    {
+      "id": "extension.mount",
+      "appliesTo": [
+        "hostedExtension"
+      ],
+      "requirement": "Provide exactly one host adapter with a unique mount name for each hosted extension.",
+      "enforcement": "static",
+      "implementation": "mountIdentity"
+    },
+    {
+      "id": "evals.safety",
+      "appliesTo": [
+        "fixtureHost"
+      ],
+      "requirement": "Use isolated storage, fixture credentials and local services. Deny external calls and production stub permissions.",
+      "enforcement": "review",
+      "question": "How is access to live services prevented if a stub does not match?"
+    },
+    {
+      "id": "tests.evidence",
+      "appliesTo": [
+        "integration",
+        "evaluation"
+      ],
+      "requirement": "Report which Melon behavior actually ran. Distinguish discovery, scripted actions and live judgments.",
+      "enforcement": "review",
+      "question": "Did the assertion exercise the real behavior or did a stub replace it?"
+    }
+  ]
+}

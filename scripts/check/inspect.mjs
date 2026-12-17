@@ -1,0 +1,86 @@
+// Invoke with node --import tsx. Never load the production installation list here.
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, globSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import assert from "node:assert/strict";
+import { stageApp } from "../../apps/backend/scripts/stage.ts";
+
+export async function inspect(root, id, mode = "info") {
+  assert.match(id, /^[a-z]+(?:-[a-z0-9]+)*$/);
+  const dir = join(root, "agents", id);
+  // Eve 1.18 info needs a built workspace extension on a clean checkout.
+  if (mode === "info")
+    execFileSync(process.execPath, [join(root, "node_modules/eve/bin/eve.js"), "extension", "build"], {
+      cwd: dir,
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+  const host = await import(pathToFileURL(join(dir, "host/index.ts")));
+  const factory = typeof host.install === "function";
+  const entry = factory
+    ? host.install(async () => {
+        throw Error("No database during inspection");
+      })
+    : host.installation;
+  assert.equal(entry.agent.definition.id, id);
+  const mount = entry.agent.eve?.mount;
+  assert.ok(mount, "Missing mount for " + id);
+  if (entry.access) {
+    const session = { id: "unauthenticated", auth: { current: null }, parent: null };
+    assert.equal(await entry.access(session), null, "Anonymous access granted by " + id);
+  }
+  const app = mkdtempSync(join(root, "deployment/.eve-host-"));
+  try {
+    stageApp(join(root, "apps/backend"), app, [entry]);
+    // The host imports this module too. Retain the original query adapter but bind
+    // only the selected installation. Do not copy the deployment registry.
+    writeFileSync(
+      join(app, "src/registry.mjs"),
+      `import * as host from "../../../agents/${id}/host/index.ts";\nexport const install = (query) => [${factory ? "host.install(query)" : "host.installation"}];\n`,
+    );
+    const run = (cwd, ...args) =>
+      JSON.parse(
+        execFileSync(process.execPath, [join(root, "node_modules/eve/bin/eve.js"), ...args, "--json"], {
+          cwd,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "inherit"],
+          maxBuffer: 8 * 1024 * 1024,
+        }),
+      );
+    if (mode === "evals") {
+      const wrappers = globSync("evals/**/*.eval.ts", { cwd: app });
+      const files = globSync("evals/**/*.eval.ts", { cwd: dir });
+      if (!files.length && !wrappers.length) return { id, status: "no suite declared" };
+      const fixture = existsSync(join(dir, "evals/agent/agent.ts"));
+      const target = wrappers.length ? app : fixture ? join(dir, "evals") : join(app, "standalone");
+      if (!wrappers.length && !fixture) {
+        cpSync(join(dir, "standalone"), join(target, "agent"), { recursive: true });
+        writeFileSync(
+          join(target, "package.json"),
+          JSON.stringify({ name: id, type: "module", dependencies: { eve: "*" } }),
+        );
+        for (const file of ["evals", "examples"])
+          cpSync(join(dir, file), join(target, file), { recursive: true });
+      }
+      assert.ok(existsSync(join(target, "evals/evals.config.ts")), "No runnable eval target for " + id);
+      const cases = run(target, "eval", "--list", "--skip-report");
+      assert.ok(cases.length, "Empty evaluation suite for " + id);
+      return {
+        id,
+        status: "discovered",
+        target: wrappers.length ? "hosted" : fixture ? "fixture" : "standalone",
+        cases: cases.map((c) => c.id),
+      };
+    }
+    const info = run(app, "info");
+    assert.equal(info.status, "ready");
+    assert.equal(info.diagnostics?.errors, 0);
+    for (const role of Object.keys(entry.agent.eve.subagents ?? {}))
+      assert.ok(info.subagents.includes(mount + "__" + role), "Missing mounted specialist " + role);
+    return { id, mount, status: info.status, diagnostics: info.diagnostics, specialists: info.subagents };
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  console.log(JSON.stringify(await inspect(resolve("."), process.argv[2], process.argv[3])));

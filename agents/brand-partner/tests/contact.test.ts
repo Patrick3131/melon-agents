@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+// The registry snapshots credentials when the module loads.
+const original = process.env;
+test.before(() => {
+  process.env = { ...original, CHEAP_VERIFIER_API_KEY: "fixture", HUNTER_API_KEY: "fixture" };
+});
+test.after(() => { process.env = original; });
+
 test("only contact can enrich or verify and a web restriction excludes both", async () => {
-  process.env.CHEAP_VERIFIER_API_KEY = "fixture";
-  process.env.HUNTER_API_KEY = "fixture";
   const { toolsFor, capabilities, researchScope } = await import("../agent/lib/research");
   const { specialistPrompt } = await import("../agent/lib/prompt");
   const turn = {

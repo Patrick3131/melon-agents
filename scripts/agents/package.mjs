@@ -91,7 +91,7 @@ execFileSync(
   "tsc",
   [
     "-p",
-    "../../packages/agent-contract",
+    "../../packages/agent-contract/tsconfig.build.json",
     "--declaration",
     "--emitDeclarationOnly",
     "--noEmit",
@@ -114,7 +114,7 @@ const readme = await readFile(join(root, "README.md"), "utf8");
 // The shared setup guide also ships at the package root for offline readers.
 await writeFile(
   join(out, "README.md"),
-  readme.replaceAll(
+  readme.replaceAll("../../TESTING.md", "https://github.com/Patrick3131/melon-agents/blob/main/TESTING.md").replaceAll(
     "../../deployment/GETTING_STARTED.md",
     "https://github.com/Patrick3131/melon-agents/blob/main/deployment/GETTING_STARTED.md",
   ),

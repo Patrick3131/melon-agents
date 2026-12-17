@@ -1,5 +1,6 @@
+import { byHandler } from "./rules.mjs";
 import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 
@@ -37,7 +38,7 @@ export function workspaceChecks(root, {
       ? target === w.folder || target.startsWith(w.folder + "/")
       : specifier === w.name || specifier.startsWith(w.name + "/"));
     if (!dep || dep.folder === folder) return;
-    const message = folder + "/" + file + " imports " + specifier;
+    const message = byHandler.workspaceImports.id + " " + folder + "/" + file + " imports " + specifier;
     assert.ok(!local, message + " outside public exports");
     if (dep.folder.startsWith("agents/")) assert.equal(folder, "deployment", message);
     if (dep.folder === "deployment") assert.ok(folder.startsWith("apps/"), message);
@@ -68,12 +69,37 @@ export function workspaceChecks(root, {
       const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
       if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
           !bindings.elements.some(e => !e.isTypeOnly && definitions.has((e.propertyName ?? e.name).text))) continue;
-      assert.fail(path + " must register Eve tools in the owning role's tools/ folder. Share tools through a shared tool package.");
+      assert.fail(byHandler.toolOwnership.id + " " + path + " must register Eve tools in the owning role's tools/ folder. Share tools through a shared tool package.");
     }
   }
 
-  function checkAll() {
+  function checkLayout(folder) {
+    const pkg = workspaces.find(w => w.folder === folder);
+    assert.ok(pkg, "Unknown workspace " + folder);
+    const cwd = join(root, folder);
+    const { id, options } = byHandler.layout;
+    const source = pkg.eve?.extension?.source;
+    assert.ok(source && resolve(cwd, source).startsWith(cwd + sep), id + " invalid extension source in " + folder);
+    for (const file of [...options.required, join(source, options.extensionEntry)])
+      assert.ok(existsSync(join(cwd, file)), id + " missing " + folder + "/" + file);
+  }
+
+  function checkMounts() {
+    const mounts = new Map();
+    for (const { folder } of workspaces.filter(w => w.folder.startsWith("agents/"))) {
+      const paths = globSync("host/eve/agent/extensions/*.ts", { cwd: join(root, folder) });
+      assert.equal(paths.length, 1, byHandler.mountIdentity.id + " expected one mount in " + folder);
+      const name = paths[0].split(sep).at(-1).slice(0, -3);
+      assert.ok(!mounts.has(name), "Duplicate mount " + name + " in " + folder + " and " + mounts.get(name));
+      mounts.set(name, folder);
+    }
+    return mounts;
+  }
+
+  function checkAll(owner) {
+    if (owner) assert.ok(workspaces.some(w => w.folder === owner), "Unknown workspace " + owner);
     for (const { folder, dependencies, devDependencies, peerDependencies } of workspaces) {
+      if (owner && folder !== owner) continue;
       for (const name of Object.keys({ ...dependencies, ...devDependencies, ...peerDependencies }))
         checkImport(folder, "package.json", name);
       const cwd = join(root, folder);
@@ -92,5 +118,5 @@ export function workspaceChecks(root, {
     }
   }
 
-  return { checkAll, checkImport, checkToolOwner };
+  return { checkAll: () => checkAll(), checkOwner: checkAll, checkImport, checkToolOwner, checkLayout, checkMounts };
 }

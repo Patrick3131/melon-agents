@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ESLint } from "eslint";
+import { rules, validateRules } from "../rules.mjs";
 import config from "../eslint.mjs";
 import { workspaceChecks } from "../index.mjs";
 
@@ -19,7 +20,7 @@ test("the preset catches multiple Eve tools and restricts environment reads to c
 });
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), "repo-checks-"));
+  const root = mkdtempSync(join(tmpdir(), "standards-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   function write(path, value) {
     writeFileSync(join(root, path), typeof value === "string" ? value : JSON.stringify(value));
@@ -32,7 +33,7 @@ function fixture(t) {
       ".": "./index.ts", "./tools/*": "./tools/*.ts", "./tools/private": null,
     } });
   }
-  return { write, ...workspaceChecks(root, { sharedTools: ["packages/runtime"] }) };
+  return { root, write, ...workspaceChecks(root, { sharedTools: ["packages/runtime"] }) };
 }
 
 test("workspace scans reject private imports, relative crossings and agent IDs in shared code", t => {
@@ -61,4 +62,33 @@ test("tool factories belong to the owning role or a designated shared package", 
     'import { defineDynamic } from "eve/tools";', 'export { defineWorkflowTool } from "eve/tools";']) {
     assert.throws(() => checkToolOwner(helper, source), /must register/);
   }
+});
+
+test("duplicate IDs, unknown handlers and incomplete review rules are rejected", () => {
+  const validate = list => validateRules({schemaVersion:1,rules:list});
+  assert.throws(()=>validate([...rules,rules[0]]));
+  assert.throws(()=>validate(rules.map(r=>r.question?{...r,question:""}:r)));
+  assert.throws(()=>validate(rules.map(r=>({...r,implementation:"typo"}))));
+});
+
+test("a broken sibling is isolated but duplicate mounts fail registration", t => {
+  const {root,write}=fixture(t);
+  for(const name of ["demo","other"]){
+    const dir="agents/"+name;
+    for(const child of ["host/eve/agent/extensions","agent","examples"])
+      mkdirSync(join(root,dir,child),{recursive:true});
+    write(dir+"/package.json",{name,eve:{extension:{source:"./agent"}}});
+    write(dir+"/host/eve/agent/extensions/demo.ts","");
+    write(dir+"/definition.ts","");
+    write(dir+"/agent/extension.ts","");
+    write(dir+"/examples/input.json",{});
+  }
+  write("agents/other/agent/broken.ts",'import { defineTool } from "eve/tools";');
+  const checks=workspaceChecks(root);
+  assert.throws(()=>checks.checkLayout("agents/demo"),/config.ts/);
+  write("agents/demo/config.ts","");
+  checks.checkLayout("agents/demo");
+  checks.checkOwner("agents/demo");
+  assert.throws(checks.checkAll,/must register/);
+  assert.throws(checks.checkMounts,/Duplicate mount/);
 });

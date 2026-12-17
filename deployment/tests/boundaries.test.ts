@@ -1,4 +1,5 @@
-import { workspaceChecks } from "@melon/repo-checks";
+import policy from "../../checks.config.json" with { type: "json" };
+import { workspaceChecks } from "@melon/agent-standards";
 import assert from "node:assert/strict";
 import { existsSync, globSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,15 +14,7 @@ const ids = installations.map(entry => entry.agent.definition.id);
 
 const { checkAll, checkImport, checkToolOwner } = workspaceChecks(root, {
   agentIds: ids,
-  sharedTools: ["packages/agent-runtime", "packages/tool-providers"],
-  standalone: true,
-  allowBackendTools: true,
-  // This deployment wires source modules directly into the staged Eve application.
-  exclude: ["deployment"],
-  packageDependencies: {
-    "packages/agent-runtime": ["@melon/agent-contract", "@melon/tool-providers"],
-    "packages/dashboard": ["@melon/agent-contract"],
-  },
+  ...policy.boundaries,
 });
 
 test("production code respects tool ownership and workspace boundaries", () => {

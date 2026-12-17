@@ -1,8 +1,9 @@
+import { byHandler } from "./rules.mjs";
 import ts from "typescript-eslint";
 
 const oneToolPerFile = {
   meta: {
-    messages: { multiple: "Move this Eve tool definition to its own file in the owning tools/ directory." },
+    messages: { multiple: byHandler.oneToolPerFile.requirement },
   },
   create(context) {
     const definitions = new Set(["defineTool", "defineWorkflowTool"]);
@@ -40,11 +41,11 @@ export default ts.config(
   ...ts.configs.recommended,
   {
     files: ["**/*.{ts,tsx,js,mjs,mts,cts,cjs}"],
-    ignores: ["**/config.*", "**/*.config.*", "**/tests/**", "**/*.test.*", "**/scripts/**"],
+    ignores: [...byHandler.environmentAccess.options.allowed, "**/tests/**", "**/*.test.*", "**/scripts/**"],
     rules: {
       "no-restricted-properties": ["error", {
         object: "process", property: "env",
-        message: "Read environment variables in the owning config.ts and export named settings.",
+        message: byHandler.environmentAccess.requirement,
       }],
     },
   },

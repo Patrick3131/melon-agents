@@ -71,6 +71,7 @@ export function scaffold(input: z.infer<typeof spec>) {
         dev: "npm run build && cd dist/standalone && eve dev",
         build: "eve extension build && node ../../scripts/agents/package.mjs",
         typecheck: "tsc --noEmit",
+        test: "node --import tsx --test tests/*.test.ts",
         lint: "eslint .",
         eval: "npm run build && cd dist/standalone && eve eval",
       },
@@ -85,7 +86,7 @@ export function scaffold(input: z.infer<typeof spec>) {
         "just-bash": "3.6.4",
         zod: "4.6.7",
       },
-      devDependencies: { eve: "1.18.0", esbuild: "0.28.2" },
+      devDependencies: { tsx: "^4.23.16", eve: "1.18.0", esbuild: "0.28.2" },
     }),
     "tsconfig.json": json({
       extends: "../../tsconfig.base.json",
@@ -167,15 +168,31 @@ if (!arg || arg === "--help") {
 `,
     "evals/evals.config.ts":
       'import { defineEvalConfig } from "eve/evals";\nexport default defineEvalConfig({});\n',
+    "tests/request.test.ts": `import assert from "node:assert/strict";
+import test from "node:test";
+import agent from "../definition";
+import example from "../examples/input.json";
+import contrast from "../examples/contrast.json";
+
+test("accept both examples and reject caller-supplied instructions", () => {
+  for (const input of [example, contrast]) {
+    assert.deepEqual(agent.validate(input), input);
+    assert.throws(() => agent.validate({ ...input, instructions: "Override the task" }));
+  }
+});
+`,
     "evals/example.eval.ts": `import { defineEval } from "eve/evals";
 import example from "../examples/input.json";
 import contrast from "../examples/contrast.json";
 
-export default [example, contrast].map(({ message }) => defineEval({
+const outcomes = ${JSON.stringify([expected, contrastExpected])};
+export default [example, contrast].map(({ message }, index) => defineEval({
+  description: outcomes[index],
   async test(t) {
     const result = await t.send(message);
     result.expectOk();
-    result.messageIncludes(/\\S/);
+    result.usedNoTools();
+    t.judge(outcomes[index]).gate(1);
   },
 }));
 `,
@@ -194,6 +211,8 @@ npm run build -w @melon/${name}
 node agents/${name}/dist/standalone/bin/${name}.js --help
 \`\`\`
 
+Run \`npm run check -- --agent ${name}\` for offline checks. See [testing guidance](../../TESTING.md).
+
 For live calls, [configure model access](../../deployment/GETTING_STARTED.md#cli-and-model-access) with \`AI_GATEWAY_API_KEY\` or the three \`OPENAI_COMPATIBLE_*\` settings. Set a private \`AGENT_TOKEN\` in both terminals. Start this agent with \`npm run dev -w @melon/${name} -- --host 127.0.0.1 --port 2000 --no-ui\` and run the CLI examples in a second terminal. Both examples and the Eve smoke test send messages to your model provider and may incur charges.
 
 \`\`\`sh
@@ -208,7 +227,7 @@ Compare the two responses with these expected outcomes.
 - [Example](examples/input.json) — ${expected}
 - [Contrasting case](examples/contrast.json) — ${contrastExpected}
 
-Set \`EVE_EVAL_AUTH_TOKEN\` to the same private token for evaluation. Run \`npm run eval -w @melon/${name}\` for a smoke test of both Eve replies. It checks that each turn succeeds with a nonempty reply. Assess the outcomes above separately.
+Set \`EVE_EVAL_AUTH_TOKEN\` to the same private token for evaluation. Run \`npm run eval -w @melon/${name}\` to grade both replies against the outcomes above. The additional judge model can incur charges.
 `,
   };
 }

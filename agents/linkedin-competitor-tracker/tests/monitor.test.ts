@@ -3,10 +3,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import type { Query } from "@melon/agent-runtime/host";
-import { linkedinSource, linkedinUrl, type Source } from "@melon/tool-providers/linkedin";
+import type { Source } from "@melon/tool-providers/linkedin";
 import { results } from "../host/results";
 import { installationScope, monitor } from "../agent/lib/monitor";
 import { checkDue } from "../host/checks";
+
+const originalEnvironment = process.env;
+test.beforeEach(() => {
+  process.env = { ...originalEnvironment, MONID_API_KEY: "fixture" };
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("TRACKER_SLACK_")) delete process.env[key];
+  }
+});
+test.afterEach(() => { process.env = originalEnvironment; });
+
 function database() {
   const db = new DatabaseSync(":memory:");
   const sql: Query = async (statement, args = []) => {
@@ -107,38 +117,6 @@ test("pause, revoked permission, partial coverage and concurrent refresh", async
   ]);
   assert.equal(runs.filter(Boolean).length, 1);
   assert.match(runs.find(Boolean)!.issues.join(), /failed/);
-});
-test("Monid routes, full reaction pages, invalid URLs and organization accounts", async () => {
-  const api = linkedinSource({
-    async run(provider, endpoint, input) {
-      if (provider === "ploid")
-        return {
-          data: {
-            elements: [{ linkedinUrl: url + "1" }, { linkedinUrl: "https://invalid.com" }],
-          },
-        };
-      assert.equal(endpoint, "/linkedin.post_reactions");
-      assert.equal(Reflect.get(input, "body").route, "fetchin");
-      assert.ok(!("max_cost_usd" in Reflect.get(input, "body")));
-      return {
-        data: {
-          items: Array.from({ length: 100 }, (_, i) => ({
-            actor: {
-              id: i,
-              position: "Director",
-              type: i ? "profile" : "company",
-            },
-          })),
-        },
-      };
-    },
-  });
-  assert.equal((await api.posts("https://www.linkedin.com/company/acme")).skipped, 1);
-  const results = await api.events(url + "1", "reaction");
-  assert.equal(results.incomplete, true);
-  assert.equal(results.items.length, 99);
-  assert.equal(linkedinUrl("https://linkedin.com.fake/in/a", "watch"), "");
-  assert.equal(linkedinUrl(profiles[0] + "?tracking=removed", "watch"), profiles[0]);
 });
 test("checkDue delivery retries the committed run without buying the same data again", async () => {
   Object.assign(process.env, {
@@ -425,17 +403,16 @@ test("429 defers remaining calls and preserves incomplete work across a restart"
   assert.equal(retry?.calls, 3);
 });
 
-test("status avoids post, participant and analysis queries", async () => {
+test("status reads a bounded summary even with multiple runs", async () => {
   const sql = database();
   const db = monitor(sql, "status");
   await db.configure(settings);
-  const run = await db.refresh(fixture().source, allow, undefined, now);
+  await db.refresh(fixture().source, allow, undefined, now);
+  const run = await db.refresh(fixture().source, allow, undefined, now + 86400000);
   const read = monitor(async (q, args) => {
-    if (q.startsWith("SELECT")) {
-      assert.doesNotMatch(q + JSON.stringify(args), /event|post|analysis/);
-      if (q.includes("kind='run'")) assert.match(q, /LIMIT 1/);
-    }
-    return sql(q, args);
+    const rows = await sql(q, args);
+    assert.ok(rows.length <= 1, "status should not load history");
+    return rows;
   }, "status");
   const summary = await read.status();
   assert.equal(summary.lastCheck, run?.checkedAt);

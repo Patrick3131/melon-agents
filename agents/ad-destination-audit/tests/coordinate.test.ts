@@ -237,6 +237,7 @@ test("delegate counts automatic and submitted verdicts once and checkpoints only
   assert.deepEqual(end, { kind: "actor-end", status: "completed", output: expected });
 });
 test("out of order checks preserve variant identity, failed navigation stays unverified", async () => {
+  const second = Promise.withResolvers<void>();
   const queue = [1, 2, 3].map((i) => ({
     label: "Offer",
     input: { ad: "Offer", advertiser: "Store", url: "https://shop.example/item?variant=" + i },
@@ -259,8 +260,8 @@ test("out of order checks preserve variant identity, failed navigation stays unv
         inputSchema: {},
         description: "Check",
         async execute({ url }) {
-          if (String(url).endsWith("1")) await new Promise((resolve) => setTimeout(resolve, 10));
-          if (String(url).endsWith("2")) throw new Error("offline");
+          if (String(url).endsWith("1")) await second.promise;
+          if (String(url).endsWith("2")) { second.resolve(); throw new Error("offline"); }
           return { finalUrl: url, title: "Shop", fresh: true, navigationSucceeded: true, statusCode: 200 };
         },
       },

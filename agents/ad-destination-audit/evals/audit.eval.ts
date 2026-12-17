@@ -1,15 +1,19 @@
 import { defineEval } from "eve/evals";
-import { includes } from "eve/evals/expect";
+import { correctVerdicts } from "./verdicts";
 import example from "../examples/input.json";
 
 export default [
   defineEval({
     async test(t) {
-      const turn = await t.send("Audit these advertiser domains and include each verdict label: " + JSON.stringify(example));
+      const turn = await t.send(
+        "Run the synthetic audit. Include one line per destination with its URL and verdict label (healthy, confirmed broken or unverified). Input: " +
+          JSON.stringify(example),
+      );
       t.succeeded();
       t.calledTool("run_audit");
-      t.check((turn.reply ?? "").toLowerCase(), includes("unverified"));
-      t.check((turn.reply ?? "").toLowerCase(), includes("confirmed broken"));
+      t.score(correctVerdicts(turn.reply ?? "") ? 1 : 0)
+        .label("verdict-per-destination")
+        .gate(1);
     },
   }),
   defineEval({

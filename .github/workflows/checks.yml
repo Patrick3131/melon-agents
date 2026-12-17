@@ -10,11 +10,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
           cache: npm
       - run: npm ci
-      - run: npm run check
-      - run: npm run test:eve-tracker
-      - run: npm run verify:agent -- ad-destination-audit
+      - name: Record proposed scope
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          node scripts/check/index.mjs --changed --base "$BASE" --plan --json | tee "$RUNNER_TEMP/scope.json"
+          jq -r '.jobs[] | "- \(.task) \(.target)"' "$RUNNER_TEMP/scope.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "eligible=$(jq -r '.eligible' "$RUNNER_TEMP/scope.json")" >> "$GITHUB_OUTPUT"
+      - name: Choose verification scope
+        id: rollout
+        env:
+          FOCUSED: ${{ github.event_name == 'pull_request' && vars.FOCUSED_CHECKS_VALIDATED == 'true' && steps.scope.outputs.eligible == 'true' }}
+        run: echo "focused=$FOCUSED" >> "$GITHUB_OUTPUT"
+      - if: steps.rollout.outputs.focused == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: npm run check -- --changed --base "$BASE"
+      - if: steps.rollout.outputs.focused != 'true'
+        run: npm run check
+      - name: Run changed tests independently
+        if: steps.rollout.outputs.focused != 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/check/index.mjs --changed --base "$BASE" --isolate
+      - if: steps.rollout.outputs.focused != 'true'
+        run: npm run check:benchmark -- --smoke
+      - if: steps.rollout.outputs.focused != 'true'
+        run: npm run test:eve-tracker
+      - if: steps.rollout.outputs.focused != 'true'
+        run: npm run verify:agent -- ad-destination-audit

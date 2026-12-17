@@ -64,3 +64,4 @@ export function verifyAgent(name) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+verifyAgent(process.argv[2]);

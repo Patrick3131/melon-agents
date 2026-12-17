@@ -1,0 +1,219 @@
+[
+  {
+    "case": "existing agent ranking change",
+    "changed": [
+      "agents/example/agent/lib/ranking.ts"
+    ],
+    "expectedTasks": [
+      "standards.owner",
+      "lint.owner",
+      "types.owner",
+      "tests.owner"
+    ],
+    "expectedOwners": [
+      "agents/example"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "new agent and registration",
+    "changed": [
+      "agents/new-agent/definition.ts",
+      "agents/new-agent/config.ts",
+      "deployment/agents.config.ts",
+      "agents/new-agent/package.json"
+    ],
+    "mustInclude": [
+      "tests.owner",
+      "standards.registration",
+      "tests.boundaries",
+      "tests.catalog",
+      "eve.inspectMount"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "instructions and Slack changes compose",
+    "changed": [
+      "agents/example/agent/instructions.ts",
+      "agents/example/host/eve/agent/channels/slack.ts"
+    ],
+    "mustInclude": [
+      "tests.owner",
+      "evals.discoverOwner",
+      "evals.recommend",
+      "smoke.signedSlack",
+      "tests.access",
+      "eve.inspectMount"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "backend edit invalidates deployment test cache",
+    "changed": [
+      "apps/backend/src/inspection.ts"
+    ],
+    "mustInclude": [
+      "tests.backend",
+      "tests.deploymentConsumers"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "unknown root file",
+    "changed": [
+      "new-build-system.xyz"
+    ],
+    "mustInclude": [
+      "full"
+    ],
+    "forbid": []
+  },
+  {
+    "case": "tool change in local specialist",
+    "changed": [
+      "agents/example/agent/subagents/analyst/tools/lookup.ts"
+    ],
+    "mustInclude": [
+      "eve.inspectMount",
+      "tests.catalog",
+      "tests.access"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "workflow entry point",
+    "changed": [
+      "agents/example/agent/tools/workflow.ts"
+    ],
+    "mustInclude": [
+      "smoke.workflow",
+      "eve.inspectMount"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "hosted evaluation re-export",
+    "changed": [
+      "agents/example/host/eve/evals/discovery.eval.ts"
+    ],
+    "mustInclude": [
+      "evals.discoverOwner",
+      "evals.recommend"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "standalone channel",
+    "changed": [
+      "agents/example/standalone/channels/cli.ts"
+    ],
+    "mustInclude": [
+      "verify.standalone"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "new agent with workspace-only lock change",
+    "changed": [
+      "agents/new-agent/package.json",
+      "deployment/agents.config.ts",
+      "package-lock.json"
+    ],
+    "mustInclude": [
+      "eve.inspectMount",
+      "standards.registration"
+    ],
+    "forbid": [
+      "full"
+    ],
+    "facts": [
+      "onlyNewWorkspaceAndLink"
+    ]
+  },
+  {
+    "case": "new agent also changes shared dependency versions",
+    "changed": [
+      "agents/new-agent/package.json",
+      "package-lock.json"
+    ],
+    "mustInclude": [
+      "full"
+    ],
+    "facts": [
+      "sharedResolutionChanged"
+    ],
+    "forbid": []
+  },
+  {
+    "case": "workflow declared inside an ordinary tool file",
+    "changed": [
+      "agents/example/agent/tools/delegate.ts"
+    ],
+    "facts": [
+      "workflowEntryChanged"
+    ],
+    "mustInclude": [
+      "smoke.workflow",
+      "eve.inspectMount"
+    ],
+    "forbid": [
+      "full"
+    ]
+  },
+  {
+    "case": "changed agent test",
+    "changed": [
+      "agents/example/tests/ranking.test.ts"
+    ],
+    "mustInclude": [
+      "tests.isolatedChanged",
+      "tests.owner"
+    ],
+    "forbid": [
+      "eve.inspectMount",
+      "smoke.workflow",
+      "full"
+    ]
+  },
+  {
+    "case": "new unknown directory inside agent",
+    "changed": [
+      "agents/example/unknown/entry.ts"
+    ],
+    "mustInclude": [
+      "full"
+    ],
+    "forbid": []
+  },
+  {
+    "case": "shared schedule or host registration changes",
+    "changed": [
+      "agents/example/host/eve/agent/schedules/clock.ts"
+    ],
+    "mustInclude": [
+      "tests.scheduleAccess",
+      "eve.inspectMount"
+    ],
+    "forbid": [
+      "smoke.signedSlack",
+      "full"
+    ]
+  }
+]

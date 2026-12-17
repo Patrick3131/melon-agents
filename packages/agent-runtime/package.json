@@ -32,7 +32,8 @@
   },
   "scripts": {
     "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.105",

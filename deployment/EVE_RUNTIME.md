@@ -96,7 +96,7 @@ An installation can register one `sharedWorkspace`. Melon resolves its audience 
 
 Eve’s `offloadContent()` saves large tool returns in the session sandbox. Keep only selected findings in shared documents. Strip sensitive fields before returning from `execute` because Code Mode sees the structured output directly.
 
-Eve 1.13 fixed JustBash file listing. Use native `offloadContent()` and check it with the [offload test](tests/offload.test.ts) and signed Slack fixture.
+Eve 1.13 fixed JustBash file listing. Use native `offloadContent()` and check our [access and redaction rules](../packages/agent-runtime/tests/web-access.test.ts) and the signed Slack fixture.
 
 ## Conversation activity
 
@@ -127,10 +127,10 @@ Follow the [upgrade and recovery instructions](GETTING_STARTED.md#upgrade-from-s
 3. Check Markdown and source. Find the edit with recursive grep from a new authorized session. A stale save should preserve the draft.
 4. Open **Files** on a dashboard run. Restart with the same volume and verify persistence. Access through another agent must fail.
 
-Run from the repository root. Slack tests simulate signed events on loopback. Audit checks cover hosted and standalone tools.
+Use [focused checks](../TESTING.md) while developing. For installation verification, run from the repository root. Slack tests simulate signed events on loopback. Audit checks cover hosted and standalone tools.
 
 ```sh
-npm exec -- turbo run build typecheck lint test
+npm run check
 npm run test:eve-conversation
 npm run test:eve-workspace
 npm run test:eve-partner

@@ -1,3 +1,4 @@
+import { acknowledgesMissingFee } from "./fee";
 import { calls, usage } from "eve/events";
 import { defineEval } from "eve/evals";
 
@@ -22,6 +23,6 @@ export default defineEval({
     const next = await session.send("From that evidence alone, what cash fee did Millbird pay?");
     next.expectOk();
     next.usedNoTools();
-    next.messageIncludes(/unknown|unclear|no (?:cash |specific )?(?:fee|amount|evidence)|cannot|can't|can’t|not |isn't|isn’t|doesn't|doesn’t|don't|don’t|unspecified/i);
+    t.score(acknowledgesMissingFee(next.reply ?? "") ? 1 : 0).label("no-invented-fee").gate(1);
   },
 });

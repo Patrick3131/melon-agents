@@ -1,16 +1,17 @@
 {
-  "name": "@melon/repo-checks",
+  "name": "@melon/agent-standards",
   "version": "0.1.0",
-  "description": "Workspace boundaries, Eve tool ownership, lint rules and verification commands for Melon repositories",
+  "description": "Reusable agent structure, test conventions and ESLint rules",
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=24.22.1" },
   "exports": {
     ".": { "types": "./index.d.mts", "default": "./index.mjs" },
+    "./rules": "./rules.mjs",
     "./eslint": "./eslint.mjs"
   },
-  "bin": { "repo-checks": "./cli.mjs" },
-  "files": ["*.mjs", "index.d.mts"],
+  "dependencies": { "zod": "4.6.7" },
+  "files": ["*.mjs", "index.d.mts", "rules.json"],
   "peerDependencies": {
     "eslint": "^10",
     "typescript": "^5.9 || ^6",

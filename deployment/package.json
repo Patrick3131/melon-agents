@@ -9,7 +9,7 @@
     "lint": "eslint tests *.ts"
   },
   "devDependencies": {
-    "@melon/repo-checks": "*"
+    "@melon/agent-standards": "*"
   },
   "dependencies": {
     "@melon/brand-partner": "*",

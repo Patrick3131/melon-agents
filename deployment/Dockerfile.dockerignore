@@ -13,7 +13,7 @@ packages/*
 !packages/agent-contract/
 !packages/agent-runtime/
 !packages/dashboard/
-!packages/repo-checks/
+!packages/agent-standards/
 !packages/tool-providers/
 !deployment/entrypoint.sh
 **/node_modules

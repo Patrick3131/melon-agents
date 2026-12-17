@@ -4,7 +4,7 @@ The root [npm workspace list](../package.json) selects four runtime packages and
 
 | If you are changing… | Start here | Example |
 | --- | --- | --- |
-| Shared lint, architecture tests and check commands | [Repository checks](repo-checks/README.md) | Enforce tool ownership |
+| Shared lint and structural rules | [Agent standards](agent-standards/README.md) | Enforce tool ownership |
 | What an agent accepts, returns or shows to clients | [Agent definitions and shared data](agent-contract/README.md) | Add a field to a results table |
 | How several agents run in Eve | [Eve runtime](agent-runtime/README.md) | Schedule a task or bind a tool to a session |
 | How an external service is called | [Tool providers](tool-providers/README.md) | Parse a response from a research API |
@@ -22,7 +22,7 @@ Shared packages import through public exports. The dashboard reads contracts. Th
 
 ## Where scripts live
 
-Keep agent packaging in [scripts/agents](../scripts/agents/) and reusable verification in [repo-checks](repo-checks/README.md). Put application, agent and package scripts next to their owner. Shared integration scenarios and [test fixtures](../deployment/tests/fixtures/) live under deployment. Use the root npm commands to run them.
+Keep agent packaging in [scripts/agents](../scripts/agents/) and reusable verification in [agent-standards](agent-standards/README.md). Put application, agent and package scripts next to their owner. Shared integration scenarios and [test fixtures](../deployment/tests/fixtures/) live under deployment. Use the root npm commands to run them.
 
 ## Agent generator
 

@@ -8,7 +8,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "exports": { ".": "./src/index.ts", "./eve": "./src/eve.ts", "./eve-events": "./src/eve-events.ts" },
   "peerDependencies": { "eve": "^1.18.0" },

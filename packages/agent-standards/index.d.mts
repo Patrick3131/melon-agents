@@ -10,6 +10,9 @@ export interface WorkspaceOptions {
 
 export function workspaceChecks(root: string, options?: WorkspaceOptions): {
   checkAll(): void;
+  checkOwner(owner: string): void;
+  checkLayout(folder: string): void;
+  checkMounts(): Map<string, string>;
   checkImport(folder: string, file: string, specifier: string): void;
   checkToolOwner(path: string, source: string): void;
 };

@@ -262,7 +262,8 @@ async function dashboard() {
     const events = await get("runs/" + id + "/activity");
     const usage = events.filter((e) => e.data?.kind === "model-usage");
     console.log("Usage events", usage.length);
-    assert.ok(usage.length >= 6);
+    assert.equal(usage.length, lead + child);
+    assert.equal(usage.reduce((sum, event) => sum + event.data.tokens, 0), 4 * (lead + child));
     // Pause the investigator while cancelling the lead. A late model response
     // must not start inspection or change the cancelled run.
     lead = child = 0;

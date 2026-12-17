@@ -1,14 +1,8 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalDependencies": [
-    "deployment/agents.config.ts",
-    "deployment/package.json",
     "tsconfig.base.json",
-    "deployment/agent-views.config.ts",
-    "package.json",
-    "scripts/agents/package.mjs",
-    "deployment/GETTING_STARTED.md",
-    "LICENSE"
+    "package.json"
   ],
   "tasks": {
     "build": {
@@ -18,27 +12,71 @@
       ],
       "outputs": [
         "dist/**"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT",
+        "$TURBO_ROOT$/scripts/agents/package.mjs",
+        "$TURBO_ROOT$/deployment/GETTING_STARTED.md",
+        "$TURBO_ROOT$/LICENSE"
       ]
     },
     "typecheck": {
       "dependsOn": [
         "^typecheck"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT",
+        "$TURBO_ROOT$/packages/agent-contract/**/*.{ts,tsx,json,mjs}",
+        "$TURBO_ROOT$/packages/agent-runtime/**/*.{ts,tsx,json,mjs}",
+        "$TURBO_ROOT$/packages/tool-providers/**/*.{ts,tsx,json,mjs}",
+        "$TURBO_ROOT$/packages/dashboard/**/*.{ts,tsx,json,mjs}",
+        "!$TURBO_ROOT$/packages/*/dist/**",
+        "!$TURBO_ROOT$/packages/*/node_modules/**",
+        "$TURBO_ROOT$/apps/backend/src/**"
       ]
     },
     "lint": {
-      "inputs": ["$TURBO_DEFAULT", "$TURBO_ROOT$/eslint.config.mjs", "$TURBO_ROOT$/packages/repo-checks/eslint.mjs"]
+      "inputs": [
+        "$TURBO_DEFAULT",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/packages/agent-standards/eslint.mjs",
+        "$TURBO_ROOT$/packages/agent-standards/rules.json",
+        "$TURBO_ROOT$/packages/agent-standards/rules.mjs"
+      ]
     },
     "test": {
       "dependsOn": [
-        "^test"
+        "^typecheck"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT",
+        "$TURBO_ROOT$/packages/agent-contract/**/*.{ts,tsx,json,mjs}",
+        "$TURBO_ROOT$/packages/agent-runtime/**/*.{ts,tsx,json,mjs}",
+        "$TURBO_ROOT$/packages/tool-providers/**/*.{ts,tsx,json,mjs}",
+        "$TURBO_ROOT$/packages/dashboard/**/*.{ts,tsx,json,mjs}",
+        "!$TURBO_ROOT$/packages/*/dist/**",
+        "!$TURBO_ROOT$/packages/*/node_modules/**",
+        "$TURBO_ROOT$/apps/backend/src/**"
       ]
+    },
+    "@melon/installation#test": {
+      "cache": false
     },
     "dev": {
       "cache": false,
       "persistent": true
     },
     "@melon/installation#typecheck": {
-      "dependsOn": ["^typecheck", "^build"]
+      "dependsOn": [
+        "^typecheck",
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT",
+        "$TURBO_ROOT$/apps/backend/src/**",
+        "$TURBO_ROOT$/apps/backend/scripts/**",
+        "$TURBO_ROOT$/checks.config.json"
+      ]
     },
     "@melon/backend#build": {
       "dependsOn": [
@@ -49,7 +87,8 @@
         "MELON_WORLD"
       ],
       "outputs": [
-        ".output/**", ".eve/sandbox-cache/just-bash/templates/**"
+        ".output/**",
+        ".eve/sandbox-cache/just-bash/templates/**"
       ]
     },
     "@melon/dashboard-host#build": {

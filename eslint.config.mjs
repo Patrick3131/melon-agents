@@ -1,1 +1,1 @@
-export { default } from "@melon/repo-checks/eslint";
+export { default } from "@melon/agent-standards/eslint";
