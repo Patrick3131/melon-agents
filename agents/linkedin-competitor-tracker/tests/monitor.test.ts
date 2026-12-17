@@ -1,3 +1,4 @@
+import { screen } from "../agent/lib/screen";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -646,4 +647,91 @@ test("one-time checks retain the verified destination and never redirect to anot
   await db.configure({ ...cfg, once: { ...cfg.once!, next: Date.now() - 1 } });
   await checkDue(sql, async () => assert.fail("Notification must not change channels"), fixture(Date.now()).source);
   assert.match(JSON.stringify((await status(sql)).scheduleHistory), /original thread is no longer available/);
+});
+
+test("modeled week across five accounts", async t => {
+  const sql = database();
+  const db = monitor(sql, installationScope);
+  const monday = Date.parse("2026-01-05T07:00:00Z");
+  const accounts = ["in/a", "in/b", "company/c", "company/d", "company/e"]
+    .map(path => "https://www.linkedin.com/" + path);
+  const headlines: Record<number, string> = {
+    1: "Director of Regulatory Affairs",
+    2: "Independent regulatory consultant",
+    97: "Clinical Evaluation Manager",
+  };
+  const range = (first: number, last: number) =>
+    Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  // Synthetic actor IDs recur across posts. Actor 4 reacts and comments on one post.
+  const posts = [
+    { day: 0, account: 0, likes: range(1, 16), notes: [4] },
+    { day: 0, account: 1, likes: range(18, 31), notes: [17] },
+    { day: 0, account: 2, likes: range(33, 46), notes: [32] },
+    { day: 0, account: 3, likes: range(47, 61), notes: [] },
+    { day: 0, account: 4, likes: range(62, 76), notes: [] },
+    { day: 1, account: 0, likes: [2, 3, 4, ...range(77, 84)], notes: [] },
+    { day: 2, account: 1, likes: [2, 17, 18, ...range(85, 96)], notes: [1] },
+    { day: 4, account: 2, likes: [2, 5, 19, 32, 33, 34, ...range(98, 111)], notes: [97] },
+    { day: 5, account: 3, likes: [2, 62, ...range(112, 114)], notes: [] },
+    { day: 6, account: 4, likes: [2, 62, ...range(115, 120)], notes: [47] },
+  ].map((p, i) => ({
+    ...p, url: url + i, text: "Clinical evidence and guidance",
+    reactions: p.likes.length, comments: p.notes.length,
+    published: new Date(monday + p.day * 86400000 - 3600000).toISOString(),
+  }));
+  const notes: Record<number, string> = {
+    1: "The revised guidance affects our clinical evaluation plan.",
+    97: "How do you document a literature search for a clinical evaluation?",
+  };
+  const days = [];
+  for (let day = 0; day < 7; day++) {
+    const at = monday + day * 86400000;
+    const calls = { feed: 0, reaction: 0, comment: 0 };
+    const source: Source = {
+      async posts(watch) {
+        calls.feed++;
+        return page(posts.filter(p => p.day <= day && accounts[p.account] === watch).reverse());
+      },
+      async events(post, kind) {
+        calls[kind]++;
+        const p = posts.find(p => p.url === post)!;
+        const ids = kind === "reaction" ? p.likes : p.notes;
+        return page(ids.map(id => ({
+          actor: String(id), name: "Example " + id, headline: headlines[id] ?? "",
+          profile: "https://www.linkedin.com/in/example-" + id, kind, key: kind,
+          evidence: kind === "reaction" ? "Like" : notes[id] ?? "Thanks", occurred: "",
+        })));
+      },
+    };
+    const baseline = day === 0 ? await screen(source, accounts, allow, false, at) : undefined;
+    if (baseline) await db.configure({ profiles: [...baseline.initial.keys()] });
+    const run = await db.refresh(source, allow, undefined, at, baseline?.initial, baseline?.calls);
+    assert.ok(run);
+    assert.deepEqual(run.issues, []);
+    assert.equal(run.calls, calls.feed + calls.reaction + calls.comment);
+    days.push([run.posts, run.added, run.returning, run.events, calls.feed, calls.reaction, calls.comment]);
+  }
+  const { people } = await db.results();
+  const across = people.filter(p => p.profiles.length > 1);
+  const repeats = people.filter(p => new Set(p.group.map(e => e.first)).size > 1);
+  const columns = ["posts", "new", "returning", "actions", "feeds", "reaction reads", "comment reads"];
+  t.diagnostic([columns, ...days].map(row => row.join(", ")).join("\n"));
+  t.diagnostic(`${people.length} people, ${repeats.length} returned, ${across.length} across accounts`);
+  assert.deepEqual(days, [
+    [5, 76, 0, 77, 5, 5, 3],
+    [1, 8, 3, 11, 5, 1, 0],
+    [1, 12, 4, 16, 5, 6, 4],
+    [0, 0, 0, 0, 5, 1, 0],
+    [1, 15, 6, 21, 5, 2, 2],
+    [1, 3, 2, 5, 5, 1, 0],
+    [1, 6, 3, 9, 5, 2, 2],
+  ]);
+  assert.equal(repeats.length, 13);
+  assert.equal(across.length, 6);
+  assert.equal(across.find(p => p.actor === "2")?.profiles.length, 5);
+  assert.deepEqual(across.find(p => p.actor === "1")?.group.map(e => e.evidence), [notes[1], "Like"]);
+  assert.equal(people.find(p => p.actor === "97")?.group.length, 1);
+  const tables = await results(sql);
+  assert.equal(tables[0].rows.length, 120);
+  assert.equal(tables[1].rows.length, 10);
 });
