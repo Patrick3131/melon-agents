@@ -227,3 +227,19 @@ test("running calls show supplied parameters without registering tools or fields
   const restricted = { ...channel, tool: () => ({ summary: "Restricted details" }) };
   assert.equal(toolDetails("restricted", input, undefined, restricted)?.request, undefined);
 });
+
+test("ad library diagnostics recover safe SDK errors from Eve", async () => {
+  const { inspectFailure } = await import("@melon/agent-contract");
+  const code = "ACTION_RESULT_FAILED";
+  const id = "250bc38a-8a23-4ce3-b29f-474e1a204c4a";
+  const prefix = "AdLibraryClientError: Ad library request failed (invalid_request).";
+  const message = prefix + " LinkedIn end_date must be before today (UTC). Use 2026-12-16 or earlier. Request: " + id + ".";
+  assert.deepEqual(inspectFailure({ code, message }), {
+    reason: "LinkedIn end_date must be before today (UTC).",
+    hint: "Use 2026-12-16 or earlier.",
+    code: "INVALID_REQUEST",
+    id,
+  });
+  assert.match(inspectFailure({ code, message: prefix }).reason, /rejected/);
+  assert.ok(!JSON.stringify(inspectFailure({ code, message: prefix + " Invalid value for secret." })).includes("secret"));
+});

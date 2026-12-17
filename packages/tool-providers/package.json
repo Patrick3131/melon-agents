@@ -2,7 +2,7 @@
   "name": "@melon/tool-providers",
   "license": "Apache-2.0",
   "description": "Clients and adapters for external research, crawling, advertising and contact services",
-  "version": "0.1.4",
+  "version": "0.1.7",
   "private": true,
   "type": "module",
   "exports": {
@@ -20,7 +20,7 @@
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "@melonlabs/melon-data": "0.2.2",
+    "@melonlabs/melon-data": "0.2.3",
     "eve": "1.18.0",
     "ipaddr.js": "^2.5.0",
     "parse5": "8.1.1",
