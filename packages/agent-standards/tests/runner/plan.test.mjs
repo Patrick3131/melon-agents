@@ -4,10 +4,10 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { additiveRegistry, eligible, onlyWorkspaceLinks, options, plan, policy, validate } from "../plan.mjs";
-import { isolate, runCases } from "../case.mjs";
+import { additiveRegistry, eligible, onlyWorkspaceLinks, options, plan, policy, validate } from "../../runner/plan.mjs";
+import { isolate, runCases } from "../../runner/case.mjs";
 import scenarios from "./scenarios.json" with { type: "json" };
-import turbo from "../../../turbo.json" with { type: "json" };
+import turbo from "../../../../turbo.json" with { type: "json" };
 
 const work = ["agents/example", "agents/new-agent", "agents/broken", "packages/base", "packages/lib"].map(
   (dir) => ({
@@ -96,7 +96,7 @@ test("real Git changes keep both rename paths and detect removed workflow direct
   );
   renameSync(join(dir, file), join(dir, moved));
   writeFileSync(join(dir, moved), "export function run() {}");
-  const moduleUrl = new URL("../plan.mjs", import.meta.url).href;
+  const moduleUrl = new URL("../../runner/plan.mjs", import.meta.url).href;
   const source =
     "import { changes } from " +
     JSON.stringify(moduleUrl) +
@@ -128,14 +128,15 @@ test("selection distinguishes skipped cases, duplicate titles, suites and dynami
   assert.throws(() => isolate(file), /Ambiguous/);
 });
 
-test("only owner logic and test edits can opt into focused pull requests", () => {
+test("owner logic, prompts and tests use focused CI by default", () => {
   const logic = "agents/example/agent/lib/ranking.ts";
   const allowed = (files) => eligible(files, plan({ files, work }));
+  assert.ok(allowed(["agents/example/agent/lib/prompt.ts"]));
   assert.ok(allowed([logic, "agents/example/tests/ranking.test.ts"]));
   assert.ok(!allowed([]));
   for (const extra of [
     "agents/example/agent/lib/access.ts",
-    "agents/example/agent/lib/prompt.ts",
+
     "agents/example/definition.ts",
     "checks.config.json",
     "packages/base/index.ts",

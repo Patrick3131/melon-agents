@@ -1,3 +1,4 @@
+import { testEnvironment } from "./config.mjs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,11 +12,11 @@ export function runCases(files, pattern) {
       "--import",
       "tsx",
       "--test",
-      "--test-reporter=./scripts/check/reporter.mjs",
+      "--test-reporter=" + new URL("./reporter.mjs", import.meta.url).href,
       ...(pattern ? ["--test-name-pattern=" + pattern] : []),
       ...files.map((f) => resolve(f)),
     ],
-    { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
+    { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, env: testEnvironment() },
   );
   if (result.error) throw result.error;
   const cases = result.stdout

@@ -1,6 +1,6 @@
 # Focused testing
 
-Generated from [agent standards](packages/agent-standards/rules.json) and [repository policy](checks.config.json). Regenerate with `node scripts/check/guide.mjs --write`.
+Generated from `@melon/agent-standards` and [repository policy](checks.config.json). Regenerate with `npm run check:guide -- --write`.
 
 Start with the smallest check that reproduces the failure. Cover decisions and boundaries we own. Use local fixtures for external services.
 
@@ -9,15 +9,27 @@ Start with the smallest check that reproduces the failure. Cover decisions and b
 - Preview impact with `npm run check -- --changed --plan`. Remove `--plan` to execute. The default compares the working tree including untracked files to HEAD. Use `--base origin/main` for branch changes and `npm run --silent check -- --changed --plan --json` for automation.
 - Check independence with `npm run check -- --changed --isolate`. CI repeats each changed agent or shared-package test file and its top-level cases in fresh processes.
 - Run structural checks with `npm run standards`, optionally with `-- --agent <id>`.
-- Run `npm run check` for full verification. CI retains full checks and records proposed scopes. Discovery lists cases without measuring model quality. Run live evaluations only with explicit approval.
-- Run `npm run check:host -- <id>` for isolated Eve inspection and `npm run check:benchmark` for scaling measurements.
+- Run `npm run check` for full verification. Discovery lists cases without measuring model quality. Run live evaluations only with explicit approval.
+- Run `npm exec -- agent-standards host <id>` for host inspection or `npm exec -- agent-standards evals <id>` for discovery.
 
-## CI rollout
+## Continuous integration
 
-Full verification stays on for main and is the default for pull requests. Compare recorded plans with actual failures before setting the repository variable FOCUSED_CHECKS_VALIDATED to true. Clear it immediately if a required check is missed. Only owner checks on the following paths are eligible, and any extra integration task keeps verification broad.
+Pull requests compare with the base commit. Main compares with its last successful push. Unknown baselines, shared changes and policy edits run full verification. Use the manual Checks workflow to force a full run. Preview committed changes with `npm run check:ci -- --base <sha> --plan`.
 
+Documentation-only changes on these paths check local links before installing dependencies.
+- `README.md`
+- `packages/README.md`
+- `packages/*/README.md`
+- `CONTRIBUTING.md`
+
+These paths qualify for focused verification when all selected tasks are supported. Configured integration gates run for matching paths and during full CI.
 - `agents/*/agent/lib/**`
 - `agents/*/tests/**/*.test.ts`
+- `agents/*/agent/**/instructions.ts`
+- `agents/*/evals/**`
+- `agents/*/host/eve/evals/**`
+- `agents/*/agent/tools/**`
+- `agents/*/agent/subagents/**/tools/**`
 
 ## Review questions
 
@@ -51,6 +63,10 @@ Matching routes combine. Unknown paths or an unreadable comparison require full 
 - **agent.workflow** adds smoke.workflow.
 - **agent.config** adds tests.configAccess.
 - **agent.judgment** adds evals.discoverOwner, evals.recommend.
+- **workflow.directive** adds smoke.workflow.
+- **case.isolation** adds tests.isolatedChanged.
+- **agent.schedule** adds tests.scheduleAccess.
+- **docs** adds docs.links.
 - **agent.slack** adds tests.access, smoke.signedSlack.
 - **agent.standalone** adds verify.standalone.
 - **backend.deployment** adds tests.backend, tests.deploymentConsumers.
@@ -58,12 +74,8 @@ Matching routes combine. Unknown paths or an unreadable comparison require full 
 - **agent.view** adds tests.view.
 - **global** adds full.
 - **dependency.lock** adds full unless onlyNewWorkspaceAndLink.
-- **workflow.directive** adds smoke.workflow.
-- **case.isolation** adds tests.isolatedChanged.
-- **agent.schedule** adds tests.scheduleAccess.
 - **host.selection** adds tests.boundaries, tests.selectedHost.
 - **slack.authorization** adds tests.access, smoke.signedSlack.
-- **docs** adds docs.links.
 - **dashboard** adds tests.view.
 - **shared.slack** adds smoke.signedSlack.
 - **shared.workflow** adds smoke.workflow.

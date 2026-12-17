@@ -3,8 +3,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '15 4 * * 1'
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -12,39 +19,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
           cache: npm
-      - run: npm ci
-      - name: Record proposed scope
+      - name: Find the last successful main baseline
+        id: baseline
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?event=push&branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty') || sha=''
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check documentation and validate comparison
         id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          node scripts/check/index.mjs --changed --base "$BASE" --plan --json | tee "$RUNNER_TEMP/scope.json"
-          jq -r '.jobs[] | "- \(.task) \(.target)"' "$RUNNER_TEMP/scope.json" >> "$GITHUB_STEP_SUMMARY"
-          echo "eligible=$(jq -r '.eligible' "$RUNNER_TEMP/scope.json")" >> "$GITHUB_OUTPUT"
-      - name: Choose verification scope
-        id: rollout
+          BASE: ${{ github.event.pull_request.base.sha || steps.baseline.outputs.sha }}
+        run: node packages/agent-standards/runner/preflight.mjs "$BASE"
+      - if: steps.scope.outputs.docs != 'true'
+        run: npm ci --no-fund --no-audit
+      - name: Verify affected work or run full checks
+        if: steps.scope.outputs.docs != 'true'
         env:
-          FOCUSED: ${{ github.event_name == 'pull_request' && vars.FOCUSED_CHECKS_VALIDATED == 'true' && steps.scope.outputs.eligible == 'true' }}
-        run: echo "focused=$FOCUSED" >> "$GITHUB_OUTPUT"
-      - if: steps.rollout.outputs.focused == 'true'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: npm run check -- --changed --base "$BASE"
-      - if: steps.rollout.outputs.focused != 'true'
-        run: npm run check
-      - name: Run changed tests independently
-        if: steps.rollout.outputs.focused != 'true'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/check/index.mjs --changed --base "$BASE" --isolate
-      - if: steps.rollout.outputs.focused != 'true'
-        run: npm run check:benchmark -- --smoke
-      - if: steps.rollout.outputs.focused != 'true'
-        run: npm run test:eve-tracker
-      - if: steps.rollout.outputs.focused != 'true'
-        run: npm run verify:agent -- ad-destination-audit
+          BASE: ${{ steps.scope.outputs.base }}
+        run: npm run check:ci -- --base "$BASE"

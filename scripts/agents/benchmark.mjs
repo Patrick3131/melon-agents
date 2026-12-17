@@ -1,14 +1,32 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { scaffold } from "../../packages/agent-scaffold/index.ts";
-import { plan, workspaces } from "./plan.mjs";
+import { plan, workspaces } from "@melon/agent-standards/planner";
 import { chdir, cwd } from "node:process";
 
 const root = cwd();
-const runner = resolve("scripts/check/index.mjs");
+const runner = resolve("packages/agent-standards/runner/index.mjs");
+function snapshot() {
+  const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+  git("add", "agents");
+  git(
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "commit",
+    "-qm",
+    "fixture",
+  );
+  return git("rev-parse", "HEAD");
+}
 function median(values) {
   const sorted = values.toSorted((a, b) => a - b);
   return (sorted[Math.floor((values.length - 1) / 2)] + sorted[Math.floor(values.length / 2)]) / 2;
@@ -67,7 +85,13 @@ for (let round = 0; round < (smoke ? 1 : 6); round++)
         );
       }
       write("package-lock.json", { name: "fixture", lockfileVersion: 3, packages });
+      const scope = ["--agent", "example"];
+      if (smoke) {
+        execFileSync("git", ["init", "-q"]);
+        scope.splice(0, scope.length, "--ci", "--base", snapshot());
+      }
       write("agents/example/agent/lib/ranking.ts", "export const rank = 1;");
+      if (smoke) snapshot();
       const { planning, cold, warm } = samples.get(size);
       const start = performance.now();
       const jobs = plan({ work: workspaces(), files: ["agents/example/agent/lib/ranking.ts"] });
@@ -80,7 +104,7 @@ for (let round = 0; round < (smoke ? 1 : 6); round++)
       for (const times of [cold, warm]) {
         const before = performance.now();
         const report = JSON.parse(
-          execFileSync(process.execPath, [runner, "--agent", "example", "--json"], { encoding: "utf8" }),
+          execFileSync(process.execPath, [runner, ...scope, "--json"], { encoding: "utf8" }),
         );
         times.push(performance.now() - before);
         assert.equal(report.executed.length, 3);
@@ -93,6 +117,14 @@ for (let round = 0; round < (smoke ? 1 : 6); round++)
           report.results.map((r) => [r.task, r.target]),
           jobs.map((j) => [j.task, j.target]),
         );
+      }
+      if (smoke && process.argv.includes("--seed-failure")) {
+        write("agents/example/agent/lib/ranking.ts", 'export const rank: number = "broken";');
+        snapshot();
+        const failed = spawnSync(process.execPath, [runner, ...scope, "--json"], { encoding: "utf8" });
+        assert.equal(failed.status, 1);
+        assert.match(failed.stderr, /TS2322/);
+        write("agents/example/agent/lib/ranking.ts", "export const rank = 1;");
       }
       if (smoke && process.argv.includes("--package-sample")) {
         for (const file of ["scripts", "deployment", "LICENSE", "packages"])

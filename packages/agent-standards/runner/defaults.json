@@ -1,0 +1,175 @@
+{
+  "unknownPath": "full",
+  "merge": "union",
+  "workspaceDefaults": {
+    "agent": [
+      "standards.owner",
+      "lint.owner",
+      "types.owner",
+      "tests.owner"
+    ],
+    "package": [
+      "standards.owner",
+      "lint.owner",
+      "types.owner",
+      "tests.owner",
+      "consumers.affected"
+    ]
+  },
+  "ownerOnlyPaths": [
+    "agents/*/agent/lib/**",
+    "agents/*/tests/**",
+    "agents/*/contracts/**",
+    "agents/*/examples/**",
+    "agents/*/tsconfig.json",
+    "agents/*/host/*.ts",
+    "packages/**",
+    "agents/*/agent/subagents/**",
+    "agents/*/agent/*.ts",
+    "agents/*/agent/tools/**",
+    "agents/*/assets/**"
+  ],
+  "schemaVersion": 1,
+  "routes": [
+    {
+      "id": "agent.registration",
+      "paths": [
+        "agents/*/definition.ts",
+        "agents/*/agent/extension.ts",
+        "agents/*/host/eve/agent/extensions/**",
+        "agents/*/host/index.ts",
+        "agents/*/package.json",
+        "agents/*/agent/subagents/**/agent.ts"
+      ],
+      "add": [
+        "standards.registration",
+        "tests.boundaries",
+        "tests.catalog",
+        "eve.inspectMount"
+      ]
+    },
+    {
+      "id": "agent.contributions",
+      "paths": [
+        "agents/*/agent/**/tools/**",
+        "agents/*/agent/subagents/**/agent.ts",
+        "agents/*/agent/**/workflows/**",
+        "agents/*/host/eve/agent/**",
+        "agents/*/agent/subagents/**/sandbox.ts",
+        "agents/*/agent/sandbox.ts"
+      ],
+      "add": [
+        "eve.inspectMount",
+        "tests.catalog",
+        "tests.access"
+      ]
+    },
+    {
+      "id": "agent.workflow",
+      "paths": [
+        "agents/*/agent/**/workflows/**",
+        "agents/*/agent/**/tools/workflow.ts"
+      ],
+      "add": [
+        "smoke.workflow"
+      ]
+    },
+    {
+      "id": "agent.config",
+      "paths": [
+        "agents/*/config.ts",
+        "agents/*/agent/lib/access.ts",
+        "agents/*/host/access.ts",
+        "agents/*/host/*-auth.ts"
+      ],
+      "add": [
+        "tests.configAccess"
+      ]
+    },
+    {
+      "id": "agent.judgment",
+      "paths": [
+        "agents/*/agent/**/instructions.ts",
+        "agents/*/agent/lib/prompt.ts",
+        "agents/*/evals/**",
+        "agents/*/host/eve/evals/**",
+        "agents/*/agent/**/*.md"
+      ],
+      "add": [
+        "evals.discoverOwner",
+        "evals.recommend"
+      ]
+    },
+    {
+      "id": "workflow.directive",
+      "whenFact": "workflowEntryChanged",
+      "add": [
+        "smoke.workflow"
+      ]
+    },
+    {
+      "id": "case.isolation",
+      "paths": [
+        "agents/*/tests/**/*.test.ts",
+        "packages/*/tests/**/*.test.ts",
+        "packages/*/tests/**/*.test.mjs"
+      ],
+      "add": [
+        "tests.isolatedChanged"
+      ]
+    },
+    {
+      "id": "agent.schedule",
+      "paths": [
+        "agents/*/host/eve/agent/schedules/**"
+      ],
+      "add": [
+        "tests.scheduleAccess"
+      ]
+    },
+    {
+      "id": "docs",
+      "paths": [
+        "**/*.md"
+      ],
+      "add": [
+        "docs.links"
+      ]
+    }
+  ],
+  "boundaries": {
+    "sharedTools": [],
+    "standalone": false,
+    "allowBackendTools": false,
+    "exclude": []
+  },
+  "ci": {
+    "docs": [
+      "README.md",
+      "packages/README.md",
+      "packages/*/README.md",
+      "CONTRIBUTING.md"
+    ],
+    "focused": [
+      "agents/*/agent/lib/**",
+      "agents/*/tests/**/*.test.ts",
+      "agents/*/agent/**/instructions.ts",
+      "agents/*/evals/**",
+      "agents/*/host/eve/evals/**",
+      "agents/*/agent/tools/**",
+      "agents/*/agent/subagents/**/tools/**"
+    ],
+    "gates": []
+  },
+  "integrations": {},
+  "full": [
+    "lint",
+    "typecheck",
+    "test",
+    "build",
+    "check:evals"
+  ],
+  "eve": {},
+  "targets": {},
+  "buildDependencies": []
+}

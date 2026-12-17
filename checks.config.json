@@ -1,92 +1,6 @@
 {
   "schemaVersion": 1,
-  "unknownPath": "full",
-  "merge": "union",
-  "workspaceDefaults": {
-    "agent": [
-      "standards.owner",
-      "lint.owner",
-      "types.owner",
-      "tests.owner"
-    ],
-    "package": [
-      "standards.owner",
-      "lint.owner",
-      "types.owner",
-      "tests.owner",
-      "consumers.affected"
-    ]
-  },
   "routes": [
-    {
-      "id": "agent.registration",
-      "paths": [
-        "agents/*/definition.ts",
-        "agents/*/agent/extension.ts",
-        "agents/*/host/eve/agent/extensions/**",
-        "agents/*/host/index.ts",
-        "agents/*/package.json",
-        "agents/*/agent/subagents/**/agent.ts"
-      ],
-      "add": [
-        "standards.registration",
-        "tests.boundaries",
-        "tests.catalog",
-        "eve.inspectMount"
-      ]
-    },
-    {
-      "id": "agent.contributions",
-      "paths": [
-        "agents/*/agent/**/tools/**",
-        "agents/*/agent/subagents/**/agent.ts",
-        "agents/*/agent/**/workflows/**",
-        "agents/*/host/eve/agent/**",
-        "agents/*/agent/subagents/**/sandbox.ts",
-        "agents/*/agent/sandbox.ts"
-      ],
-      "add": [
-        "eve.inspectMount",
-        "tests.catalog",
-        "tests.access"
-      ]
-    },
-    {
-      "id": "agent.workflow",
-      "paths": [
-        "agents/*/agent/**/workflows/**",
-        "agents/*/agent/**/tools/workflow.ts"
-      ],
-      "add": [
-        "smoke.workflow"
-      ]
-    },
-    {
-      "id": "agent.config",
-      "paths": [
-        "agents/*/config.ts",
-        "agents/*/agent/lib/access.ts",
-        "agents/*/host/access.ts",
-        "agents/*/host/*-auth.ts"
-      ],
-      "add": [
-        "tests.configAccess"
-      ]
-    },
-    {
-      "id": "agent.judgment",
-      "paths": [
-        "agents/*/agent/**/instructions.ts",
-        "agents/*/agent/lib/prompt.ts",
-        "agents/*/evals/**",
-        "agents/*/host/eve/evals/**",
-        "agents/*/agent/**/*.md"
-      ],
-      "add": [
-        "evals.discoverOwner",
-        "evals.recommend"
-      ]
-    },
     {
       "id": "agent.slack",
       "paths": [
@@ -147,7 +61,6 @@
         "package.json",
         "turbo.json",
         "tsconfig.base.json",
-        "scripts/check/**",
         "packages/agent-standards/**",
         "apps/backend/scripts/compose.ts",
         "apps/backend/agent/agent.ts",
@@ -155,7 +68,8 @@
         "checks.config.json",
         "eslint.config.mjs",
         "apps/backend/src/registry.*",
-        "packages/agent-scaffold/**"
+        "packages/agent-scaffold/**",
+        "scripts/agents/**"
       ],
       "add": [
         "full"
@@ -169,33 +83,6 @@
       "unlessFact": "onlyNewWorkspaceAndLink",
       "add": [
         "full"
-      ]
-    },
-    {
-      "id": "workflow.directive",
-      "whenFact": "workflowEntryChanged",
-      "add": [
-        "smoke.workflow"
-      ]
-    },
-    {
-      "id": "case.isolation",
-      "paths": [
-        "agents/*/tests/**/*.test.ts",
-        "packages/*/tests/**/*.test.ts",
-        "packages/*/tests/**/*.test.mjs"
-      ],
-      "add": [
-        "tests.isolatedChanged"
-      ]
-    },
-    {
-      "id": "agent.schedule",
-      "paths": [
-        "agents/*/host/eve/agent/schedules/**"
-      ],
-      "add": [
-        "tests.scheduleAccess"
       ]
     },
     {
@@ -214,15 +101,6 @@
       "add": [
         "tests.access",
         "smoke.signedSlack"
-      ]
-    },
-    {
-      "id": "docs",
-      "paths": [
-        "**/*.md"
-      ],
-      "add": [
-        "docs.links"
       ]
     },
     {
@@ -270,19 +148,6 @@
       ]
     }
   ],
-  "ownerOnlyPaths": [
-    "agents/*/agent/lib/**",
-    "agents/*/tests/**",
-    "agents/*/contracts/**",
-    "agents/*/examples/**",
-    "agents/*/tsconfig.json",
-    "agents/*/host/*.ts",
-    "packages/**",
-    "agents/*/agent/subagents/**",
-    "agents/*/agent/*.ts",
-    "agents/*/agent/tools/**",
-    "agents/*/assets/**"
-  ],
   "boundaries": {
     "sharedTools": [
       "packages/agent-runtime",
@@ -314,8 +179,53 @@
       "workflow": "test:eve-audit"
     }
   },
-  "focusedPullRequestPaths": [
-    "agents/*/agent/lib/**",
-    "agents/*/tests/**/*.test.ts"
+  "ci": {
+    "gates": [
+      {
+        "task": "scaffold.smoke",
+        "target": "",
+        "paths": []
+      },
+      {
+        "task": "smoke.signedSlack",
+        "target": "agents/linkedin-competitor-tracker",
+        "paths": [
+          "agents/linkedin-competitor-tracker/agent/**/tools/**",
+          "agents/linkedin-competitor-tracker/agent/lib/access.ts",
+          "agents/linkedin-competitor-tracker/agent/lib/monitoring.ts",
+          "agents/linkedin-competitor-tracker/agent/lib/web.ts"
+        ]
+      },
+      {
+        "task": "verify.standalone",
+        "target": "agents/ad-destination-audit",
+        "paths": [
+          "agents/ad-destination-audit/**"
+        ],
+        "exclude": [
+          "agents/ad-destination-audit/tests/**",
+          "agents/ad-destination-audit/evals/**"
+        ]
+      }
+    ]
+  },
+  "eve": {
+    "host": "scripts/agents/isolated-host.mjs",
+    "stage": "scripts/agents/stage-check.mjs"
+  },
+  "targets": {
+    "tests.backend": [
+      "apps/backend"
+    ],
+    "tests.deploymentConsumers": [
+      "deployment"
+    ],
+    "tests.view": [
+      "packages/dashboard",
+      "apps/dashboard"
+    ]
+  },
+  "buildDependencies": [
+    "deployment"
   ]
 }

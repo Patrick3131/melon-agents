@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { dirname, matchesGlob } from "node:path";
+import { comparison } from "./preflight.mjs";
 import { z } from "zod";
-import input from "../../checks.config.json" with { type: "json" };
+import input from "./policy.mjs";
 
 const actions = z.enum([
   "standards.owner",
@@ -48,7 +49,26 @@ const schema = z
     merge: z.literal("union"),
     workspaceDefaults: z.strictObject({ agent: tasks, package: tasks }),
     ownerOnlyPaths: paths,
-    focusedPullRequestPaths: paths,
+    full: list.nonempty(),
+    targets: z.record(z.string(), list.nonempty()),
+    buildDependencies: list,
+    eve: z.strictObject({
+      host: z.string().optional(),
+      stage: z.string().optional(),
+      command: list.nonempty().optional(),
+    }),
+    ci: z.strictObject({
+      docs: paths,
+      focused: paths,
+      gates: z.array(
+        z.strictObject({
+          task: z.enum(["smoke.signedSlack", "smoke.workflow", "verify.standalone", "scaffold.smoke"]),
+          target: z.string(),
+          paths: list,
+          exclude: list.optional(),
+        }),
+      ),
+    }),
     routes: z
       .array(
         z
@@ -69,7 +89,8 @@ const schema = z
       standalone: z.boolean(),
       allowBackendTools: z.boolean(),
       exclude: list,
-      packageDependencies: z.record(z.string(), list),
+      packageDependencies: z.record(z.string(), list).optional(),
+      generated: list.optional(),
     }),
     integrations: z.record(
       z.string(),
@@ -161,12 +182,19 @@ function git(...args) {
     maxBuffer: 32 * 1024 * 1024,
   });
 }
-export function changes(base, pathsOnly = false) {
+export function changes(base, pathsOnly = false, ci = false) {
   if (base?.startsWith("-")) throw Error("Invalid base");
-  const revision = base ? git("merge-base", "HEAD", base).trim() : git("rev-parse", "HEAD").trim();
-  const tracked = git("diff", "--no-renames", "--name-only", "-z", revision, "--").split("\0");
-  const extra = git("ls-files", "--others", "--exclude-standard", "-z").split("\0");
-  const files = [...new Set([...tracked, ...extra].filter(Boolean))];
+  const committed = ci ? comparison(base) : undefined;
+  const revision =
+    committed?.revision ?? (base ? git("merge-base", "HEAD", base).trim() : git("rev-parse", "HEAD").trim());
+  const files = committed?.files ?? [
+    ...new Set(
+      [
+        ...git("diff", "--no-renames", "--name-only", "-z", revision, "--").split("\0"),
+        ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0"),
+      ].filter(Boolean),
+    ),
+  ];
   if (pathsOnly) return { files };
   const facts = new Map();
   const old = (file) => {
@@ -315,19 +343,55 @@ export function plan({
   return [...jobs.values()];
 }
 
-// Even after rollout only ordinary agent logic and its tests may take the
-// short CI path. An unknown comparison, integration or shared change stays broad.
+// A change must match both the path allowlist and supported job types.
+// Everything else keeps full CI, including ambiguous registration or access changes.
 export function eligible(files, jobs) {
+  const allowed = [
+    ...policy.workspaceDefaults.agent,
+    "tests.isolatedChanged",
+    "evals.discoverOwner",
+    "evals.recommend",
+    "tests.catalog",
+    "eve.inspectMount",
+    "tests.access",
+    "smoke.workflow",
+  ];
   return (
     !!files?.length &&
     jobs.length > 0 &&
-    files.every((file) => policy.focusedPullRequestPaths.some((pattern) => matchesGlob(file, pattern))) &&
-    jobs.every(
-      (job) =>
-        job.target.startsWith("agents/") &&
-        [...policy.workspaceDefaults.agent, "tests.isolatedChanged"].includes(job.task),
-    )
+    files.every((file) => policy.ci.focused.some((pattern) => matchesGlob(file, pattern))) &&
+    jobs.every((job) => job.target.startsWith("agents/") && allowed.includes(job.task))
   );
+}
+
+export function ciJobs(files, selected) {
+  const focused = eligible(files, selected);
+  const jobs = focused
+    ? [...selected]
+    : [
+        { task: "full", target: "", reasons: ["full CI"] },
+        ...selected.filter((job) =>
+          [
+            "tests.isolatedChanged",
+            "smoke.workflow",
+            "smoke.signedSlack",
+            "tests.selectedHost",
+            "verify.standalone",
+          ].includes(job.task),
+        ),
+      ];
+  for (const { task, target, paths, exclude = [] } of policy.ci.gates) {
+    if (
+      focused &&
+      !files.some(
+        (file) => paths.some((p) => matchesGlob(file, p)) && !exclude.some((p) => matchesGlob(file, p)),
+      )
+    )
+      continue;
+    if (!jobs.some((job) => job.task === task && (!job.target || job.target === target)))
+      jobs.push({ task, target, reasons: [focused ? "affected integration" : "full CI"] });
+  }
+  return jobs;
 }
 
 export function options(argv) {
@@ -337,6 +401,7 @@ export function options(argv) {
       agent: { type: "string" },
       package: { type: "string" },
       changed: { type: "boolean" },
+      ci: { type: "boolean" },
       base: { type: "string" },
       isolate: { type: "boolean" },
       plan: { type: "boolean" },
@@ -344,8 +409,9 @@ export function options(argv) {
     },
   });
   if (
-    [values.agent, values.package, values.changed].filter((x) => x !== undefined).length > 1 ||
-    ((values.base || values.isolate) && !values.changed)
+    [values.agent, values.package, values.changed, values.ci].filter((x) => x !== undefined).length > 1 ||
+    (values.base && !values.changed && !values.ci) ||
+    (values.isolate && !values.changed)
   )
     throw Error("Use one scope: --agent, --package or --changed [--base ref]");
   return values;

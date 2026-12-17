@@ -4,9 +4,8 @@ import { cpSync, existsSync, globSync, mkdtempSync, rmSync, writeFileSync } from
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
-import { stageApp } from "../../apps/backend/scripts/stage.ts";
 
-export async function inspect(root, id, mode = "info") {
+export async function inspect(root, id, mode = "info", stage, command = []) {
   assert.match(id, /^[a-z]+(?:-[a-z0-9]+)*$/);
   const dir = join(root, "agents", id);
   // Eve 1.18 info needs a built workspace extension on a clean checkout.
@@ -31,28 +30,34 @@ export async function inspect(root, id, mode = "info") {
   }
   const app = mkdtempSync(join(root, "deployment/.eve-host-"));
   try {
-    stageApp(join(root, "apps/backend"), app, [entry]);
-    // The host imports this module too. Retain the original query adapter but bind
-    // only the selected installation. Do not copy the deployment registry.
-    writeFileSync(
-      join(app, "src/registry.mjs"),
-      `import * as host from "../../../agents/${id}/host/index.ts";\nexport const install = (query) => [${factory ? "host.install(query)" : "host.installation"}];\n`,
-    );
+    if (stage) {
+      const adapter = await import(pathToFileURL(resolve(root, stage)));
+      await adapter.default({ root, app, entry, id, factory });
+    }
+    const hosted = command.length ? join(root, "apps/backend") : app;
     const run = (cwd, ...args) =>
       JSON.parse(
-        execFileSync(process.execPath, [join(root, "node_modules/eve/bin/eve.js"), ...args, "--json"], {
-          cwd,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "inherit"],
-          maxBuffer: 8 * 1024 * 1024,
-        }),
+        execFileSync(
+          process.execPath,
+          [
+            ...(command.length && cwd === hosted ? command : [join(root, "node_modules/eve/bin/eve.js")]),
+            ...args,
+            "--json",
+          ],
+          {
+            cwd,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "inherit"],
+            maxBuffer: 8 * 1024 * 1024,
+          },
+        ),
       );
     if (mode === "evals") {
-      const wrappers = globSync("evals/**/*.eval.ts", { cwd: app });
+      const wrappers = command.length ? [id] : globSync("evals/**/*.eval.ts", { cwd: app });
       const files = globSync("evals/**/*.eval.ts", { cwd: dir });
       if (!files.length && !wrappers.length) return { id, status: "no suite declared" };
       const fixture = existsSync(join(dir, "evals/agent/agent.ts"));
-      const target = wrappers.length ? app : fixture ? join(dir, "evals") : join(app, "standalone");
+      const target = wrappers.length ? hosted : fixture ? join(dir, "evals") : join(app, "standalone");
       if (!wrappers.length && !fixture) {
         cpSync(join(dir, "standalone"), join(target, "agent"), { recursive: true });
         writeFileSync(
@@ -72,7 +77,8 @@ export async function inspect(root, id, mode = "info") {
         cases: cases.map((c) => c.id),
       };
     }
-    const info = run(app, "info");
+    assert.ok(stage || command.length, "Configure eve.stage or eve.command for host inspection");
+    const info = run(hosted, "info");
     assert.equal(info.status, "ready");
     assert.equal(info.diagnostics?.errors, 0);
     for (const role of Object.keys(entry.agent.eve.subagents ?? {}))
@@ -83,4 +89,8 @@ export async function inspect(root, id, mode = "info") {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  console.log(JSON.stringify(await inspect(resolve("."), process.argv[2], process.argv[3])));
+  console.log(
+    JSON.stringify(
+      await inspect(resolve("."), process.argv[2], process.argv[3], process.argv[4], process.argv.slice(5)),
+    ),
+  );

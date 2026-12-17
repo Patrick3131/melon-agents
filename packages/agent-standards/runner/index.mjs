@@ -1,11 +1,15 @@
+import { join } from "node:path";
+import { summaryFile } from "./config.mjs";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { changes, eligible, options, plan, policy, workspaces } from "./plan.mjs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { checkLinks } from "./preflight.mjs";
+import { changes, ciJobs, eligible, options, plan, policy, workspaces } from "./plan.mjs";
 import { rules } from "@melon/agent-standards/rules";
 import { isolate } from "./case.mjs";
 import assert from "node:assert/strict";
 
+const directMode = ["host", "evals"].includes(process.argv[2]) ? process.argv[2] : undefined;
+if (directMode) process.argv.splice(2, 1, "--agent");
 const standards = process.argv[2] === "standards";
 const flags = options(process.argv.slice(standards ? 3 : 2));
 if (standards && flags.changed) throw Error("Use standards with an explicit workspace or the repository");
@@ -15,16 +19,33 @@ const owner = id === undefined ? undefined : (flags.agent !== undefined ? "agent
 if (owner && !work.some((w) => w.dir === owner)) throw Error("Unknown workspace " + owner);
 let delta = {};
 let fallback;
-if (flags.changed) {
+if (flags.changed || flags.ci) {
   try {
-    delta = changes(flags.base);
+    delta = changes(flags.base, false, flags.ci);
   } catch (error) {
     fallback = "Could not determine impact. Running all checks. " + error.message;
   }
 }
-const selected = plan({ owner, standards, work, ...delta, all: !!fallback || (!owner && !flags.changed) });
-const jobs =
-  flags.isolate && !fallback ? selected.filter((job) => job.task === "tests.isolatedChanged") : selected;
+const selected = plan({
+  owner,
+  standards,
+  work,
+  ...delta,
+  all: !!fallback || (!owner && !flags.changed && !flags.ci),
+});
+const jobs = directMode
+  ? [
+      {
+        task: directMode === "host" ? "eve.inspectMount" : "evals.discoverOwner",
+        target: owner,
+        reasons: ["explicit scope"],
+      },
+    ]
+  : flags.ci
+    ? ciJobs(delta.files, selected)
+    : flags.isolate && !fallback
+      ? selected.filter((job) => job.task === "tests.isolatedChanged")
+      : selected;
 const review = rules
   .filter((r) => r.enforcement === "review")
   .map((r) => ({ id: r.id, question: r.question }));
@@ -42,7 +63,7 @@ const report = {
   eligible: eligible(delta.files, selected),
   rules: rules.map((r) => r.id),
   executed: [],
-  scope: owner ?? (flags.changed ? "changed" : "all"),
+  scope: owner ?? (flags.ci ? "ci" : flags.changed ? "changed" : "all"),
   fallback,
   jobs,
   review,
@@ -55,10 +76,14 @@ if (outsideScope?.length) log("Outside explicit scope:", outsideScope.join(", ")
 if (fallback) log(fallback);
 for (const { task, target, reasons } of jobs) log(task, target, "—", reasons.join(", "));
 if (!jobs.length) log("No matching changes");
+if (flags.ci && !flags.plan && !flags.json && summaryFile) {
+  const title = report.eligible ? "Focused verification" : "Full verification";
+  const tasks = [...new Set(jobs.map((job) => job.task))];
+  appendFileSync(summaryFile, "### " + title + "\n" + tasks.join(", ") + "\n");
+}
 const run = (binary, ...args) =>
   execFileSync(binary, args, { stdio: flags.json ? ["ignore", 2, 2] : "inherit" });
 const npm = (...args) => run("npm", "run", ...args);
-const node = (...args) => run(process.execPath, ...args);
 
 const seen = new Set();
 let checks;
@@ -87,8 +112,8 @@ function verifyWorkspace(dir) {
   );
   // Only tasks that exist in the owner. Turbo runs these concurrently.
   // Deployment type checks consume the built extension declarations.
-  if (dir === "deployment")
-    run("node_modules/.bin/turbo", "run", "build", "--filter=@melon/installation^...");
+  if (policy.buildDependencies.includes(dir))
+    run("node_modules/.bin/turbo", "run", "build", "--filter=" + pkg.name + "^...");
   const args = ["run", ...scripts, "--only", "--filter=" + pkg.name];
   // App tasks with --only lack the graph edges to their installed extensions.
   if (dir.startsWith("apps/") || dir === "deployment") args.push("--force");
@@ -111,10 +136,8 @@ function verifyWorkspace(dir) {
   return { group: "workspace:" + dir };
 }
 function fullCheck() {
-  node("--test", "scripts/check/tests/*.test.mjs");
-  node("scripts/check/guide.mjs");
-  run("node_modules/.bin/eslint", "scripts/check", "scripts/agents/verify.mjs");
-  for (const step of ["lint", "typecheck", "test", "build", "check:evals"]) npm(step);
+  for (const step of policy.full) npm(step);
+  if (!policy.eve.stage) return;
   for (const { dir } of work.filter(
     (w) => w.dir.startsWith("agents/") && !existsSync(w.dir + "/host/eve/evals"),
   ))
@@ -122,9 +145,17 @@ function fullCheck() {
 }
 function inspect(dir, mode) {
   const args =
-    mode === "info"
-      ? ["scripts/check/tests/isolated-host.mjs", dir.slice(7)]
-      : ["--import", "tsx", "scripts/check/inspect.mjs", dir.slice(7), mode];
+    mode === "info" && policy.eve.host
+      ? [policy.eve.host, dir.slice(7)]
+      : [
+          "--import",
+          "tsx",
+          join(import.meta.dirname, "inspect.mjs"),
+          dir.slice(7),
+          mode,
+          policy.eve.stage ?? "",
+          ...(policy.eve.command ?? []),
+        ];
   const result = JSON.parse(
     execFileSync(process.execPath, args, {
       encoding: "utf8",
@@ -157,16 +188,14 @@ async function execute({ task, target }) {
       return once("workspace:" + target, () => verifyWorkspace(target));
     case "tests.boundaries":
       if (target) return once("structural:" + target, () => standardsFor(target));
-      return node("--import", "tsx", "--test", "deployment/tests/boundaries.test.ts");
+      return standardsFor("");
     case "tests.catalog":
     case "eve.inspectMount":
       if (target) return once("inspect:" + target, () => inspect(target, "info"));
-      return node("--import", "tsx", "--test", "deployment/tests/eve-catalog.test.ts");
+      throw Error("Missing inspection target");
     case "tests.selectedHost":
-      return node(
-        "scripts/check/tests/isolated-host.mjs",
-        ...work.filter((w) => w.dir.startsWith("agents/")).map((w) => w.dir.slice(7)),
-      );
+      for (const { dir } of work.filter((w) => w.dir.startsWith("agents/"))) inspect(dir, "info");
+      break;
     case "tests.isolatedChanged":
       if (existsSync(target)) return { isolated: isolate(target) };
       return { status: "deleted" };
@@ -185,14 +214,13 @@ async function execute({ task, target }) {
     case "consumer":
       return once("workspace:" + target, () => verifyWorkspace(target));
     case "tests.backend":
-      return once("workspace:apps/backend", () => verifyWorkspace("apps/backend"));
     case "tests.deploymentConsumers":
-      return once("workspace:deployment", () => verifyWorkspace("deployment"));
-    case "tests.view":
-      once("workspace:packages/dashboard", () => verifyWorkspace("packages/dashboard"));
-      if (!owner && delta.files?.some((p) => p.startsWith("apps/dashboard/") || p.startsWith("deployment/")))
-        return once("workspace:apps/dashboard", () => verifyWorkspace("apps/dashboard"));
+    case "tests.view": {
+      const targets = policy.targets[task];
+      assert.ok(targets?.length, "Missing workspace targets for " + task);
+      for (const dir of targets) once("workspace:" + dir, () => verifyWorkspace(dir));
       break;
+    }
     case "smoke.signedSlack":
     case "smoke.workflow": {
       const field = task === "smoke.workflow" ? "workflow" : "slack";
@@ -205,11 +233,10 @@ async function execute({ task, target }) {
     }
     case "verify.standalone":
       return npm("verify:agent", "--", target.slice(7));
+    case "scaffold.smoke":
+      return npm("check:benchmark", "--", "--smoke");
     case "docs.links":
-      if (existsSync(target))
-        for (const [, url] of readFileSync(target, "utf8").matchAll(/\]\((\.{1,2}\/[^\s)#]+)(?:#[^)]*)?\)/g))
-          assert.ok(existsSync(join(dirname(target), url)), "Missing local link " + url);
-      break;
+      return checkLinks(target);
     default:
       throw Error("Unimplemented task " + task);
   }

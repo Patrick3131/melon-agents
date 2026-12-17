@@ -1,6 +1,6 @@
 # Where does this code belong?
 
-The root [npm workspace list](../package.json) selects four runtime packages and one development package. Use their public `@melon/…` imports across package boundaries.
+The root [npm workspace list](../package.json) selects four runtime packages and the shared [verification CLI](agent-standards/README.md). Use their public `@melon/…` imports across package boundaries.
 
 | If you are changing… | Start here | Example |
 | --- | --- | --- |

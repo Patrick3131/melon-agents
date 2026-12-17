@@ -23,19 +23,36 @@ for (const id of process.argv.slice(2)) {
       "packages/tool-providers",
       "agents/" + id,
     ];
-    for (const path of [...workspaces, "package.json", "tsconfig.base.json", "scripts/check/inspect.mjs"])
+    for (const path of [
+      ...workspaces,
+      "package.json",
+      "tsconfig.base.json",
+      "scripts/agents/stage-check.mjs",
+      "packages/agent-standards/runner/inspect.mjs",
+    ])
       cpSync(path, join(root, path), {
         recursive: true,
         filter: (p) => !["dist", "node_modules", ".output", ".eve", ".turbo", ".env"].includes(basename(p)),
       });
     for (const dir of workspaces)
       symlinkSync(join(root, dir), join(root, "node_modules/@melon", basename(dir)), "dir");
-    const result = execFileSync(process.execPath, ["--import", "tsx", "scripts/check/inspect.mjs", id], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "inherit"],
-      env: { PATH: process.env.PATH, HOME: root },
-    });
+    const result = execFileSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "packages/agent-standards/runner/inspect.mjs",
+        id,
+        "info",
+        "scripts/agents/stage-check.mjs",
+      ],
+      {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "inherit"],
+        env: { PATH: process.env.PATH, HOME: root },
+      },
+    );
     assert.equal(JSON.parse(result).status, "ready");
     console.log(result.trim());
   } finally {
