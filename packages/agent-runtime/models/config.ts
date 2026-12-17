@@ -1,5 +1,30 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+
+export function codexEnvironment() {
+  const { PATH, HOME, CODEX_HOME, TMPDIR } = process.env;
+  return { PATH, HOME, CODEX_HOME, TMPDIR };
+}
+
+export function codexExecutable() {
+  return process.env.MELON_CODEX_CLI?.trim() || "codex";
+}
+
+export function codexEffort() {
+  return process.env.MELON_CODEX_EFFORT?.trim() || "medium";
+}
+
+export function compatibleEffort() {
+  return process.env.OPENAI_COMPATIBLE_REASONING_EFFORT?.trim();
+}
+
 export function hasGatewayCredentials() {
   return Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);
+}
+
+function modelSettings() {
+  const file = process.env.MELON_MODEL_ENV;
+  return file ? parseEnv(readFileSync(file, "utf8")) : undefined;
 }
 
 export function openAICompatibleConfig() {
@@ -11,6 +36,14 @@ export function openAICompatibleConfig() {
     if (!baseURL || !modelId) {
       throw new Error(`Set ${prefix}_BASE_URL and ${prefix}_MODEL alongside ${prefix}_API_KEY.`);
     }
+    return { apiKey, baseURL, modelId };
+  }
+  const values = modelSettings();
+  if (values) {
+    const apiKey = values.OPENAI_COMPATIBLE_API_KEY?.trim();
+    const modelId = values.OPENAI_COMPATIBLE_MODEL?.trim();
+    const baseURL = values.OPENAI_COMPATIBLE_BASE_URL?.trim();
+    if (!apiKey || !baseURL || !modelId) throw Error("Incomplete MELON_MODEL_ENV model settings.");
     return { apiKey, baseURL, modelId };
   }
   const legacyKey = process.env.OPENCODE_API_KEY?.trim();
@@ -25,7 +58,7 @@ export function openAICompatibleConfig() {
 // OpenAI-compatible endpoints may proxy models with different window sizes.
 // Leave compaction to Eve and use the deployment's actual limit when supplied.
 export function contextWindowTokens() {
-  const value = Number(process.env.OPENAI_COMPATIBLE_CONTEXT_WINDOW ?? 64000);
+  const value = Number(process.env.OPENAI_COMPATIBLE_CONTEXT_WINDOW ?? modelSettings()?.OPENAI_COMPATIBLE_CONTEXT_WINDOW ?? 64000);
   if (!Number.isSafeInteger(value) || value <= 0)
     throw Error("OPENAI_COMPATIBLE_CONTEXT_WINDOW must be a positive token count.");
   const endpoint = openAICompatibleConfig();

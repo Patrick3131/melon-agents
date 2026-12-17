@@ -1,8 +1,9 @@
+import { codexModel } from "./codex";
 import { customProvider, gateway, wrapLanguageModel } from "ai";
 import { createHash, randomUUID } from "node:crypto";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { defineDynamic } from "eve/models";
-import { contextWindowTokens, hasGatewayCredentials, openAICompatibleConfig } from "./config";
+import { codexEffort, compatibleEffort, contextWindowTokens, hasGatewayCredentials, openAICompatibleConfig } from "./config";
 
 const gatewayModel = "openai/gpt-4.1-mini";
 export function selectedModelId() {
@@ -15,6 +16,9 @@ export function delegatedModel(parent: string, override?: string) {
 }
 
 export function selectModel(sessionId: string, override?: string) {
+  if (override?.startsWith("codex/")) {
+    return { model: codexModel(override.slice("codex/".length), codexEffort()) };
+  }
   const config = openAICompatibleConfig();
   if (!config) return override ?? gatewayModel;
   const modelId = override ?? config.modelId;
@@ -40,13 +44,21 @@ function compatibleModel(config: NonNullable<ReturnType<typeof openAICompatibleC
     middleware: {
       specificationVersion: "v4",
       async transformParams({ params }) {
+        const effort = compatibleEffort();
         const conversation = params.providerOptions?.gateway?.sessionId;
         const id = sessionId ?? (typeof conversation === "string" ? conversation : randomUUID());
         const headers = {
           ...params.headers,
           "x-opencode-session": createHash("sha256").update(id).digest("hex"),
         };
-        return { ...params, headers };
+        if (!effort) return { ...params, headers };
+        return {
+          ...params, headers,
+          providerOptions: {
+            ...params.providerOptions,
+            openaiCompatible: { ...params.providerOptions?.openaiCompatible, reasoningEffort: effort },
+          },
+        };
       },
     },
   });
@@ -57,7 +69,7 @@ function compatibleModel(config: NonNullable<ReturnType<typeof openAICompatibleC
 export function configureProvider(overrides: (string | undefined)[] = []) {
   const config = openAICompatibleConfig();
   if (!config) return;
-  const ids = new Set([config.modelId, ...overrides.filter((id): id is string => !!id)]);
+  const ids = new Set([config.modelId, ...overrides.filter((id): id is string => !!id && !id.startsWith("codex/"))]);
   const sdk = globalThis as typeof globalThis & { AI_SDK_DEFAULT_PROVIDER?: typeof gateway };
   Object.assign(sdk, { AI_SDK_DEFAULT_PROVIDER: customProvider({
     languageModels: Object.fromEntries([...ids].map(modelId => [
