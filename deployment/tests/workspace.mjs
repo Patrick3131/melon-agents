@@ -139,6 +139,7 @@ try {
   await mkdir(join(cwd, "src/workspace"), { recursive: true });
   for (const f of [
     "workspace/session",
+    "workspace/knowledge",
     "workspace/tools",
     "store",
     "config",

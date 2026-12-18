@@ -68,7 +68,7 @@ export function projectEve(
     }),
   ];
   // Eve lists root tools only. Registered children bind the same workspace tools.
-  const workspaceRoles = roles.map(role => role.id);
+  const workspaceRoles = roles.map(role => role.id).filter(id => !options.workspaceRoles || options.workspaceRoles.includes(id));
   const tools = new Map<string, Capability>();
   function add(tool: Capability) {
     const current = tools.get(tool.name);
@@ -81,7 +81,10 @@ export function projectEve(
       if (!current.roleIds?.includes(id))
         variants[id] = { description: tool.description, schema: tool.schema, ...tool.byRole?.[id] };
     }
-    tools.set(tool.name, { ...current, roleIds: callers, byRole: variants });
+    tools.set(tool.name, {
+      ...current, roleIds: callers, byRole: variants,
+      ...(tool.conditional && { conditional: true }),
+    });
   }
   for (const t of info.tools.static) {
     if (t.owner.kind !== "application") continue;
@@ -126,7 +129,7 @@ export function projectEve(
   }
   // Never run an authorization-dependent resolver on behalf of a catalog visitor.
   for (const { slug } of info.tools.dynamic) {
-    if (workspaceTools && slug === "files") {
+    if (workspaceTools && workspaceRoles.length && slug === "files") {
       for (const [name, tool] of Object.entries(workspaceTools)) {
         const schema = toolSchema(tool.inputSchema);
         // A shared resolver exposes one capability. Only the extension's
@@ -139,7 +142,7 @@ export function projectEve(
           conditional: true,
           ...(prefix && roles.length > 1 && {
             byRole: Object.fromEntries(
-              roles.slice(1).map(role => [role.id, { name: prefix + name }]),
+              roles.slice(1).filter(role => workspaceRoles.includes(role.id)).map(role => [role.id, { name: prefix + name }]),
             ),
           }),
         });

@@ -1,4 +1,4 @@
-export { delegatedModel, model, configureProvider, selectModel, selectedModelId, configuredWindow, checkModel } from "./models/model";
+export { delegatedSelection, delegatedModel, model, configureProvider, selectModel, selectedModelId, configuredWindow, checkModel } from "./models/model";
 export { tracePreview } from "./assessment/invoke";
 
 export { delegationTool, delegateCapability, delegateInput } from "./tools/delegate";

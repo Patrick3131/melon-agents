@@ -57,6 +57,7 @@ test("staging isolates the selected installation", () => {
       const id = entry.agent.definition.id;
       assert.equal(existsSync(join(app, "agent/channels/slack.ts")), id === "brand-partner");
       assert.equal(existsSync(join(app, "agent/channels/tracker-slack.ts")), id === "linkedin-competitor-tracker");
+      assert.equal(existsSync(join(app, "agent/channels/adwatch-slack.ts")), id === "competitor-ad-monitor");
       assert.equal(existsSync(join(app, "agent/extensions/partner.ts")), id === "brand-partner");
       assert.equal(existsSync(join(app, "agent/instrumentation/assessment.ts")), id === "ad-destination-audit");
       assert.deepEqual(globSync("agent/extensions/*.ts", { cwd: app }), [
@@ -77,5 +78,5 @@ test("staging isolates the selected installation", () => {
 test("each installed Slack app has a separate Eve endpoint", () => {
   const routes = installations.flatMap(entry => entry.slack ? [entry.slack().route] : []);
   assert.equal(new Set(routes).size, routes.length);
-  assert.deepEqual(routes.sort(), ["/eve/v1/slack", "/eve/v1/slack/tracker"]);
+  assert.deepEqual(routes.sort(), ["/eve/v1/slack", "/eve/v1/slack/adwatch", "/eve/v1/slack/tracker"]);
 });

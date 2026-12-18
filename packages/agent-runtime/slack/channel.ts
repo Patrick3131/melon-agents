@@ -45,11 +45,12 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
     const current = config();
     if (!team || !channel || current.team !== team) return;
     if (
-      !/^[CG][A-Z0-9]+$/.test(channel) &&
+      (current.dms === "only" || !/^[CG][A-Z0-9]+$/.test(channel)) &&
       !(current.dms !== false && /^D[A-Z0-9]+$/.test(channel))
     )
       return;
-    if (current.users === "channel" && !current.channels?.includes(channel)) return;
+    if ((current.users === "channel" || (current.restrictChannels && !channel.startsWith("D"))) &&
+        !current.channels?.includes(channel)) return;
     return current;
   }
 
@@ -226,6 +227,12 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
           }
           return next();
         }
+        if (
+          route.dms !== false && /^D[A-Z0-9]+$/.test(state.channelId ?? "") && ctx.session.schedule &&
+          auth.attributes.ownerSchedule === "true" && auth.attributes.melonMount === mount &&
+          route.users !== "channel" && route.users.length === 1 && route.users[0] === auth.attributes.user_id &&
+          auth.attributes.channel_id === state.channelId && auth.attributes.team_id === team
+        ) return next();
         if (
           route.digest &&
           (auth.authenticator === mount + "-digest" ||

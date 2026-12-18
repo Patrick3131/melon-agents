@@ -248,6 +248,13 @@ test("a new agent uses the shared surfaces without a dashboard registration", as
   assert.equal(makeCatalog([sample]).get(def.id), sample);
   assert.throws(() => makeCatalog([sample, { ...sample, definition: { ...def, id: "another" } }]), /mount/);
   assert.ok(def.dashboardChat && def.sharedWorkspace && def.workspace && def.hasResults && def.scheduling);
+  assert.equal(def.scheduling.state, "ready");
+  const checks = { ...entry, scheduleTool: undefined, scheduling: { state: "checks_only" as const } };
+  assert.equal(catalogEntry(projected, checks, true).scheduling, undefined);
+  const status = async () => ({ title: "Check", state: "Idle", items: [] });
+  assert.equal(catalogEntry(projected, { ...checks, status }, true).scheduling?.state, "checks_only");
+  assert.equal(catalogEntry(projected, { ...checks, status }, false).scheduling, undefined);
+  assert.equal(catalogEntry(projected, { ...entry, scheduleTool: undefined, status }, true).scheduling, undefined);
   assert.equal(entry.conversations!.describe("T111/C222/1234567890.123/U111")?.source, "Slack");
   assert.ok(def.roles?.some(role => role.id === "reader"));
   const lookup = def.capabilities?.find(tool => tool.name === "inventory__lookup");

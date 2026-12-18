@@ -92,7 +92,7 @@ In Eve 1.16 the fixed clock context lacks the compiled agent required by `target
 
 ## Large tool results
 
-An installation can register one `sharedWorkspace`. Melon resolves its audience after checking the caller and run ownership. Eve still isolates sessions and scratch files. Only `/workspace/documents` is shared. The dashboard accepts only the registered view for these installations. Other agents keep run or conversation folders.
+An installation can register one `sharedWorkspace`. Melon resolves its audience after checking the caller and run ownership. Eve still isolates sessions and scratch files. The default shared directory is `/workspace/documents`. Installations can also grant selected knowledge folders. The dashboard accepts only the registered view for these installations. Other agents keep run or conversation folders.
 
 Eve’s `offloadContent()` saves large tool returns in the session sandbox. Keep only selected findings in shared documents. Strip sensitive fields before returning from `execute` because Code Mode sees the structured output directly.
 
@@ -137,3 +137,11 @@ npm run test:eve-partner
 npm run test:eve-audit
 npm run verify:agent -- ad-destination-audit
 ```
+
+### Optional knowledge folders
+
+[Registration and permissions](../packages/host/README.md#workspace-folders) extend the same per-call binding used by Documents. Eve 1.18 supplies the [JustBash filesystem hook](https://eve.dev/docs/sandbox/just-bash). The hook alone has no caller identity. The existing adapter binds the authorized sources under a second MountableFs at `/workspace/knowledge`. OverlayFs enforces reader access and ReadWriteFs persists editor changes. Both block symlink traversal. The installation resolves each source on the server. Source identity, paths and write capability are checked before and after each tool. The dashboard reuses the same collection roots and revision checks. Tests in `deployment/tests/documents.test.ts` exercise mixed grants, a reused shell, hidden sources, dashboard reads, stale drafts and rejected moves.
+
+## Ad monitor delivery
+
+Use the native Eve schedule handler for the installation clock and `to(slack).send` with a stable occurrence key for digest delivery. The host checks for due work and commits deterministic observations before requesting a model turn. Quiet checks start no conversation. Keep the pending record until Eve accepts the handoff so restart recovery can reuse saved evidence. Eve owns the resulting session, thread and reply. A separate dynamic prompt schedule would bypass the collection and quiet-check decision. See the [clock tests](../agents/competitor-ad-monitor/tests/monitor.test.ts).

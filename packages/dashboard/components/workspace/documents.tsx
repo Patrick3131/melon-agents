@@ -3,6 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   FileText,
   FolderOpen,
+  ArrowLeft,
+  Library,
+  Table2,
+  LockKeyhole,
+  ChevronRight,
+  Folder,
   Plus,
   RefreshCw,
   Search,
@@ -10,6 +16,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { ChatResults } from "../chat/chat-results";
 import { FileTree } from "./file-tree";
 import { TextPreview } from "../chat/project-files";
 import s from "./documents.module.css";
@@ -22,7 +29,12 @@ type Viewer = {
   label?: string;
   hint?: string;
   maxLength?: number;
-  views: { id: string; label: string; alias?: boolean }[];
+  results?: boolean;
+  views: {
+    id: string; label: string; alias?: boolean; writable?: boolean;
+    document?: { file: string; maxLength: number };
+    syncedAt?: string; revision?: string; stale?: boolean; unavailable?: boolean;
+  }[];
 };
 type Doc = {
   path: string;
@@ -69,8 +81,10 @@ function Workspace({ agent, run, scope }: DocumentProps) {
   const [view, choose] = useState("");
   const [error, fail] = useState("");
   const [retry, refresh] = useState(0);
-  const [dirty, protect] = useState(false);
-  const proceed = () => !dirty || confirm("Discard unsaved changes?");
+  const [drafts, setDrafts] = useState<Record<string, boolean>>({});
+  const dirty = Object.values(drafts).some(Boolean);
+  const [section, switchTo] = useState("documents");
+  const [visited, show] = useState(false);
   useEffect(() => {
     if (!dirty) return;
     function warn(event: BeforeUnloadEvent) {
@@ -86,6 +100,7 @@ function Workspace({ agent, run, scope }: DocumentProps) {
         !(event.target instanceof Element)
       )
         return;
+      if (event.target.closest(".chat-tabs")) return;
       const link = event.target.closest(
         'a[href]:not([target="_blank"]), [role="tab"], .tabs button',
       );
@@ -114,7 +129,7 @@ function Workspace({ agent, run, scope }: DocumentProps) {
           agent,
           revoke() {
             if (stale) return;
-            protect(false);
+            setDrafts({});
             connect(undefined);
             fail("Workspace access changed.");
           },
@@ -147,73 +162,84 @@ function Workspace({ agent, run, scope }: DocumentProps) {
         )}
       </div>
     );
+  const sources = session.views.filter(item => item.id.startsWith("knowledge/") && !item.document);
+  const documents = session.views.filter(item => !item.alias && !item.id.startsWith("knowledge/"));
+  const knowledge = section === "knowledge" && sources.length > 0;
+  const data = section === "data";
+  // Chat already has a full-width Results tab beside Workspace.
+  const results = session.results && scope !== "conversation" && !run;
+  function change(next: string) {
+    switchTo(next);
+    if (next === "knowledge") show(true);
+  }
+  function panel(key: string, folders?: Viewer["views"]) {
+    if (!session) return null;
+    return <div key={key} className={s.collection} hidden={data || knowledge !== !!folders}>
+      <Collection session={session} view={key} folders={folders} refreshSources={() => refresh(n => n + 1)}
+        protect={value => setDrafts(previous => ({ ...previous, [key]: value }))}
+        proceed={() => !drafts[key] || confirm("Discard unsaved changes?")}/>
+    </div>;
+  }
   return (
     <section className={s.browser} aria-label="Workspace documents">
-      <div className={s.bar}>
-        <FolderOpen size={17} />
-        {session.sharedView || run ? (
-          <strong>
-            {session.sharedView
-              ? session.views.find((v) => v.id === view)?.label
-              : scope === "conversation"
-                ? "Chat files"
-                : "Current files"}
-          </strong>
-        ) : (
-          <select
-            aria-label="Document collection"
-            value={view}
-            onChange={(e) => {
-              if (proceed()) {
-                protect(false);
-                choose(e.target.value);
-              }
-            }}
-          >
-            {session.views
-              .filter((v) => !v.alias)
-              .map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
-          </select>
-        )}
-        <span>
-          {session.viewer} · {session.writable ? "Editor" : "Reader"}
-        </span>
-      </div>
-      {view ? (
-        <Collection
-          key={view}
-          session={session}
-          view={view}
-          protect={protect}
-          proceed={proceed}
-        />
-      ) : (
-        <p>No collections available. Start a run or chat to create one.</p>
+      <div className={s.toolbar}>
+      {(sources.length > 0 || results) && (
+        <nav className={s.sections} aria-label="Workspace sections">
+          <button aria-pressed={section === "documents"} onClick={() => change("documents")}>
+            <FolderOpen size={15}/> Documents
+          </button>
+          {sources.length > 0 && <button aria-pressed={knowledge} onClick={() => change("knowledge")}>
+            <Library size={15}/> Sources
+          </button>}
+          {results && <button aria-pressed={data} onClick={() => change("data")}>
+            <Table2 size={15}/> Data
+          </button>}
+        </nav>
       )}
+      {!data && !knowledge && <div className={s.bar}>
+          {session.sharedView || run ? (
+            <strong>{session.sharedView ? documents.find(item => item.id === view)?.label
+              : scope === "conversation" ? "Chat files" : "Current files"}</strong>
+          ) : (
+            <select aria-label="Document collection" value={view} onChange={(event) => {
+              if (!drafts[view] || confirm("Discard unsaved changes?")) {
+                setDrafts(previous => ({...previous, [view]: false}));
+                choose(event.target.value);
+              }
+            }}>
+              {documents.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          )}
+          <span className={s.permission}>{session.writable ? "Can edit" : "Read only"}</span>
+      </div>}
+      </div>
+      {data && <div className={s.data}><ChatResults agent={agent}/></div>}
+      {!data && !knowledge && !view && <p>No collections available. Start a run or chat to create one.</p>}
+      {view && panel(view)}
+      {visited && sources.length > 0 && panel("knowledge", sources)}
     </section>
   );
 }
 
 function Collection({
-  session,
-  view,
-  protect,
-  proceed,
+  session, view: collection, folders, refreshSources, protect, proceed,
 }: {
   session: Viewer & Access;
   view: string;
+  folders?: Viewer["views"];
+  refreshSources: () => void;
   protect: (value: boolean) => void;
   proceed: () => boolean;
 }) {
+  const [selected, selectFolder] = useState("");
+  const pinned = session.views.filter(item => item.document);
+  const view = selected || collection;
+  const folder = (folders ?? pinned).find(item => item.id === view);
+  const writable = view === collection ? session.writable : folder?.writable;
+  const defaultFile = folders ? undefined : session.defaultFile;
   const reader = useRef<HTMLElement>(null);
   const lastFile = useRef<HTMLButtonElement | null>(null);
-  const [files, list] = useState<{ path: string }[]>();
   const [query, search] = useState("");
-  const [page, go] = useState(0);
   const [refresh, reload] = useState(0);
   const [error, fail] = useState("");
   const [current, open] = useState<Doc>();
@@ -223,9 +249,9 @@ function Collection({
   const [busy, wait] = useState(false);
   useEffect(() => {
     let stale = false;
-    if (!session.defaultFile) return;
+    if (!defaultFile) return;
     wait(true);
-    request<Doc>(session, { view, file: session.defaultFile })
+    request<Doc>(session, { view, file: defaultFile })
       .then(doc => {
         if (stale) return;
         open(doc);
@@ -234,27 +260,7 @@ function Collection({
       .catch(e => { if (!stale) fail(e.message); })
       .finally(() => { if (!stale) wait(false); });
     return () => { stale = true; };
-  }, [session, view]);
-  useEffect(() => {
-    let stale = false;
-    const timer = setTimeout(() => {
-      request<{ path: string }[]>(session, {
-        view,
-        q: query,
-        offset: String(page * 100),
-      })
-        .then((result) => {
-          if (!stale) list(result);
-        })
-        .catch((e) => {
-          if (!stale) fail(e.message);
-        });
-    }, 150);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
-  }, [session, query, page, refresh, view]);
+  }, [session, view, defaultFile]);
   const editing = draft !== undefined;
   const reading = !!current || editing;
   useEffect(() => {
@@ -283,11 +289,21 @@ function Collection({
     edit(undefined);
     source(false);
   }
-  async function select(file: { path: string }) {
-    const latest = await request<Doc>(session, { view, file: file.path });
+  async function select(file: { path: string }, target = view) {
+    const latest = await request<Doc>(session, { view: target, file: file.path });
+    selectFolder(target);
     clear();
     open(latest);
     name(file.path);
+  }
+  function create(target: string) {
+    if (!proceed()) return;
+    clear();
+    selectFolder(target);
+    open(undefined);
+    name("");
+    edit("");
+    protect(true);
   }
   function save(body: string) {
     return act(async () => {
@@ -303,108 +319,50 @@ function Collection({
   }
   return (
     <>
-      <div className={s.bar} data-reading={reading}>
-        <label className={s.search}>
-          <Search size={15} />
-          <input
-            aria-label="Search files"
-            placeholder="Search files"
-            value={query}
-            maxLength={180}
-            onChange={(e) => {
-              search(e.target.value);
-              go(0);
-            }}
-          />
-        </label>
-        <button
-          aria-label="Refresh file list"
-          onClick={() => {
-            fail("");
-            reload((n) => n + 1);
-          }}
-        >
-          <RefreshCw size={15} />
-        </button>
-        {session.writable && (
-          <button
-            disabled={busy}
-            onClick={() => {
-              if (proceed()) {
-                clear();
-                open(undefined);
-                name("");
-                edit("");
-                protect(true);
-              }
-            }}
-          >
-            <Plus size={15} />
-            New file
-          </button>
-        )}
-      </div>
       {error && <p role="alert">{error}</p>}
-      {current && draft === undefined && (
-        <div className={s.back}>
-          <button
-            disabled={busy}
-            onClick={() => {
-              clear();
-              open(undefined);
-            }}
-          >
-            <FolderOpen size={15} /> All files
-          </button>
-        </div>
-      )}
       <div className={s.layout} data-reading={reading}>
         <aside>
-          {!files ? (
-            <p>Loading…</p>
-          ) : !files.length ? (
-            <p>{query ? "No matches." : "No saved documents yet."}</p>
-          ) : (
-            <FileTree
-              files={files}
-              searching={!!query}
-              renderFile={(f) => (
-                <button
-                  key={f.path}
-                  title={f.path}
-                  aria-label={f.path}
-                  aria-pressed={current?.path === f.path}
-                  disabled={busy}
-                  onClick={(event) => {
-                    if (!proceed()) return;
-                    lastFile.current = event.currentTarget;
-                    void act(() => select(f));
-                  }}
-                >
-                  <FileText size={15} />
-                  <span>
-                    <span>{f.path.split("/").pop()}</span>
-                  </span>
-                </button>
-              )}
-            />
-          )}
-          {(page > 0 || files?.length === 100) && (
-            <div className={s.bar}>
-              <button disabled={!page} onClick={() => go(page - 1)}>
-                Previous
-              </button>
-              <button
-                disabled={files?.length !== 100}
-                onClick={() => go(page + 1)}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <div className={s.bar} data-reading={reading}>
+            <label className={s.search}>
+              <Search size={15} />
+              <input
+                aria-label="Search files"
+                placeholder="Search files"
+                value={query}
+                maxLength={180}
+                onChange={(e) => {
+                  search(e.target.value);
+
+                }}
+              />
+            </label>
+            <button
+              aria-label="Refresh file list" title="Refresh file list"
+              onClick={() => {
+                fail("");
+                if (folders || pinned.length) refreshSources();
+                else reload((n) => n + 1);
+              }}
+            >
+              <RefreshCw size={15} />
+            </button>
+            {!folders && session.writable && <button aria-label="New file" title="New file" disabled={busy}
+              onClick={() => create(collection)}><Plus size={15}/></button>}
+          </div>
+          {(folders ?? [...pinned, { id: collection, label: "" }]).map(item => (
+            <FileList key={item.id + ":" + query} session={session} item={item}
+              query={query} refresh={refresh} busy={busy} single={!folders || folders.length === 1} create={() => create(item.id)}
+              active={view === item.id ? current?.path : undefined}
+              onOpen={(file, button) => {
+                if (!proceed()) return;
+                lastFile.current = button;
+                void act(() => select(file, item.id));
+              }}/>
+          ))}
         </aside>
         <article aria-busy={busy} ref={reader} tabIndex={-1}>
-          {draft !== undefined ? (
+          {folders && reading && (!folder || folder.unavailable) ? <p role="alert">Source unavailable.</p> :
+          draft !== undefined ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -424,8 +382,8 @@ function Collection({
               )}
               <textarea
                 aria-label="Document source"
-                maxLength={path === session.defaultFile ? session.maxLength : undefined}
-                placeholder={path === session.defaultFile ? session.hint : undefined}
+                maxLength={folder?.document?.maxLength ?? (path === defaultFile ? session.maxLength : undefined)}
+                placeholder={path === defaultFile ? session.hint : undefined}
                 value={draft}
                 onChange={(e) => {
                   edit(e.target.value);
@@ -456,9 +414,14 @@ function Collection({
           ) : current ? (
             <>
               <div className={s.fileHeader}>
+                <button className={s.back} aria-label="All files" title="All files" disabled={busy}
+                  onClick={() => { clear(); open(undefined); }}>
+                  <ArrowLeft size={17} />
+                </button>
                 <div>
                   <h3>{path}</h3>
-                  <small>{new Date(current.saved).toLocaleString()}</small>
+                  {folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>
+                    : <small>{new Date(current.saved).toLocaleString()}</small>}
                 </div>
                 <button className={s.icon} aria-label="Refresh file" title="Refresh file"
                     disabled={busy} onClick={() => void act(() => select(current))}>
@@ -475,7 +438,7 @@ function Collection({
                     <CodeXml size={17} />
                   </button>
                 )}
-                {session.writable && (
+                {writable && (
                   <button
                     className={s.icon}
                     aria-label="Edit"
@@ -489,18 +452,101 @@ function Collection({
                   </button>
                 )}
               </div>
-              {current.body || path !== session.defaultFile
+              {current.body || path !== defaultFile
                 ? <TextPreview name={raw ? "" : path} text={current.body} />
                 : <p>{session.hint}</p>}
             </>
           ) : (
             <div className={s.empty}>
               <FileText size={25} />
-              <strong>{busy ? "Opening file…" : "Select a document"}</strong>
+              <strong>{busy ? "Opening file…" : folders ? "Select a reference" : "Select a document"}</strong>
             </div>
           )}
         </article>
       </div>
     </>
   );
+}
+
+type Listing = { files: { path: string }[]; count: number; bytes: number };
+
+function FileList({ session, item, query, refresh, active, busy, single, create, onOpen }: {
+  session: Viewer & Access;
+  item: Viewer["views"][number];
+  query: string;
+  refresh: number;
+  active?: string;
+  busy: boolean;
+  single: boolean;
+  create: () => void;
+  onOpen: (file: { path: string }, button: HTMLButtonElement) => void;
+}) {
+  const [listing, list] = useState<Listing>();
+  const [page, go] = useState(0);
+  const [error, fail] = useState("");
+  const view = item.id;
+  useEffect(() => {
+    if (item.unavailable) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      request<Listing>(session, { summary: "1", view, q: query, offset: String(page * 100) })
+        .then(result => {
+          if (stale) return;
+          fail("");
+          list(result);
+        })
+        .catch(e => { if (!stale) fail(e.message); });
+    }, query ? 150 : 0);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [session, query, page, refresh, view, item.unavailable]);
+  const files = item.unavailable ? <p>Source unavailable.</p> : error ? <p role="alert">{error}</p>
+    : !listing ? <p>Loading…</p> : <>
+      {!listing.files.length ? <p>{query ? "No matches." : "No files yet."}</p> :
+        <FileTree files={listing.files} searching={!!query} renderFile={file => (
+          <button key={file.path} title={file.path} aria-label={file.path}
+            aria-pressed={active === file.path} disabled={busy}
+            onClick={event => onOpen(file, event.currentTarget)}>
+            <FileText size={15}/><span><span>{file.path.split("/").pop()}</span></span>
+          </button>
+        )}/>}
+      {(page > 0 || listing.count > 100) && <div className={s.bar}>
+        <button disabled={!page} onClick={() => go(page - 1)}>Previous</button>
+        <button disabled={listing.count <= (page + 1) * 100} onClick={() => go(page + 1)}>Next</button>
+      </div>}
+      {listing.count > 0 && !query && <small className={s.usage}>
+        {listing.count} {listing.count === 1 ? "file" : "files"} · {listing.bytes < 1024
+          ? listing.bytes + " B" : Math.ceil(listing.bytes / 1024).toLocaleString() + " KB"}
+      </small>}
+    </>;
+  if (!item.label) return files;
+  if (item.document) {
+    if (item.unavailable) return <p role="status">{item.label} · Offline</p>;
+    if (query && !listing?.files.length && !item.label.toLowerCase().includes(query.toLowerCase())) return null;
+    const path = item.document.file;
+    return <button className={s.pinned} aria-pressed={active === path} disabled={busy}
+      onClick={event => onOpen({path}, event.currentTarget)}>
+      <LockKeyhole size={15} aria-label="Protected document"/><span>{item.label}</span><small>{path}</small>
+    </button>;
+  }
+  return <div className={s.folder}>
+    <details open={single || !!query || !!active}>
+      <summary title={item.label}>
+        <ChevronRight size={13}/><Folder size={15}/><span>{item.label}</span>
+        {item.unavailable ? <small>Offline</small> : item.stale ? <small>Stale</small>
+          : !item.writable && <LockKeyhole size={12} aria-label="Read only"/>}
+      </summary>
+      <div className={s.contents}>
+        {!item.unavailable && <div className={s.sourceInfo}>
+          {item.syncedAt ? <small title={"Revision " + item.revision}>
+            {item.stale ? "Sync failed · Last synced " : "Synced "}
+            <time dateTime={item.syncedAt}>{new Date(item.syncedAt).toLocaleString(undefined,
+              { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
+          </small> : <small>{item.writable ? "Can edit" : "Read only"}</small>}
+          {item.writable && !item.document && <button aria-label={"New file in " + item.label} disabled={busy}
+            onClick={create}><Plus size={14}/></button>}
+        </div>}
+        {files}
+      </div>
+    </details>
+  </div>;
 }

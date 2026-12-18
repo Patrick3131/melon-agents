@@ -1,0 +1,36 @@
+{
+  "display_information": {
+    "name": "Competitor Ad Monitor",
+    "description": "Monitor public Meta and LinkedIn ads and review observed changes with your team.",
+    "background_color": "#18463c"
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "Competitor Ad Monitor",
+      "always_online": false
+    }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "app_mentions:read",
+        "chat:write",
+        "channels:history",
+        "groups:history"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "bot_events": [
+        "app_mention",
+        "message.channels",
+        "message.groups"
+      ]
+    },
+    "interactivity": {
+      "is_enabled": true
+    },
+    "socket_mode_enabled": true
+  }
+}

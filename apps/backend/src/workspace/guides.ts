@@ -1,9 +1,12 @@
 import { installations } from "../installation";
 
 export function workspaceGuides(agent: string): Record<string, string> {
-  const layout = installations.find(entry => entry.agent.definition.id === agent)?.layout;
-  if (!layout) return {};
+  const entry = installations.find(entry => entry.agent.definition.id === agent);
+  const layout = entry?.layout;
+  const defaults = entry?.sharedWorkspace?.defaults?.() ?? {};
+  if (!layout) return defaults;
   return {
+    ...defaults,
     "AGENTS.md": `# Working with these files
 
 Use short Markdown notes for information worth reusing. Search existing notes before creating a new file. Adapt the layout to the question.

@@ -1,3 +1,4 @@
+import { activityContent } from "./activity-content";
 import { z } from "zod";
 import { conversationEvents } from "./conversation-events";
 import type { Session } from "eve/sessions";
@@ -9,6 +10,7 @@ import { type ScheduleRun, validateResults, redact, type InspectedConversation }
 import { installations } from "./installation";
 import { registerConversation, sql } from "./store";
 import { operator } from "./operator";
+import { documents } from "./workspace/documents";
 
 function resolve(row: Record<string, unknown>) {
   const installation = installations.find(
@@ -98,7 +100,11 @@ export async function sharedResults(request: Request, agentId: string) {
   if (!entry?.results) return;
   const headers = { "cache-control": "private, no-store" };
   try {
-    return Response.json(validateResults(await entry.results(sql)), { headers });
+    const audience = entry.sharedWorkspace?.audience;
+    const store = documents(async () => audience && operator(request) === "local"
+      ? { agent: agentId, audience, author: "dashboard", writable: false } : null);
+    const tables = await entry.results(sql, audience ? { list: store.names } : undefined);
+    return Response.json(validateResults(tables), { headers });
   } catch {
     return Response.json({ error: "Results unavailable" }, { status: 503, headers });
   }
@@ -128,6 +134,10 @@ export async function inspectChannel(
       : row?.session_id;
     if (typeof sessionId !== "string") return;
     const snapshot = await readSession(sessionId, signal);
+    // Eve may accept a dashboard message before the first snapshot is readable.
+    // The dashboard retries transient errors, but treats 410 as permanent.
+    if (!snapshot && row?.address === "dashboard" && Date.now() - Date.parse(String(row.updated)) < 15_000)
+      return Response.json({ error: "History pending" }, { status: 503, headers });
     if (!snapshot)
       return Response.json(
         { error: "History unavailable" },
@@ -139,10 +149,19 @@ export async function inspectChannel(
       const report = await inspectActivity(
         sessionId,
         snapshot,
-        { ...channel, mount: installation?.agent.eve?.mount, participantText: entry?.parse ?? ((text) => text) },
+        {
+          ...channel,
+          mount: installation?.agent.eve?.mount,
+          rootName: installation?.agent.definition.name,
+          roleDescription: name => installation?.agent.eve?.subagents?.[name]?.description ??
+            installation?.agent.definition.roles?.find(role => role.id === name)?.description,
+          participantText: entry?.parse ?? ((text) => text),
+        },
         signal,
       );
-      return Response.json(report, { headers });
+      const content = activityContent(report, new URL(request.url));
+      return content ? Response.json(content, { headers }) :
+        Response.json({ error: "Content unavailable" }, { status: 410, headers });
     }
     if (!row || !entry) return;
     const { view, messages } = snapshot;

@@ -67,3 +67,12 @@ export function contextWindowTokens() {
     throw Error("The OpenCode Go DeepSeek V4.1 Flash window cannot exceed 1,000,000 tokens.");
   return value;
 }
+
+// Local CLI model IDs have no Gateway catalog entry. Use a conservative
+// compaction budget independent of the delegated provider.
+export function codexWindow() {
+  const tokens = Number(process.env.MELON_CODEX_CONTEXT_WINDOW ?? 64000);
+  if (!Number.isSafeInteger(tokens) || tokens <= 0)
+    throw Error("MELON_CODEX_CONTEXT_WINDOW must be a positive token count.");
+  return tokens;
+}

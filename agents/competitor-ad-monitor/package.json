@@ -1,0 +1,46 @@
+{
+  "name": "@melon/competitor-ad-monitor",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
+    "lint": "eslint .",
+    "build": "eve extension build",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    "./analyze.sh": "./scripts/analyze.sh",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
+    },
+    "./definition": "./definition.ts",
+    "./config": "./config.ts",
+    "./host/*": "./host/*.ts",
+    "./tools": {
+      "types": "./dist/tools/index.d.ts",
+      "default": "./dist/tools/index.mjs"
+    }
+  },
+  "dependencies": {
+    "@melon/agent-contract": "*",
+    "@melon/agent-runtime": "*",
+    "@melon/tool-providers": "*",
+    "zod": "4.6.7"
+  },
+  "description": "Monitor competitor ads with daily evidence in Slack.",
+  "peerDependencies": {
+    "eve": "*"
+  },
+  "eve": {
+    "extension": {
+      "source": "./agent",
+      "dist": "./dist/extension"
+    }
+  },
+  "devDependencies": {
+    "eve": "1.18.0"
+  }
+}

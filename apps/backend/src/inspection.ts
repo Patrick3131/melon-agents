@@ -1,4 +1,4 @@
-import { sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
+import { delegatedTurns, sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
 import { toolLabel, toolPreview } from "@melon/agent-runtime/inspection";
 import { filePath, shellPreview, workflowPreview } from "./tool-previews";
 import { sessions } from "eve/server";
@@ -6,16 +6,14 @@ import { conversationOf, type SessionStreamEvent } from "eve/client";
 import {
   calls,
   children,
-  deliveries,
-  parts,
-  reply,
   session,
-  turns,
   type SessionView,
 } from "eve/events";
 import {
   inspectFailure,
-  redact,
+  safeText,
+  inspectionText,
+  referenceNotice,
   type AgentInspection,
   type ActivityInspection,
   type SessionMetrics,
@@ -24,7 +22,7 @@ import {
 import type { Installation } from "@melon/agent-runtime/host";
 import { configuredWindow } from "@melon/agent-runtime";
 
-type Channel = NonNullable<Installation["conversations"]> & { mount?: string };
+type Channel = NonNullable<Installation["conversations"]> & { mount?: string; rootName?: string; roleDescription?: (name: string) => string | undefined };
 
 export async function readSession(id: string, signal: AbortSignal) {
   const events: SessionStreamEvent[] = [];
@@ -58,13 +56,7 @@ export function metrics({
 
 function preview(value: unknown, length = 2400) {
   if (typeof value !== "string" || !value.trim()) return;
-  const text = String(redact(value))
-    .replace(/\b(?:Bearer\s+|xox[baprs]-|sk-)[\w.-]+/gi, "[redacted]")
-    .replace(
-      /((?:api[_-]?key|password|authorization|cookie|secret|token)["']?\s*[:=]\s*)[^\n]+/gi,
-      "$1[redacted]",
-    )
-    .replace(/\b(?:wrun_|wstep_)[\w-]+/g, "[internal]");
+  const text = safeText(value);
   return text.length > length ? text.slice(0, length) + "…" : text;
 }
 
@@ -82,7 +74,7 @@ export function toolDetails(
     // raw task envelope, which can include routing and session identifiers.
     if (typeof args.message !== "string") return;
     const task = channel.assignment?.(name, args.message, output);
-    return { request: task?.question, result: task?.answer };
+    return { request: inspectionText(task?.question), result: inspectionText(task?.answer) };
   }
   if (name === "bash") return shellPreview(args, data);
   if (["read_file", "write_file", "edit_file", "grep", "glob"].includes(name)) {
@@ -107,14 +99,19 @@ export function toolDetails(
     const details = workflowPreview(args, data);
     return { ...details, request: details.request ?? "Script hidden" };
   }
-  return channel.tool?.(name, input, output) ?? toolPreview(name, input, output);
+  const custom = channel.tool?.(name, input, output);
+  if (!custom) return toolPreview(name, input, output);
+  return { ...custom, request: inspectionText(custom.request), result: inspectionText(custom.result) };
 }
 
 function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
   const visible = calls(view).filter(visibleTool);
   const tools = visible.map((c) => {
     const name = c.name.split("__").at(-1)!;
-    const details = toolDetails(name, c.input, c.output, channel, c.kind);
+    const input = c.inputRef?.withheld ? undefined : c.input === undefined ? c.inputRef?.preview : c.input;
+    const output = c.outputRef?.withheld || c.state === "failed" ? undefined :
+      c.output === undefined ? c.outputRef?.preview : c.output;
+    const details = toolDetails(name, input, output, channel, c.kind);
     return {
       name,
       delegation: c.kind === "agent" || undefined,
@@ -124,11 +121,10 @@ function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
       start: c.startedAt,
       end: c.endedAt,
       summary: preview(details?.summary, 120),
-      request: preview(details?.request ?? (c.inputRef ? "Input stored separately" : undefined), 1400),
-      result: preview(
-        details?.result ??
-          (c.outputRef ? "Result stored separately" : undefined),
-      ),
+      request: c.inputRef?.withheld ? undefined : details?.request,
+      result: c.outputRef?.withheld ? undefined : details?.result,
+      inputNotice: referenceNotice(c.inputRef) ?? (c.input !== undefined && details?.request === undefined ? "Input hidden for privacy." : undefined),
+      outputNotice: referenceNotice(c.outputRef) ?? (c.output !== undefined && details?.result === undefined && c.state !== "failed" ? "Output hidden for privacy." : undefined),
     };
   });
   const byId = new Map(
@@ -149,59 +145,9 @@ function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
         .filter(Boolean)
         .join(" · "),
     );
-    workflow.result = preview(
-      [workflow.result, ...rows].filter(Boolean).join("\n"),
-    );
+    workflow.result = [workflow.result, ...rows].filter(Boolean).join("\n");
   }
   return tools;
-}
-
-function describe(
-  name: string,
-  snapshot: Snapshot,
-  channel: Channel,
-  root = false,
-): AgentInspection {
-  const { view } = snapshot;
-  // Coordinator turns belong to Chat. Only delegated work has assignments.
-  const assignments = root ? [] : turns(view).flatMap(({ turnId, outcome }) => {
-    const prompt = deliveries(view, { turnId })
-      .flatMap(d => (d.parts ?? []).flatMap(p =>
-        p.kind === "text" ? [p.text] : [],
-      ))
-      .filter(Boolean)
-      .join("\n");
-    if (!prompt) return [];
-    const answer = reply(view, turnId);
-    // Some replayed turns have two settlements and no resolved reply.
-    // Never substitute a partial generation or another turn's output.
-    const result =
-      answer.find((p) => p.kind === "result") ??
-      answer.find((p) => p.kind === "text") ??
-      (outcome === "completed" && !answer.length
-        ? parts(view, { turnId, kind: "result" }).findLast(
-            (p) =>
-              p.phase === "reply" && !p.interrupted && p.value !== undefined,
-          )
-        : undefined);
-    const detail = channel.assignment?.(name, prompt, result?.value);
-    return detail
-      ? [
-          {
-            title: preview(detail.title, 120),
-            question: preview(detail.question),
-            answer: preview(detail.answer, 4000),
-          },
-        ]
-      : [];
-  });
-  return {
-    name,
-    ...sessionStatus(view),
-    metrics: metrics(snapshot),
-    assignments,
-    tools: inspectTools(view, channel),
-  };
 }
 
 export async function inspectActivity(
@@ -210,28 +156,46 @@ export async function inspectActivity(
   channel: Channel,
   signal: AbortSignal,
 ): Promise<ActivityInspection> {
-  const agents = [describe("Coordinator", root, channel, true)];
-  // Only follow recorded edges. No caller-supplied child session selector.
-  const linked = [
-    ...new Map(children(root.view).map((c) => [c.sessionId, c])).values(),
-  ];
-  const selected = linked.slice(0, 32);
-  for (let i = 0; i < selected.length; i += 4) {
-    agents.push(
-      ...(await Promise.all(
-        selected.slice(i, i + 4).map(async (child) => {
-          const name = child.name.split("__").at(-1)!;
-          try {
-            const snapshot = await readSession(child.sessionId, signal);
-            if (snapshot && session(snapshot.view).parent?.sessionId === rootId)
-              return describe(name, snapshot, channel);
-          } catch {
-            // Keep the remaining assignments inspectable if a child has expired.
-          }
-          return { name, status: "unavailable", tools: [], assignments: [] };
-        }),
-      )),
-    );
+  const agents: AgentInspection[] = [];
+  const seen = new Set([rootId]);
+  let omitted = 0;
+  type Node = { id: string; name: string; snapshot?: Snapshot; parent?: { id: string; name: string; view: SessionView } };
+  let level: Node[] = [{ id: rootId, name: channel.rootName ?? "Coordinator", snapshot: root }];
+  // Walk only recorded edges, verify each backlink and bound fanout across all depths.
+  while (level.length) {
+    const next: Node[] = [];
+    for (let i = 0; i < level.length; i += 4) {
+      const group = level.slice(i, i + 4);
+      await Promise.all(group.map(async node => {
+        if (node.snapshot) return;
+        try {
+          const snapshot = await readSession(node.id, signal);
+          if (snapshot && session(snapshot.view).parent?.sessionId === node.parent?.id)
+            node.snapshot = snapshot;
+        } catch { signal.throwIfAborted(); }
+      }));
+      for (const { id, name, snapshot, parent } of group) {
+        if (!snapshot) {
+          agents.push({ name, status: "unavailable", tools: [], assignments: [] });
+          continue;
+        }
+        const { view } = snapshot;
+        agents.push({
+          name, ...sessionStatus(view), metrics: metrics(snapshot),
+          description: channel.roleDescription?.(name),
+          assignments: parent && channel.assignment ? delegatedTurns(view, parent.view, id, parent.name,
+            (message, result) => channel.assignment?.(name, message, result)) : [],
+          tools: inspectTools(view, channel),
+        });
+        for (const child of children(view)) {
+          if (seen.has(child.sessionId)) continue;
+          seen.add(child.sessionId);
+          if (seen.size > 33) { omitted++; continue; }
+          next.push({ id: child.sessionId, name: child.name.split("__").at(-1)!, parent: { id, name, view } });
+        }
+      }
+    }
+    level = next;
   }
-  return { agents, omitted: linked.length - selected.length };
+  return { agents, omitted };
 }

@@ -1,6 +1,7 @@
 import type { defineDynamic, ToolContext } from "eve/tools";
 import { sandboxTools as workspaceTools } from "@melon/agent-runtime/sandbox-tools";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
+import { mounted } from "./knowledge";
 import { directoryFor } from "./documents";
 import type { WorkspaceResolver } from "./session";
 
@@ -11,10 +12,12 @@ async function permission(resolve: WorkspaceResolver, session: Session) {
   const grant = await resolve(session);
   if (!grant) return null;
   const { agent, audience, author, writable } = grant;
+  const sources = mounted(grant.knowledge);
   return {
     agent,
     audience,
-    binding: JSON.stringify([agent, audience, author, writable]),
+    sources,
+    binding: JSON.stringify([agent, audience, author, writable, ...sources]),
     writable,
   };
 }
@@ -58,7 +61,7 @@ export function fileResolver(
       () => permission(resolve, ctx.session),
     );
     if (!grant) return null;
-    const tools = grant.writable ? workspaceTools : { read_file, glob, grep };
+    const tools = grant.writable || grant.sources.some(s => s.writable) ? workspaceTools : { read_file, glob, grep };
     return Object.fromEntries(
       Object.entries(tools).map(([name, tool]) => [
         name,
@@ -72,7 +75,7 @@ export function fileResolver(
                 grant.binding,
                 context.abortSignal,
                 async () => tool.execute(input, context),
-              ),
+              ), grant.sources, grant.writable,
             );
           },
         },

@@ -1,25 +1,15 @@
-import { sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
+import { delegatedTurns, sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
 import {
   calls,
-  deliveries,
-  reply,
-  turns,
   type SessionView,
 } from "eve/events";
 import type { ConversationState } from "eve/client";
 import {
-  redact,
+  inspectionText, referenceNotice,
   inspectFailure,
   type AgentInspection,
-  type Json,
 } from "@melon/agent-contract";
 import { ActivityInspector } from "./activity-inspector";
-
-function visible(value: unknown) {
-  if (value === undefined) return;
-  const safe = redact(value as Json);
-  return typeof safe === "string" ? safe : JSON.stringify(safe, null, 2);
-}
 
 // Reuse authorized useEveAgent views when the tab opens to avoid a second stream per agent.
 export function SessionActivity({
@@ -36,38 +26,33 @@ export function SessionActivity({
     name: string,
     view: SessionView,
     agents: ConversationState["agents"],
-    root = false,
+    parent?: { name: string; view: SessionView; id: string },
   ) {
     rows.push({
       name,
       ...sessionStatus(view),
       metrics: sessionActivityMetrics(view),
-      assignments: root ? [] : turns(view).map(({ turnId }) => ({
-        question: deliveries(view, { turnId })
-          .flatMap(
-            (d) =>
-              d.parts?.flatMap((p) => (p.kind === "text" ? [p.text] : [])) ??
-              [],
-          )
-          .join("\n"),
-        answer: reply(view, turnId)
-          .flatMap((p) =>
-            p.kind === "text" || p.kind === "result" ? [visible(p.value)] : [],
-          )
-          .join("\n"),
-      })),
-      tools: calls(view)
-        .filter(visibleTool)
-        .map((c) => ({
+      assignments: parent ? delegatedTurns(view, parent.view, parent.id, parent.name,
+        (question, result) => ({ question, answer: inspectionText(result) })) : [],
+      tools: calls(view).filter(visibleTool).map(c => {
+        const tool = c.name.split("__").at(-1)!;
+        const restricted = ["bash", "workflow", "read_file", "write_file", "edit_file", "grep", "glob"].includes(tool);
+        const delegated = c.kind === "agent";
+        const input = delegated && c.input && typeof c.input === "object" && "message" in c.input
+          ? c.input.message : c.input;
+        return {
           name: c.name,
-          delegation: c.kind === "agent" || undefined,
+          delegation: delegated || undefined,
           status: c.state,
           failure: c.state === "failed" ? inspectFailure(c.error) : undefined,
           start: c.startedAt,
           end: c.endedAt,
-          request: visible(c.input),
-          result: visible(c.output),
-        })),
+          request: restricted || c.inputRef?.withheld ? undefined : inspectionText(input === undefined ? c.inputRef?.preview : input, true),
+          result: restricted || c.outputRef?.withheld || c.state === "failed" ? undefined : inspectionText(c.output === undefined ? c.outputRef?.preview : c.output),
+          inputNotice: restricted ? "Input hidden for privacy." : referenceNotice(c.inputRef),
+          outputNotice: restricted ? "Output hidden for privacy." : referenceNotice(c.outputRef),
+        };
+      }),
     });
     for (const child of Object.values(agents)) {
       const o = child.observation;
@@ -79,10 +64,10 @@ export function SessionActivity({
           assignments: [],
         });
       } else {
-        visit(child.name, o.conversation.view, o.conversation.agents);
+        visit(child.name, o.conversation.view, o.conversation.agents, { name, view, id: child.sessionId });
       }
     }
   }
-  visit(rootName, view, agents, true);
+  visit(rootName, view, agents);
   return <ActivityInspector report={{ agents: rows }} />;
 }

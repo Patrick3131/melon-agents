@@ -1,0 +1,6 @@
+{
+  "name": "adwatch-judgment-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": { "eve": "1.18.0" }
+}

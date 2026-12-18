@@ -94,6 +94,16 @@ export function melonWebTools(config: ProviderConfig): DynamicToolSet {
         defineTool({
           description,
           inputSchema,
+          // Eve stores the full result for provenance. Pi already renders the
+          // extracted ranges in text, so avoid sending their bodies twice.
+          ...(name === "crawl" || name === "crawl_read" ? {
+            toModelOutput(output: unknown) {
+              const { text, evidence } = output as { text: string; evidence: { nextCall?: unknown } };
+              return evidence.nextCall
+                ? { type: "json" as const, value: { text, nextCall: evidence.nextCall } }
+                : { type: "text" as const, value: text };
+            },
+          } : {}),
           execute: (input, ctx) =>
             execute(input, ctx.session.id, ctx.abortSignal),
         }),

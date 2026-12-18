@@ -64,7 +64,7 @@
 .body h3 { font-weight:600; font-size:14px; margin-bottom:6px; }
 .body p { white-space:pre-wrap; line-height:1.55; }
 .assignment h3:not(:first-child),.payload h4 { margin:20px 0 6px; }
-.payload pre { white-space:pre-wrap; font:12px/1.6 var(--ui-mono); background:var(--soft); border-radius:6px; padding:12px; margin:0; }
+
 .breakdown p { color:var(--muted); font-size:13px; margin-top:12px; }
 .breakdown > strong { font-size:20px; font-weight:550; }
 .breakdown dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:12px; padding-block:8px; }
@@ -189,3 +189,8 @@
   .working::before { animation:pulse 1.6s ease-in-out infinite; }
 }
 @keyframes pulse { 50% { opacity:.35; } }
+.assignment + .assignment { border-top:1px solid var(--border); }
+.assignment > small { display:block; font-size:12px; font-weight:500; }
+.assignment > section { margin-top:2px; }
+.assignment > section + small,.assignment > details { margin-top:20px; }
+.assignment summary { cursor:pointer; font-size:13px; color:var(--muted); }

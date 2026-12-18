@@ -127,7 +127,7 @@
 .chat-pane .chat-start h2 { font-size: 23px; font-weight: 600; letter-spacing: -.035em; margin-bottom: 10px; }
 .chat-pane .chat-session-title { flex: 1; }
 .chat-agent-detail { padding: 16px; container-type: inline-size; }
-.chat-agent-detail > section { margin-inline: auto; max-width: 76rem; height: 100%; overflow: auto; }
+.chat-agent-detail > section { margin-inline: auto; max-width: 76rem; height: 100%; }
 @media (max-width: 1200px) {
   .chat-pane .chat-tabs > button > span { display: none; }
 }

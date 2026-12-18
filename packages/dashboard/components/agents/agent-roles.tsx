@@ -26,9 +26,24 @@ export function selectedRole(def: Definition, hash: string) {
   return def.roles?.find((item) => encodeURIComponent(item.id) === id);
 }
 
+export function skillsForRole(def: Definition, id?: string) {
+  return (def.skillBundles ?? []).filter(skill => !id || Object.hasOwn(skill.guides, id));
+}
+
+// Only explicitly declared actor IDs belong to a role. A tool can also be scratch-only.
+export function accessForRole(def: Definition, id?: string) {
+  const rows = def.access ?? [];
+  return id === undefined ? rows : rows.filter(row => row.actor === id);
+}
+
 export function rolePanels(def: Definition, role: AgentRole) {
   const tools = toolsForRole(def.capabilities ?? [], role.id);
-  return def.hasProviderTools || tools.length ? ["Instructions", "Tools"] : ["Instructions"];
+  return [
+    "Instructions",
+    ...(accessForRole(def, role.id).length ? ["Access"] : []),
+    ...(def.hasProviderTools || tools.length ? ["Tools"] : []),
+    ...(skillsForRole(def, role.id).length ? ["Skills"] : []),
+  ];
 }
 
 export function RoleModel({ def, role }: { def: Definition; role?: AgentRole }) {

@@ -70,8 +70,8 @@ function ResultsTable({ table, children }: { table: ResultTable; children: React
     <>
       <div className={styles.controls}>
         {children}
-        <div className={styles.actions}>
-          <input type="search" aria-label={"Search " + table.name} placeholder={"Search " + table.name.toLowerCase()}
+        {table.rows.length > 0 && <div className={styles.actions}>
+          <input type="search" aria-label={"Search " + table.name} placeholder="Search"
             value={query} onChange={event => { search(event.target.value); go(0); }} />
           {table.columns.some(isDate) && (
             <select aria-label="Filter by date" value={filter}
@@ -95,7 +95,7 @@ function ResultsTable({ table, children }: { table: ResultTable; children: React
             onClick={() => downloadCsv(table, rows)}>
             <Download size={15} aria-hidden /><span>Export CSV</span>
           </button>
-        </div>
+        </div>}
       </div>
       {!rows.length ? <p>{filter ? "No matches. Change the date filter or search." : needle ? "No matches. Try another search." : "No results saved yet."}</p> :
         <div ref={scroll} className={styles.scroll}>

@@ -1,3 +1,4 @@
+import type { Collection } from "./knowledge";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -9,6 +10,8 @@ import { storage } from "../config";
 // The caller supplies an authorization function bound to the authenticated
 // product and audience. No document operation accepts an agent or workspace ID.
 export type DocumentGrant = {
+  knowledge?: Collection[];
+  collectionRoot?: string;
   agent: string;
   audience: string;
   author: string;
@@ -101,7 +104,7 @@ export function documents(authorize: Authorize) {
       (write && !grant.writable)
     )
       throw new DocumentError(403);
-    const root = directoryFor(grant);
+    const root = grant.collectionRoot ?? directoryFor(grant);
     binding ??= root;
     if (binding !== root) throw new DocumentError(403);
     return root;
@@ -113,8 +116,22 @@ export function documents(authorize: Authorize) {
         await access(true);
         for (const [path, body] of Object.entries(defaults)) {
           parse(documentPath, path);
-          if (!(await fs.exists(path))) await fs.writeFile(path, body);
+          if (!(await fs.exists(path))) {
+            if (Buffer.byteLength(body) > limit) throw new DocumentError(413);
+            await fs.mkdir(dirname(path), { recursive: true });
+            await fs.writeFile(path, body);
+          }
         }
+      });
+    },
+    async names(directory: string) {
+      const dir = parse(documentPath, directory);
+      return withDocuments(await access(), async fs => {
+        await access();
+        if (!await fs.exists(dir) || !(await fs.lstat(dir)).isDirectory) return [];
+        const entries = await fs.readdirWithFileTypes(dir);
+        return entries.filter(item => item.isFile && documentPath.safeParse(dir + "/" + item.name).success)
+          .map(item => item.name);
       });
     },
     async read(path: string) {
@@ -122,10 +139,11 @@ export function documents(authorize: Authorize) {
         readFile(fs, parse(documentPath, path)),
       );
     },
-    async list(options: { query?: string; offset?: number } = {}) {
+    async list(options: { only?: string; query?: string; offset?: number } = {}, summary?: (count: number, bytes: number) => void) {
       return withDocuments(await access(), async (fs) => {
-        const { query, offset } = parse(
+        const { query, offset, only } = parse(
           z.strictObject({
+            only: documentPath.optional(),
             query: z.string().max(180).default(""),
             offset: z.number().int().nonnegative().default(0),
           }),
@@ -133,6 +151,7 @@ export function documents(authorize: Authorize) {
         );
         const needle = query.toLowerCase();
         const files: { path: string }[] = [];
+        let bytes = 0;
         const dirs = [""];
         while (dirs.length) {
           const dir = dirs.pop()!;
@@ -141,15 +160,18 @@ export function documents(authorize: Authorize) {
             if (!documentPath.safeParse(path).success) continue;
             const stat = await fs.lstat(path);
             if (stat.isSymbolicLink) continue;
+            if (only && path !== only && !only.startsWith(path + "/")) continue;
             if (stat.isDirectory) dirs.push(path + "/");
             if (!stat.isFile || stat.size > limit) continue;
             if (!path.toLowerCase().includes(needle)) {
               const body = await fs.readFile(path);
               if (!body.toLowerCase().includes(needle)) continue;
             }
+            bytes += stat.size;
             files.push({ path });
           }
         }
+        summary?.(files.length, bytes);
         return files
           .sort((a, b) => (a.path < b.path ? -1 : 1))
           .slice(offset, offset + 100);

@@ -62,6 +62,8 @@ export interface Agent {
   eve?: {
     /** Reviewed application system instruction paths to expose in the public catalog. */
     publicSystemPaths?: readonly string[];
+    /** Roles with a host document mount. Resolver permissions still govern each invocation. */
+    workspaceRoles?: readonly string[];
     /** Eve mount filename. Public descriptors use local names within this mount. */
     mount?: string;
     models?: AgentModels;

@@ -37,7 +37,7 @@ export interface ToolCatalog {
 export interface Definition {
   schedules?: { name: string; cron: string; timezone?: string }[];
   hasStatus?: boolean;
-  scheduling?: { state: "ready" } | { state: "setup_required"; message?: string };
+  scheduling?: { state: "ready" } | { state: "checks_only" } | { state: "setup_required"; message?: string };
   hasResults?: boolean;
   dashboardChat?: boolean;
   sharedWorkspace?: boolean;
@@ -64,6 +64,13 @@ export interface Definition {
   instructions?: string;
   model?: string;
   skills?: string[];
+  /** Explicitly published, read-only skill content. Never inspect session files. */
+  skillBundles?: {
+    name: string;
+    description: string;
+    guides: Record<string, string>;
+    files: Record<string, string>;
+  }[];
   steps?: string[];
   delegation?: boolean;
   publicInstructions?: string;

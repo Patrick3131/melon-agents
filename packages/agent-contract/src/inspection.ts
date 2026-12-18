@@ -17,7 +17,17 @@ export type SessionMetrics = {
   compactions?: number;
 };
 
+export type InspectionDetail = {
+  lead?: string;
+  key: string;
+  length: number;
+};
+
 export type ToolInspection = {
+  requestDetail?: InspectionDetail;
+  resultDetail?: InspectionDetail;
+  inputNotice?: string;
+  outputNotice?: string;
   delegation?: boolean;
   label?: string;
   name: string;
@@ -31,12 +41,21 @@ export type ToolInspection = {
 };
 
 export type Assignment = {
+  caller?: string;
+  start?: string;
+  end?: string;
+  original?: string;
+  questionDetail?: InspectionDetail;
+  answerDetail?: InspectionDetail;
+  originalDetail?: InspectionDetail;
+  notice?: string;
   title?: string;
   question?: string;
   answer?: string;
 };
 
 export type AgentInspection = {
+  description?: string;
   name: string;
   status: string;
   failure?: Failure;
@@ -114,6 +133,42 @@ export function inspectFailure(error?: {
     code,
     id,
   });
+  // Eve serializes thrown SDK errors to text. Reconstruct only known public
+  // diagnostics, including legacy calls that predate field-level validation.
+  const ad = /^(?:AdLibraryClientError: )?Ad library request failed \((invalid_request|ad_library_[a-z_]+)\)\.([^\n]*)$/.exec(message);
+  if (ad) {
+    const reference = / Request: ([a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\.$/i.exec(ad[2]);
+    const detail = ad[2].slice(0, reference?.index).trim();
+    const diagnostic = (reason: string, hint: string) => ({
+      ...failure(reason, hint),
+      code: ad[1].toUpperCase(),
+      id: reference?.[1] ?? id,
+    });
+    if (ad[1] === "invalid_request") {
+      const latest = /^LinkedIn end_date must be before today \(UTC\)\. Use (\d{4}-\d{2}-\d{2}) or earlier\.$/.exec(detail);
+      if (latest)
+        return diagnostic(
+          "LinkedIn end_date must be before today (UTC).",
+          `Use ${latest[1]} or earlier.`,
+        );
+      if (detail === "Use ordered LinkedIn dates spanning at most 364 days inclusive.")
+        return diagnostic("Invalid LinkedIn date range.", detail);
+      if (/^(?:Missing required field|Invalid value for) (?:keyword|country|date_option|start_date|end_date|max_ads|include_details|include_transparency|sort|cursor|page_id|ad_id|linkedin_url|domain|timeout_ms)\.$/.test(detail))
+        return diagnostic(detail, "Check the field against the ad library tool schema.");
+      if (detail === "Remove unsupported fields." || detail === "Check the JSON syntax.")
+        return diagnostic("Invalid ad library request.", detail);
+      return diagnostic(
+        "The ad library rejected the request.",
+        "Check the search fields. LinkedIn custom dates must end before today (UTC).",
+      );
+    }
+    if (ad[1] === "ad_library_rate_limited" || ad[1] === "ad_library_queue_full")
+      return diagnostic("The ad library is busy or rate limited.", "Wait before retrying.");
+    if (ad[1] === "ad_library_timeout")
+      return diagnostic("The ad library request timed out.", "Retry with a smaller search.");
+    if (ad[1] === "ad_library_blocked")
+      return diagnostic("The provider blocked the ad library request.", "Retry later. Ad activity is unknown.");
+  }
   if (error?.name === "AI_InvalidToolInputError") {
     const field = /^([a-zA-Z_]\w{0,47}):/.exec(message)?.[1];
     const mismatch = message.includes("Instance does not match");

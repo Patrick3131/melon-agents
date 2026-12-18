@@ -29,6 +29,7 @@
   },
   "exports": {
     "./installation": "./src/installation.ts",
+    "./inspection": "./src/inspection.ts",
     "./documents": "./src/workspace/documents.ts",
     "./workspace-access": "./src/workspace/access.ts",
     "./scheduled-tools": "./src/scheduled-tools.ts",

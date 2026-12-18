@@ -11,7 +11,7 @@ import {
   type AdLibrarySearchParams,
 } from "@melonlabs/melon-data";
 import { nativeSchema } from "../../schema";
-import { serviceOrigin, type ProviderConfig } from "../../config";
+import { providerConfig, serviceOrigin, type ProviderConfig } from "../../config";
 
 export const melonAdDefinition = piToolMetadata(adLibrarySearchDefinition);
 
@@ -85,4 +85,19 @@ export function melonAdLibraryTool(config: ProviderConfig): DynamicToolSet {
         }),
     }),
   };
+}
+
+// Keep structured pages intact for deterministic collectors, including partial responses.
+export async function searchAdPage(
+  input: AdLibrarySearchParams & { platform: "meta" | "linkedin" },
+  signal: AbortSignal,
+  config = providerConfig(),
+) {
+  const { response } = await callMelonAdLibrary(input, {
+    env: { DISCOVERY_BASE_URL: serviceOrigin(config.discoveryUrl ?? "", "DISCOVERY_BASE_URL") },
+    signal,
+  });
+  if (!("ads" in response) || response.provider === "google_ads_transparency")
+    throw Error("Unexpected advertising provider");
+  return response;
 }

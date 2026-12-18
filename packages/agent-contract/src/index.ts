@@ -6,3 +6,4 @@ export * from "./inspection.ts";
 export * from "./redaction.ts";
 export * from "./results.ts";
 export * from "./runs.ts";
+export * from "./inspection-content.ts";

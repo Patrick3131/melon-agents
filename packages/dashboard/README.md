@@ -52,3 +52,9 @@ When `canResume` is true, send the last `workflowId` to `POST /api/runs/:id/resu
 See [workspace access](../../deployment/GETTING_STARTED.md#workspace-access) for file scope, editing and history. Documents cannot grant approvals or replace evidence.
 
 The processing label uses [Beautiful UI Shimmer](https://www.beautifului.dev/r/shimmer.json) under its [MIT license](components/ui/beautiful-ui.LICENSE).
+
+## Role access
+
+Publish safe display text in `meta.access`. Each row has a resource, an actor (the stable role ID), actions, scope and status. Use an empty string for unused details. The agent’s Access tab compares the declared rows. A role gets its own tab only for an exact actor ID match. Missing combinations are unspecified. Workspace tools can also operate on private scratch files, so the dashboard never infers permissions from tool names.
+
+These declarations describe configured access. Session authorization stays in the host. Keep private paths, credentials and document contents out of the public catalog.

@@ -1,3 +1,4 @@
+import { mounted } from "./knowledge";
 import { defineState } from "eve/context";
 import { defineHook, type HookContext } from "eve/hooks";
 import { documents, DocumentError, type DocumentGrant } from "./documents";
@@ -13,7 +14,8 @@ export type WorkspaceResolver = (
 ) => Promise<DocumentGrant | null>;
 export function workingScope(grant: DocumentGrant | null) {
   if (!grant) return "";
-  const key = JSON.stringify([grant.agent, grant.audience]);
+  const access = mounted(grant.knowledge).map(({ id, writable }) => [id, writable]);
+  const key = JSON.stringify([grant.agent, grant.audience, ...access]);
   return grant.writable ? key : "read-only:" + key;
 }
 

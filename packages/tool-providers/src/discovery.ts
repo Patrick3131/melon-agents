@@ -58,3 +58,4 @@ export function discovery(signal: AbortSignal, config = providerConfig()) {
     },
   };
 }
+export { searchAdPage } from "./providers/melon-data/ad-library";

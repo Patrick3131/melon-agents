@@ -6,6 +6,7 @@ export function slackConversations(
     notify?: string;
     users: string[] | "channel";
     channels?: string[];
+    dms?: boolean | "only";
   },
   mount: string,
 ): NonNullable<Installation["conversations"]> {
@@ -20,7 +21,7 @@ export function slackConversations(
     },
     describe(address) {
       const cfg = config();
-      if (cfg.team && cfg.notify && cfg.channels?.includes(cfg.notify) &&
+      if (cfg.dms !== "only" && cfg.team && cfg.notify && cfg.channels?.includes(cfg.notify) &&
           address === scheduledAddress(cfg.team, cfg.notify))
         return { source: "Slack", label: "Scheduled", scheduled: true };
       const match = /^(T[A-Z0-9]+)\/([CDG][A-Z0-9]+)\/(\d{10}\.\d{1,9})\/([UW][A-Z0-9]+)$/.exec(
@@ -31,6 +32,7 @@ export function slackConversations(
       const dm = channel!.startsWith("D");
       if (
         team !== cfg.team ||
+        (dm ? cfg.dms === false : cfg.dms === "only") ||
         (cfg.users !== "channel" && !cfg.users.includes(user!)) ||
         (dm
           ? cfg.users === "channel" || cfg.users.length !== 1

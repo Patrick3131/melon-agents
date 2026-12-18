@@ -1,3 +1,4 @@
+import { collections } from "./knowledge";
 import { workspaceGuides } from "./guides";
 import { z } from "zod";
 import { DocumentError, documents } from "./documents";
@@ -28,18 +29,25 @@ export async function workspaceRequest(request: Request, agent: string) {
       ({ agent: installed }) => installed.definition.id === agent,
     );
     const shared = entry?.sharedWorkspace;
-    const doc = shared?.document;
     const id = params.get("view");
+    const knowledge = () => collections(shared?.knowledge, { kind: "dashboard", mode });
+    const source = id?.startsWith("knowledge/") ? id.slice(10) : undefined;
+    const restricted = shared?.knowledge?.find(item => item.id === source)?.document;
+    const doc = source === undefined ? shared?.document : undefined;
     if (!id && !write) {
       if (shared) {
         const { id, label } = shared;
+        const sources = await knowledge();
         return json({
           viewer: "Dashboard",
           writable: true,
           sharedView: id,
           defaultFile: doc?.file, maxLength: doc?.maxLength,
           label: doc?.label, hint: doc?.hint,
-          views: [{ id, label }],
+          results: mode === "local" && Boolean(entry?.results),
+          views: [{ id, label }, ...sources.map(({ id, label, writable, revision, syncedAt, stale, unavailable }) =>
+            ({ id: "knowledge/" + id, label, writable, revision, syncedAt, stale, unavailable,
+              document: shared.knowledge?.find(item => item.id === id)?.document }))],
         });
       }
       const runs = await sql(
@@ -49,6 +57,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       return json({
         viewer: "Dashboard",
         writable: true,
+        results: mode === "local" && Boolean(entry?.results),
         views: [
           ...runs.map((r) => ({
             id: r.id,
@@ -66,6 +75,12 @@ export async function workspaceRequest(request: Request, agent: string) {
     if (!id) throw new DocumentError(400);
     const authorize = async () => {
       if (operator(request) !== mode) return null;
+      if (source !== undefined) {
+        const match = (await knowledge()).find(item => item.id === source);
+        if (!match?.root || !shared) return null;
+        return { agent, audience: shared.audience, author: "dashboard",
+          writable: match.writable, collectionRoot: match.root };
+      }
       let audience = shared?.id === id ? shared.audience : undefined;
       if (!shared && z.uuid().safeParse(id).success) {
         const [run] = await sql(
@@ -88,7 +103,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       throw new DocumentError(400);
     let result;
     if (
-      !doc && !write &&
+      source === undefined && !doc && !write &&
       !params.has("file") &&
       !params.get("q") &&
       !Number(params.get("offset"))
@@ -99,17 +114,26 @@ export async function workspaceRequest(request: Request, agent: string) {
       const body = await request.text();
       if (body.length > 6 * 1024 * 1024) throw new DocumentError(413);
       const input = JSON.parse(body);
+      if (restricted && input?.path !== restricted.file) throw new DocumentError(403);
+      if (restricted && input?.body?.length > restricted.maxLength) throw new DocumentError(413);
       if (doc && input?.path === doc.file && input?.body?.length > doc.maxLength) throw new DocumentError(413);
       result = await store.save(input);
     } else if (params.has("file")) {
+      if (restricted && params.get("file") !== restricted.file) throw new DocumentError(403);
       result = await store.read(params.get("file")!);
     } else {
-      result = await store.list({
+      let usage: { count: number; bytes: number } | undefined;
+      if (restricted && grant.writable) await store.initialize({[restricted.file]: ""});
+      const files = await store.list({
+        only: restricted?.file,
         query: params.get("q") ?? undefined,
         offset: Number(params.get("offset") ?? 0),
-      });
+      }, (count, bytes) => { usage = { count, bytes }; });
+      result = params.get("summary") === "1" ? { files, ...usage } : files;
     }
-    if (!(await authorize())) throw new DocumentError(403);
+    const current = await authorize();
+    if (!current || current.collectionRoot !== grant.collectionRoot || current.writable !== grant.writable)
+      throw new DocumentError(403);
     return json(result);
   } catch (error) {
     if (error instanceof DocumentError)

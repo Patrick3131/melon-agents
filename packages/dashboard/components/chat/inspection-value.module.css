@@ -1,0 +1,24 @@
+.value { min-width:0; margin-top:18px; }
+.value > header,.value dialog header { display:flex; align-items:center; gap:4px; margin-bottom:6px; min-height:30px; }
+.value header strong { margin-right:auto; font-size:14px; font-weight:600; }
+.value button { display:inline-flex; justify-content:center; align-items:center; padding:6px 8px; color:var(--muted); font-size:12px; border-radius:var(--control-radius); min-height:32px; }
+.value button.more,.value [role=status] button { color:var(--accent); margin-top:4px; }
+.value [role=status] { color:var(--muted); font-size:12px; }
+.content { min-width:0; overflow:visible; overflow-wrap:anywhere; font-size:14px; line-height:1.55; }
+.value .content pre { max-height:none; overflow:visible; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/20px var(--ui-mono); background:var(--soft); border-radius:6px; padding:12px; margin:0; }
+.value .content :global(.chat-markdown) { font-size:14px; max-width:100%; }
+.value .content :global(.chat-markdown) p { white-space:normal; }
+.value .content :global(.chat-markdown) + pre { margin-top:12px; }
+.value .content :global(.chat-table) { overflow:auto; max-width:100%; }
+.key { color:var(--accent); }
+.literal { color:var(--ink); }
+.value dialog { color:var(--ink); background:var(--card); padding:16px 24px 24px; width:min(96vw,84rem); max-width:96vw; max-height:92dvh; border:1px solid var(--border); border-radius:var(--panel-radius); margin:auto; }
+.value dialog::backdrop { background:rgb(0 0 0 / 40%); }
+.value dialog header { position:sticky; top:-16px; background:var(--card); padding-block:8px; }
+.value dialog .content { overflow:visible; }
+@media (max-width:720px) { .value button { min-width:40px; min-height:40px; } .value dialog { padding-inline:12px; } }
+
+.content[data-collapsed=true] { overflow:clip; }
+.content > div { display:flow-root; }
+.content > div > pre > code,.content > pre > code { display:block; font:inherit; white-space:inherit; overflow-wrap:anywhere; }
+.content[data-collapsed=true] > div > pre > code { overflow:clip; }

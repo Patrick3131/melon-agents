@@ -1,3 +1,4 @@
+import { later, seed, scripted, page, verifyDocs } from "./fixtures/adwatch-analysis.mjs";
 import { slackProgress } from "./fixtures/slack-progress.mjs";
 // Run with node deployment/tests/tracker-slack.mjs after building the backend.
 // Exercise both installed agents through Eve's signed webhook on loopback.
@@ -24,8 +25,16 @@ const user = "U12345678",
   bot = "UBOT12345",
   secret = "tracker-fixture-only",
   partnerSecret = "local-simulation-only";
-const root = "http://127.0.0.1:3335";
-const thread = String(Date.now() / 1000);
+const adwatch = process.argv.includes("--adwatch");
+const analysisTrial = adwatch && process.argv.includes("--analysis");
+const analysisReply = scripted();
+const liveAds = adwatch && process.argv.includes("--live-ads");
+const discoveryTrial = liveAds && process.argv.includes("--discover");
+const fixturePort = process.argv.find(arg => /^--port=[1-9]\d{3}$/.test(arg))?.slice(7) ??
+  (!liveAds ? "3335" : !analysisTrial ? "3336" : process.argv.includes("--strategy") ? "3339" :
+    process.argv.includes("--delegate") ? "3338" : "3337");
+const root = "http://127.0.0.1:" + fixturePort;
+let thread = String(Date.now() / 1000);
 const posts = [];
 const progress = slackProgress();
 let refusedEdit = false;
@@ -141,6 +150,32 @@ function respond({ messages, tools }) {
   const names = tools.map((t) => t.function.name);
   const text = JSON.stringify(messages);
   assert.doesNotMatch(text, /denied-marker|excluded-message/);
+  if (adwatch) {
+    if (analysisTrial) return analysisReply(messages, names);
+    assert.ok(names.includes("adwatch__results"), names.join(","));
+    assert.ok(!names.some((n) => n.startsWith("tracker__")));
+    if (scheduled) {
+      assert.ok(!names.some((n) => /ad_library|bash|write_file|read_file|workflow/.test(n)));
+      assert.doesNotMatch(JSON.stringify(messages), /Profile exported ads/);
+      assert.ok(names.includes("adwatch__no_reply"), names.join(","));
+      assert.ok(!names.some((n) => /adwatch__(manage|schedule|web_researcher|ad_analyst|ad_library)/.test(n)));
+      if (messages.at(-1).role !== "tool") return ["adwatch__focus", {}];
+      const result = JSON.parse(messages.at(-1).content);
+      if (result.body !== undefined) {
+        assert.equal(result.body, "staffing buyers");
+        assert.match(result.revision, /^[a-f0-9]{64}$/);
+        return ["adwatch__results", {}];
+      }
+      assert.equal(result.settings, undefined);
+      assert.equal(result.observed, 1);
+      return "One new ad observed.";
+    }
+    if (messages.at(-1).role !== "tool") return ["adwatch__results", {}];
+    const saved = JSON.parse(messages.at(-1).content);
+    assert.deepEqual(saved.settings.watches, []);
+    return text.includes("ad-followup") ? "No watches yet." : "Ad monitor ready.";
+  }
+  assert.doesNotMatch(text, /Profile exported ads/);
   if (report) {
     if (text.includes("create-report-fixture")) {
       assert.ok(names.includes("tracker__schedule"), names.join(","));
@@ -373,6 +408,10 @@ const simulator = createServer(async (req, res) => {
     assert.equal(params.get("message_ts"), thread);
     return res.end(JSON.stringify({ ok: true, channel: tracker }));
   }
+  if (analysisTrial && req.url === "/v1/ad-library/search") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify(page));
+  }
   if (req.url === "/v1/web-answer") {
     webLookups++;
     res.writeHead(200, { "content-type": "application/json" });
@@ -479,7 +518,7 @@ async function send(
     createHmac("sha256", key)
       .update("v0:" + timestamp + ":" + body)
       .digest("hex");
-  return fetch(root + (partnerApp ? "/eve/v1/slack" : "/eve/v1/slack/tracker"), {
+  return fetch(root + (adwatch ? "/eve/v1/slack/adwatch" : partnerApp ? "/eve/v1/slack" : "/eve/v1/slack/tracker"), {
     method: "POST",
     body,
     headers: {
@@ -520,7 +559,7 @@ try {
     OPENAI_COMPATIBLE_MODEL: "fixture",
     OPENAI_COMPATIBLE_CONTEXT_WINDOW: "256000",
     OPENAI_COMPATIBLE_API_KEY: "fixture",
-    PORT: "3335",
+    PORT: fixturePort,
     WORKFLOW_LOCAL_BASE_URL: root,
     NODE_OPTIONS: localRecoveryOptions({}),
     WORKFLOW_LOCAL_DATA_DIR: work,
@@ -530,6 +569,13 @@ try {
     PARTNER_SLACK_TEAM: team,
     PARTNER_SLACK_CHANNELS: partner,
     PARTNER_SLACK_USERS: user,
+    ...(adwatch ? {
+      ADWATCH_SLACK_TEAM: team,
+      ADWATCH_SLACK_CHANNELS: tracker,
+      ADWATCH_SLACK_SIGNING_SECRET: "adwatch-fixture-only",
+      ADWATCH_SLACK_BOT_TOKEN: "xoxb-adwatch-fixture",
+      ADWATCH_SIMULATOR_PORT: port,
+    } : {}),
     TRACKER_SLACK_TEAM: team,
     TRACKER_SLACK_CHANNELS: tracker + "," + other,
     TRACKER_SLACK_NOTIFY_CHANNEL: tracker,
@@ -537,12 +583,44 @@ try {
     TRACKER_SLACK_SIGNING_SECRET: secret,
     TRACKER_SIMULATOR_PORT: port,
   };
+  if (analysisTrial) seed(work, team);
+  if (discoveryTrial) {
+    for (const k of ["MELON_CRAWL_URL", "WEB_TOOLS_PROVIDER", "CRAWL4AI_API_TOKEN", "AD_LIBRARY_PROVIDER"])
+      if (process.env[k]) env[k] = process.env[k];
+    assert.ok(process.env.MELON_CRAWL_URL, "Missing web provider");
+  }
+  if (liveAds) {
+    const keys = ["OPENAI_COMPATIBLE_BASE_URL", "OPENAI_COMPATIBLE_MODEL", "OPENAI_COMPATIBLE_API_KEY"];
+    if (!analysisTrial) keys.push("DISCOVERY_BASE_URL");
+    for (const k of keys) {
+      assert.ok(process.env[k], k);
+      env[k] = process.env[k];
+    }
+  }
   if (report) {
     env.MONID_API_KEY = "fixture-only";
     env.TRACKER_MOCK_CLOCK = "create";
     env.NODE_OPTIONS += " --import=" + new URL("./tracker-clock.mjs", import.meta.url).href;
   }
-  if (scheduled) {
+  if (adwatch && scheduled) {
+    env.MONID_API_KEY = "fixture-only";
+    env.TRACKER_MOCK_CLOCK = "1";
+    env.NODE_OPTIONS += " --import=" + new URL("./tracker-clock.mjs", import.meta.url).href;
+    const db = new DatabaseSync(join(work, "workbench.sqlite"));
+    db.exec("CREATE TABLE adwatch_data (scope TEXT, id TEXT, body TEXT, stamp BIGINT, lease TEXT, expires BIGINT DEFAULT 0, PRIMARY KEY(scope,id))");
+    const save = db.prepare("INSERT INTO adwatch_data(scope,id,body,stamp) VALUES (?, ?, ?, 0)");
+    const next = Date.parse("2026-01-15T06:00:00Z");
+    const id = "scheduled-" + next;
+    save.run("adwatch:"+team, "focus", JSON.stringify({body:"staffing buyers",revision:2}));
+    save.run("adwatch:"+team, "settings", JSON.stringify({
+      revision: 1, country: "US", watches: [{platform:"meta",kind:"keyword",value:"CRM"}],
+      destination:tracker, schedule:{next,cron:"0 7 * * *",timezone:"Europe/Berlin"}
+    }));
+    save.run("adwatch:"+team, "run:"+id, JSON.stringify({
+      id, coverage:[], ads:[], alerts:[], candidates:[], changes:[{kind:"observed",after:{id:"42",fields:{headline:"Import for free"}}}]
+    }));
+    db.close();
+  } else if (scheduled) {
     env.TRACKER_MOCK_CLOCK = "1";
     const db = new DatabaseSync(join(work, "workbench.sqlite"));
     db.exec(
@@ -604,7 +682,87 @@ try {
     assert.deepEqual(activity.agents[0].assignments, []);
     assert.ok(activity.agents[0].tools.length);
   }
-  if (baseline) {
+  async function restartOffline() {
+    child.kill("SIGTERM");
+    await once(child, "exit");
+    if (!liveAds) later(work);
+    env.DISCOVERY_BASE_URL = "";
+    thread = String(Date.now() / 1000);
+    child = spawn(process.execPath, [...app.args, "--port", env.PORT], {
+      cwd: app.cwd,
+      env,
+      stdio: "inherit",
+    });
+    for (let i = 0; i < 80; i++) {
+      if (await fetch(root + "/api/catalog").then(r => r.ok, () => false)) return;
+      await delay(250);
+    }
+    assert.fail("Offline fixture failed to restart");
+  }
+  if (analysisTrial && liveAds && process.argv.includes("--strategy")) {
+    const { prepareStrategy } = await import("./fixtures/adwatch-analysis.mjs");
+    await prepareStrategy(root);
+    await restartOffline();
+  }
+  if (analysisTrial && !liveAds) {
+    const ask = async (text, i, reply) => {
+      assert.ok((await send(tracker, text, user, randomUUID(), "adwatch-fixture-only", false, reply)).ok);
+      await expectPost(child, i, tracker, i ? /Report reopened/ : /Comparison saved/);
+    };
+    await ask("Explore staffing and compare before and after", 0, false);
+    assert.equal(webLookups, 1);
+    await verifyDocs(root);
+    await restartOffline();
+    await ask("Read saved report", 1, false);
+    console.log("Verified fresh exploration, 1000 exported rows, script, stale save rejection and restart.");
+  } else if (liveAds) {
+    const { smoke } = analysisTrial
+      ? await import("./fixtures/adwatch-analysis.mjs")
+      : discoveryTrial
+        ? await import("./fixtures/adwatch-discover.mjs")
+        : await import("./fixtures/adwatch-live.mjs");
+    await smoke(work, root, async (text, index) => {
+      const first = posts.length;
+      assert.ok((await send(tracker, text, user, randomUUID(), "adwatch-fixture-only", false, index > 0)).ok);
+      const limit = discoveryTrial || analysisTrial ? 3600 : 1800;
+      // Eve can deliver a progress reply while an independent research task is still running.
+      let seen = first;
+      for (let i = 0; i < limit && child.exitCode === null; i++) {
+        await delay(250);
+        if (posts.length === seen) continue;
+        seen = posts.length;
+        const post = posts.at(-1);
+        assert.equal(post.token, "Bearer xoxb-adwatch-fixture");
+        if (discoveryTrial && !index) {
+          const report = await fetch(root + "/api/workspaces/competitor-ad-monitor?view=shared&file=discovery.md", {
+            headers: { origin: root, "x-melon-workbench": "dashboard" },
+          });
+          if (!report.ok) {
+            console.log("Interim reply before report", post.markdown_text || post.text);
+            continue;
+          }
+        }
+        return post.markdown_text || post.text;
+      }
+      assert.fail("Missing completed response");
+    });
+  } else if (adwatch && scheduled) {
+    for (let i = 0; i < 120 && !posts.length && !failure; i++) await delay(250);
+    if (failure) throw failure;
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].channel, tracker);
+    assert.match(JSON.stringify(posts[0]), /One new ad observed/);
+    console.log("Verified restricted ad monitor digest after restart.");
+  } else if (adwatch) {
+    const key = "adwatch-fixture-only";
+    assert.equal((await send(tracker, "denied-marker")).ok, false);
+    assert.ok((await send(tracker, "check ads", user, randomUUID(), key)).ok);
+    await expectPost(child, 0, tracker, /Ad monitor ready/);
+    assert.ok((await send(tracker, "ad-followup", user, randomUUID(), key, false, true)).ok);
+    await expectPost(child, 1, tracker, /No watches yet/);
+    assert.ok(posts.every((post) => post.token === "Bearer xoxb-adwatch-fixture"));
+    console.log("Verified signed ad monitor mention, unmentioned reply and isolated tools.");
+  } else if (baseline) {
     const catalog = await fetch(root + "/api/catalog").then((r) => r.json());
     const def = catalog.find((d) => d.id === "linkedin-competitor-tracker");
     assert.equal(def.channelOnly.channel, "Slack");

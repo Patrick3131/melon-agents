@@ -100,3 +100,18 @@ test("multi-page previews keep saved evidence available without repeating full p
     assert.ok(read.rows[0].excerpt.includes("Marketing office " + i));
   }
 });
+
+test("Eve receives one copy of page text and can continue a saved read", async () => {
+  const { melonWebTools } = await import("../src/research-web");
+  const tools = melonWebTools(config);
+  const text = "verified passage ".repeat(1000);
+  const nextCall = { path: "saved.md", charOffset: text.length };
+  for (const name of ["crawl", "crawl_read"]) {
+    const evidence = { ranges: [{ text }], nextCall };
+    const tool = tools[name] as unknown as { toModelOutput: (raw: unknown) => unknown };
+    const raw = { text, evidence };
+    assert.deepEqual(await tool.toModelOutput(raw), { type: "json", value: { text, nextCall } });
+    assert.equal(raw.evidence.ranges[0].text, text);
+    assert.deepEqual(await tool.toModelOutput({ text, evidence: {} }), { type: "text", value: text });
+  }
+});

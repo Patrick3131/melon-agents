@@ -1,4 +1,5 @@
 "use client";
+import { InspectionValue } from "./inspection-value";
 import { ChatLoading } from "./chat-loading";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -214,7 +215,7 @@ function FailureDetail({ failure }: { failure: Failure }) {
   );
 }
 
-function ToolDetail({ tool }: { tool: ToolInspection }) {
+function ToolDetail({ tool, conversation }: { tool: ToolInspection; conversation?: string }) {
   return (
     <div className={styles.payload}>
       <h3>{tool.label ?? name(tool.name)}</h3>
@@ -228,21 +229,14 @@ function ToolDetail({ tool }: { tool: ToolInspection }) {
           .join(" · ")}
       </small>
       {tool.failure && <FailureDetail failure={tool.failure} />}
-      {tool.request && (
-        <>
-          <h4>Input</h4>
-          <pre>{tool.request}</pre>
-        </>
-      )}
-      {tool.result && (
-        <>
-          <h4>Result preview</h4>
-          <pre>{tool.result}</pre>
-        </>
-      )}
-      {!tool.failure && !tool.request && !tool.result && (
-        <p>{tool.status === "running" ? "Waiting for tool details…" : "No visible input or result."}</p>
-      )}
+      <InspectionValue title="Input" lines={8} conversation={conversation} markdown={false}
+        text={tool.request} detail={tool.requestDetail}
+        notice={tool.inputNotice ?? (!tool.request?.trim() ? "No input recorded." : undefined)} />
+      <InspectionValue title="Output" lines={12} conversation={conversation}
+        text={tool.result} detail={tool.resultDetail}
+        notice={tool.outputNotice ?? (tool.result?.trim() ? undefined :
+          tool.status === "running" ? "Waiting for output…" :
+          tool.status === "failed" ? "The call failed." : "No output recorded.")} />
     </div>
   );
 }
@@ -414,8 +408,9 @@ function matches(agent: AgentInspection, query: string) {
 }
 
 export function ActivityInspector({
-  report,
+  report, conversation,
 }: {
+  conversation?: string;
   report: ActivityInspection;
 }) {
   const [filter, setFilter] = useState("");
@@ -466,7 +461,7 @@ export function ActivityInspector({
       data-open={!!selected}
       aria-label="Session activity"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && selected) {
+        if (e.key === "Escape" && selected && !(e.target as HTMLElement).closest("dialog")) {
           e.stopPropagation();
           close();
         }
@@ -561,7 +556,7 @@ export function ActivityInspector({
                     <strong>{title || role}</strong>
                     <small>
                       {[
-                        title && role,
+                        title && title.toLowerCase() !== role.toLowerCase() && role,
                         count(tools.length, "tool call"),
                         !own
                           ? tools[0].item.label ?? name(tools[0].item.name)
@@ -641,7 +636,7 @@ export function ActivityInspector({
           </div>
           <div className={styles.title}>
             <h2>{showSummary ? "Tokens and context" : agentTitle}</h2>
-            {!showSummary && agent.assignments[0]?.title && (
+            {!showSummary && agent.assignments[0]?.title && agentTitle.toLowerCase() !== name(agent.name).toLowerCase() && (
               <small>{name(agent.name)}</small>
             )}
           </div>
@@ -695,7 +690,7 @@ export function ActivityInspector({
               <FailureDetail failure={agent.failure} />
             )}
             {current ? (
-              <ToolDetail tool={current.item} />
+              <ToolDetail tool={current.item} conversation={conversation} />
             ) : showSummary || selection.view === "usage" ? (
               agent.metrics ? (
                 <UsageDetails
@@ -729,18 +724,30 @@ export function ActivityInspector({
                     : "No assignment recorded yet."}
                 </p>
               ) : (
-                agent.assignments.map((task, i) => (
-                  <div className={styles.assignment} key={i}>
-                    {task.question && (
-                      <>
-                        <h3>Assignment</h3>
-                        <p>{task.question}</p>
-                      </>
-                    )}
-                    <h3>Findings</h3>
-                    <p>{task.answer || "No findings recorded yet."}</p>
-                  </div>
-                ))
+                <>
+                  {agent.description && <div className={styles.assignment}>
+                    <InspectionValue title="Role" text={agent.description} lines={3} />
+                  </div>}
+                  {agent.assignments.map((task, i) => {
+                    const caller = task.caller ? name(task.caller) : "Caller unknown";
+                    const recipient = name(agent.name);
+                    return <div className={styles.assignment} key={i}>
+                      <small>{caller} → {recipient}{task.start && " · " + new Date(task.start).toLocaleTimeString()}</small>
+                      <InspectionValue title="Assignment" text={task.question} lines={6}
+                        detail={task.questionDetail} conversation={conversation}
+                        notice={task.question ? undefined : "No assignment text recorded."} />
+                      <small>{recipient} → {caller}{task.end && " · " + new Date(task.end).toLocaleTimeString()}</small>
+                      <InspectionValue title="Response" text={task.answer} lines={12}
+                        detail={task.answerDetail} conversation={conversation}
+                        notice={task.notice ?? (!task.answer ? "No response recorded." : undefined)} />
+                      {task.original && <details>
+                        <summary>Original delegation details</summary>
+                        <InspectionValue title="Delivered message" text={task.original} lines={6}
+                          markdown={false} detail={task.originalDetail} conversation={conversation} />
+                      </details>}
+                    </div>;
+                  })}
+                </>
               )
             ) : (
               <p>
@@ -765,6 +772,6 @@ export function ChannelActivity({ id, optional }: { id: string; optional?: boole
     {error && <p role="alert">Activity unavailable.{" "}
       <button className="retry" onClick={() => void refetch()}>Retry</button>
     </p>}
-    {data ? <ActivityInspector report={data} /> : !error && <ChatLoading>Loading activity…</ChatLoading>}
+    {data ? <ActivityInspector key={id} report={data} conversation={id} /> : !error && <ChatLoading>Loading activity…</ChatLoading>}
   </>;
 }

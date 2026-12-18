@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
+import { accessForRole, ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -123,4 +123,33 @@ test("role model labels distinguish inherited models from explicit choices", () 
   assert.equal(render("lead"), "lead (inherited)");
   assert.equal(render("lead", "specialist"), "specialist");
   assert.equal(render("lead", "lead"), "lead");
+});
+
+test("the Skills tab follows the roles with published guides", () => {
+  const agent = {
+    ...def,
+    skillBundles: [{
+      name: "Translate",
+      description: "Use a glossary",
+      guides: { translator: "Check terminology" },
+      files: { "scripts/check.sh": "echo OK" },
+    }],
+  };
+  const [editor, translator] = agent.roles!;
+  assert.ok(rolePanels(agent, translator).includes("Skills"));
+  assert.ok(!rolePanels(agent, editor).includes("Skills"));
+  assert.equal(tabHash("Skills"), "#skills");
+  assert.equal(tabHash("Skills", translator), "#role/translator/skills");
+});
+
+test("Access follows declared actor IDs independently of tools and role labels", () => {
+  const [editor, translator] = def.roles!;
+  const grant = {actor: editor.id, resource: "Notes", actions: "Read", scope: "Team", status: ""};
+  const agent = {...def, access: [grant, {...grant, actor: translator.name}]};
+  assert.deepEqual(accessForRole(agent), agent.access);
+  assert.deepEqual(accessForRole(agent, editor.id), [grant]);
+  assert.ok(rolePanels(agent, editor).includes("Access"));
+  assert.ok(!rolePanels(agent, translator).includes("Access"));
+  assert.ok(!rolePanels(def, editor).includes("Access"));
+  assert.equal(tabHash("Access", editor), "#role/editor/access");
 });

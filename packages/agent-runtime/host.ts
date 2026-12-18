@@ -15,11 +15,30 @@ export type WorkspaceFiles = {
   save(input: {path: string; parent: string | null; body: string}): Promise<{body: string; revision: string}>;
 };
 
+export type KnowledgeCaller =
+  | { kind: "dashboard"; mode: "local" | "private" }
+  | { kind: "agent"; session: Session; author: string; audience: string };
+
+export type KnowledgeSource = {
+  /** Optional dashboard restriction for a single protected document. */
+  document?: { file: string; maxLength: number };
+  id: string;
+  label: string;
+  access(caller: KnowledgeCaller): "read" | "write" | null;
+  // Resolve only after authorization. Snapshots can never accept local edits.
+  open(): KnowledgeStorage | Promise<KnowledgeStorage>;
+};
+type KnowledgeStorage =
+  | { kind: "local"; root: string }
+  | { kind: "snapshot"; root: string; revision: string; syncedAt: string; stale?: boolean };
+
 export type Installation = {
   agent: Agent;
   scheduleTool?: string;
   scheduling?: Agent["definition"]["scheduling"];
-  results?: (sql: Query) => Promise<ResultTable[]>;
+  results?: (sql: Query, files?: {
+    list(directory: string): Promise<string[]>;
+  }) => Promise<ResultTable[]>;
   status?: (sql: Query) => Promise<AgentStatus>;
   slack?: () => {
     team?: string;
@@ -29,8 +48,10 @@ export type Installation = {
     appToken?: string;
     users: string[] | "channel";
     channels?: string[];
+    /** Limit named users to listed channels as well as permitted DMs. */
+    restrictChannels?: boolean;
     simulator?: string;
-    dms?: boolean;
+    dms?: boolean | "only";
     digest?: boolean;
     threadHistory?: boolean;
   };
@@ -50,6 +71,8 @@ export type Installation = {
   };
   sharedWorkspace?: {
     id: string; label: string; audience: string;
+    knowledge?: readonly KnowledgeSource[];
+    defaults?: () => Record<string, string>;
     document?: {file: string; label: string; hint: string; maxLength: number};
   };
   authenticate?: AuthFn<Request>;

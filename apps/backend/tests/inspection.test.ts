@@ -227,3 +227,98 @@ test("running calls show supplied parameters without registering tools or fields
   const restricted = { ...channel, tool: () => ({ summary: "Restricted details" }) };
   assert.equal(toolDetails("restricted", input, undefined, restricted)?.request, undefined);
 });
+
+test("ad library diagnostics recover safe SDK errors from Eve", async () => {
+  const { inspectFailure } = await import("@melon/agent-contract");
+  const code = "ACTION_RESULT_FAILED";
+  const id = "250bc38a-8a23-4ce3-b29f-474e1a204c4a";
+  const prefix = "AdLibraryClientError: Ad library request failed (invalid_request).";
+  const message = prefix + " LinkedIn end_date must be before today (UTC). Use 2026-12-16 or earlier. Request: " + id + ".";
+  assert.deepEqual(inspectFailure({ code, message }), {
+    reason: "LinkedIn end_date must be before today (UTC).",
+    hint: "Use 2026-12-16 or earlier.",
+    code: "INVALID_REQUEST",
+    id,
+  });
+  assert.match(inspectFailure({ code, message: prefix }).reason, /rejected/);
+  assert.ok(!JSON.stringify(inspectFailure({ code, message: prefix + " Invalid value for secret." })).includes("secret"));
+});
+
+test("unknown tool outputs retain JSON, Markdown and falsy values without private fields", () => {
+  const result = toolPreview("future", {}, {
+    text: "**Result**", details: [false, 0, null, { access_token: "private" }],
+    evidence: { url: "https://example.org/?api_key=private", message: "OK" },
+    reasoning: "private", prompt: "private",
+  }).result!;
+  assert.doesNotMatch(result, /private/);
+  assert.deepEqual(JSON.parse(result).details.slice(0, 3), [false, 0, null]);
+  assert.equal(JSON.parse(result).text, "**Result**");
+  assert.equal(toolPreview("future", {}, "some text").result, "some text");
+  assert.equal(toolPreview("future", {}, false).result, "false");
+  assert.equal(toolPreview("future", {}, null).result, "null");
+  assert.equal(toolPreview("future", {}, undefined).result, undefined);
+});
+
+test("inspection pages are bound to available redacted content, including long assignments", async () => {
+  const { activityContent } = await import("../src/activity-content");
+  const body = "🟢".repeat(68000) + " end";
+  const result = toolPreview("new", {}, { text: body, token: "private" }).result!;
+  const report = () => ({ agents: [{
+    name: "test", status: "completed", assignments: [{ answer: body, question: body, original: body }],
+    tools: [{ name: "new", status: "completed", result }],
+  }] });
+  const url = new URL("https://test.invalid/");
+  const initial = activityContent(report(), url);
+  assert.ok(initial && "agents" in initial);
+  const tool = initial.agents[0].tools[0];
+  assert.equal(tool.result?.length, 2400);
+  assert.equal(tool.resultDetail?.lead, body.slice(0, 2400));
+  assert.equal(initial.agents[0].assignments[0].answer?.length, 4000);
+  url.searchParams.set("detail", tool.resultDetail!.key);
+  let value = tool.result!;
+  while (value.length < result.length) {
+    url.searchParams.set("offset", String(value.length));
+    const page = activityContent(report(), url);
+    assert.ok(page && "text" in page && page.text.length <= 65536);
+    value += page.text;
+  }
+  assert.equal(value, result);
+  assert.doesNotMatch(value, /private/);
+  assert.equal(activityContent({ agents: [] }, url), undefined);
+  url.searchParams.set("offset", "-1");
+  assert.equal(activityContent(report(), url), undefined);
+});
+
+test("Eve child deliveries attribute follow-ups without guessing from prompt wording", async () => {
+  const { emptySessionView, foldEvents } = await import("eve/events");
+  const { delegatedTurns } = await import("@melon/agent-contract/eve-events");
+  function view(facts: { type: string; data: object; scope?: object }[]) {
+    const events = facts.map((fact, line) => ({
+      ...fact, meta: { position: { line, index: 0 }, at: "2026-12-17T23:00:00Z", endOfLine: true },
+    }));
+    return foldEvents(emptySessionView(), events);
+  }
+  const questions = ["Review **A**", "Check B"];
+  const parent = view(questions.flatMap((message, i) => [
+    { type: "call.requested", data: { callId: "c" + i, owner: { turnId: "parent" },
+      capability: { kind: "agent", name: "research" }, input: { message } } },
+    ...(!i ? [{ type: "child.opened", data: { sessionId: "child", owner: { callId: "c0" }, name: "research", stream: "local" } }] : []),
+    { type: "child.sent", data: { sessionId: "child", callId: "c" + i, childDeliveryId: "d" + i } },
+  ]));
+  const child = view(questions.flatMap((_, i) => {
+    const turnId = "t" + i, deliveryId = "d" + i, partId = "p" + i;
+    return [
+      { type: "delivery.admitted", data: { deliveryId } },
+      { type: "turn.started", data: { turnId, cause: { deliveryId }, follows: i ? "t0" : null } },
+      { type: "delivery.consumed", data: { deliveryId, turnId, parts: [{ kind: "text", text: "Envelope " + i }] } },
+      { type: "content.completed", scope: { turnId }, data: { partId, kind: "text", phase: "reply", value: "Answer " + i } },
+      { type: "turn.settled", data: { turnId, outcome: "completed", reply: [partId] } },
+    ];
+  }));
+  const items = delegatedTurns(child, parent, "child", "Lead", (q, r) => assignment("research", q, r));
+  assert.deepEqual(items.map(item => item.question), questions);
+  assert.deepEqual(items.map(item => item.original), ["Envelope 0", "Envelope 1"]);
+  assert.deepEqual(items.map(item => item.answer), ["Answer 0", "Answer 1"]);
+  assert.ok(items.every(item => item.caller === "Lead"));
+  assert.deepEqual(delegatedTurns(child, parent, "child", "Lead", () => undefined), []);
+});

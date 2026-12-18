@@ -3,7 +3,7 @@ import { customProvider, gateway, wrapLanguageModel } from "ai";
 import { createHash, randomUUID } from "node:crypto";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { defineDynamic } from "eve/models";
-import { codexEffort, compatibleEffort, contextWindowTokens, hasGatewayCredentials, openAICompatibleConfig } from "./config";
+import { codexWindow, codexEffort, compatibleEffort, contextWindowTokens, hasGatewayCredentials, openAICompatibleConfig } from "./config";
 
 const gatewayModel = "openai/gpt-4.1-mini";
 export function selectedModelId() {
@@ -17,7 +17,7 @@ export function delegatedModel(parent: string, override?: string) {
 
 export function selectModel(sessionId: string, override?: string) {
   if (override?.startsWith("codex/")) {
-    return { model: codexModel(override.slice("codex/".length), codexEffort()) };
+    return { model: codexModel(override.slice("codex/".length), codexEffort()), modelContextWindowTokens: codexWindow() };
   }
   const config = openAICompatibleConfig();
   if (!config) return override ?? gatewayModel;
@@ -29,7 +29,7 @@ export function selectModel(sessionId: string, override?: string) {
   };
 }
 
-function compatibleModel(config: NonNullable<ReturnType<typeof openAICompatibleConfig>>, sessionId?: string) {
+function compatibleModel(config: NonNullable<ReturnType<typeof openAICompatibleConfig>>, sessionId?: string, summary = false) {
   const model = createOpenAICompatible({
     name: "openai-compatible",
     baseURL: config.baseURL,
@@ -44,7 +44,7 @@ function compatibleModel(config: NonNullable<ReturnType<typeof openAICompatibleC
     middleware: {
       specificationVersion: "v4",
       async transformParams({ params }) {
-        const effort = compatibleEffort();
+        const effort = summary ? "low" : compatibleEffort();
         const conversation = params.providerOptions?.gateway?.sessionId;
         const id = sessionId ?? (typeof conversation === "string" ? conversation : randomUUID());
         const headers = {
@@ -64,17 +64,34 @@ function compatibleModel(config: NonNullable<ReturnType<typeof openAICompatibleC
   });
 }
 
-// Dynamic Eve subagents accept a model ID only. Resolve that ID through the
-// AI SDK in this deployment, without redirecting unrelated Gateway models.
+// Durable Eve subagents can only save model IDs. Register a separate
+// OpenCode binding so summary calls do not inherit maximum reasoning effort.
+function summaryId(config: NonNullable<ReturnType<typeof openAICompatibleConfig>>) {
+  if (new URL(config.baseURL).origin === "https://opencode.ai" && config.modelId.startsWith("deepseek-v4"))
+    return "melon-summary/" + config.modelId;
+}
+
+export function webCompaction(model: string) {
+  const config = openAICompatibleConfig();
+  if (!config || model !== "openai-compatible/" + config.modelId) return {};
+  const id = summaryId(config);
+  return id ? { compaction: { model: id, modelContextWindowTokens: contextWindowTokens() } } : {};
+}
+
+// Resolve dynamic subagent IDs without redirecting unrelated Gateway models.
 export function configureProvider(overrides: (string | undefined)[] = []) {
   const config = openAICompatibleConfig();
   if (!config) return;
   const ids = new Set([config.modelId, ...overrides.filter((id): id is string => !!id && !id.startsWith("codex/"))]);
+  const summary = summaryId(config);
   const sdk = globalThis as typeof globalThis & { AI_SDK_DEFAULT_PROVIDER?: typeof gateway };
   Object.assign(sdk, { AI_SDK_DEFAULT_PROVIDER: customProvider({
-    languageModels: Object.fromEntries([...ids].map(modelId => [
-      "openai-compatible/" + modelId, compatibleModel({ ...config, modelId }),
-    ])),
+    languageModels: {
+      ...Object.fromEntries([...ids].map(modelId => [
+        "openai-compatible/" + modelId, compatibleModel({ ...config, modelId }),
+      ])),
+      ...(summary && { [summary]: compatibleModel(config, undefined, true) }),
+    },
     fallbackProvider: sdk.AI_SDK_DEFAULT_PROVIDER ?? gateway,
   }) });
 }
@@ -87,7 +104,15 @@ export function checkModel() {
 }
 
 export function configuredWindow(modelId?: string) {
+  if (modelId?.startsWith("codex/")) return codexWindow();
   const config = openAICompatibleConfig();
   if (config && (modelId === config.modelId || modelId === "openai-compatible/" + config.modelId))
     return contextWindowTokens();
+}
+
+// A delegate on a different provider cannot inherit the lead's context budget.
+export function delegatedSelection(parent: string, override?: string) {
+  const model = delegatedModel(parent, override);
+  const tokens = configuredWindow(model);
+  return { model, ...(tokens && { modelContextWindowTokens: tokens }) };
 }

@@ -63,7 +63,9 @@ export function catalogEntry(definition: Definition, entry: Installation, local:
     }),
     ...(entry.sharedWorkspace && { workspace: true, sharedWorkspace: true }),
     hasStatus: !!entry.status,
-    scheduling: local && entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
+    scheduling: !local ? undefined
+      : entry.scheduling?.state === "checks_only" ? (entry.status ? entry.scheduling : undefined)
+      : entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
     hasResults: local && !!entry.results,
     dashboardChat: local && !!entry.conversations?.dashboardChat,
   };

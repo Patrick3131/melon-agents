@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "paths": { "@melon/competitor-ad-monitor": ["./agent/extension.ts"] } },
+  "include": ["**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["dist", "node_modules", ".eve", ".next/cache"]
+}

@@ -310,3 +310,114 @@ test("one live shell selects the granted directory for each call and shadows old
   assert.equal((await run("a", "rm documents/two.md")).exitCode, 0);
   assert.deepEqual(await a.list(), []);
 });
+
+test("knowledge grants follow each shell call, including mixed reader and editor mounts", async () => {
+  const { Bash, InMemoryFs } = await import("just-bash");
+  const { mountDocuments, withDocuments } = await import("@melon/agent-runtime/document-mount");
+  const { directoryFor } = await import("../../apps/backend/src/workspace/documents");
+  const fs = await mountDocuments({
+    justBash: await import("just-bash"), defaultFilesystem: new InMemoryFs(),
+    resolveProjectPath: path => path, storagePath: dir,
+  });
+  const shell = new Bash({ fs, cwd: "/workspace" });
+  const sources = ["reference", "team"].map(id => ({
+    id, root: directoryFor({ ...grant, audience: id }), writable: id === "team",
+  }));
+  for (const { id } of sources)
+    await bind(grant.agent, id).save({ path: "facts.md", parent: null, body: "evidence-" + id });
+  const run = (command: string, allowed = sources) =>
+    withDocuments(directoryFor(grant), () => shell.exec(command), allowed, false);
+  assert.match((await run("ls knowledge")).stdout, /reference/);
+  assert.match((await run("grep -r evidence knowledge")).stdout, /evidence-reference/);
+  assert.equal((await run("cat knowledge/reference/facts.md")).stdout, "evidence-reference");
+  assert.equal((await run("echo saved > knowledge/team/edit.md")).exitCode, 0);
+  assert.equal((await bind(grant.agent, "team").read("edit.md")).body, "saved\n");
+  for (const command of [
+    "echo no > documents/no.md",
+    "echo no >> knowledge/reference/facts.md",
+    "rm knowledge/reference/facts.md",
+    "mv knowledge/reference/facts.md knowledge/team/copy.md",
+    "mv knowledge/team/edit.md knowledge/reference/facts.md",
+    "ln -s /etc/passwd knowledge/team/link",
+    "echo no > knowledge/team/../reference/facts.md",
+  ]) {
+    const result = await run(command).catch(error => {
+      assert.match(error.message, /EROFS/);
+      return { exitCode: 1 };
+    });
+    assert.notEqual(result.exitCode, 0, command);
+  }
+  assert.equal((await bind(grant.agent, "reference").read("facts.md")).body, "evidence-reference");
+  assert.equal((await run("ls knowledge", [])).stdout, "");
+  assert.notEqual((await run("cat knowledge/team/edit.md", [])).exitCode, 0);
+});
+
+test("the dashboard and Eve resolve the same authorized sources, without exposing roots", async t => {
+  const { installations } = await import("../../apps/backend/src/installation");
+  const { workspaceRequest } = await import("../../apps/backend/src/workspace/api");
+  const { workspaceGrant } = await import("../../apps/backend/src/workspace/access");
+  const { directoryFor } = await import("../../apps/backend/src/workspace/documents");
+  const { mounted, collections } = await import("../../apps/backend/src/workspace/knowledge");
+  const { mkdirSync } = await import("node:fs");
+  const root = directoryFor({ ...grant, audience: "shared-source" });
+  mkdirSync(root, { recursive: true });
+  const origin = "http://localhost:3211";
+  process.env.MELON_WORKBENCH = "local";
+  const request = (agent: string, query = "", input?: object) =>
+    workspaceRequest(new Request(origin + "/api/workspaces/" + agent + "?" + query, {
+      method: input ? "POST" : "GET",
+      headers: { origin, "content-type": "application/json", "x-melon-workbench": "dashboard" },
+      body: input ? JSON.stringify(input) : undefined,
+    }), agent);
+  const initial = installations.length;
+  t.after(() => { installations.splice(initial); });
+  for (const id of ["editor", "reader", "hidden"] as const) {
+    const base = installations[0];
+    installations.push({
+      agent: { ...base.agent, definition: { ...base.agent.definition, id } },
+      access: session => session.id === id ? grant : null,
+      sharedWorkspace: {
+        id: "shared", audience: grant.audience, label: "Fixture",
+        knowledge: [{
+          id: "library", label: "Library",
+          access: caller => id === "hidden" || (caller.kind === "agent" && !!caller.session.parent)
+            ? null : id === "editor" ? "write" : "read",
+          open: () => ({ kind: "local", root }),
+        }, {
+          id: "snapshot", label: "Snapshot", access: () => "write",
+          open: () => ({ kind: "snapshot", root: dir + "/reference-fixture", revision: "123", syncedAt: "2026-01-01" }),
+        }, {
+          id: "missing", label: "Missing", access: () => "read",
+          open() { throw Error("private-path"); },
+        }],
+      },
+    });
+  }
+  mkdirSync(dir + "/reference-fixture");
+  const view = "view=knowledge/library";
+  const file = { path: "project.md", body: "unique fact", parent: null };
+  assert.equal((await request("editor", view, file)).status, 200);
+  assert.equal((await request("reader", view, file)).status, 403);
+  assert.equal((await request("editor", "view=knowledge/snapshot", file)).status, 403);
+  assert.equal((await request("hidden", view + "&q=unique")).status, 403);
+  const metadata = await (await request("hidden")).text();
+  assert.ok(!metadata.includes(root));
+  assert.doesNotMatch(metadata, /Library|private-path/);
+  assert.match(metadata, /"unavailable":true/);
+  assert.deepEqual(await (await request("reader", view + "&q=unique")).json(), [{path: file.path}]);
+  const saved = await (await request("reader", view + "&file=project.md")).json();
+  assert.equal(saved.body, file.body);
+  const principal = { authenticator: "fixture", attributes: {}, principalType: "user" as const, principalId: "test" };
+  for (const id of ["editor","reader","hidden"]) {
+    const current = await workspaceGrant({ id, auth: { current: principal, initiator: principal } });
+    const library = mounted(current?.knowledge).find(s => s.id === "library");
+    assert.equal(library?.writable, id === "hidden" ? undefined : id === "editor");
+    if (library) {
+      const bound = documents(async () => ({ ...grant, collectionRoot: library.root, writable: library.writable }));
+      assert.equal((await bound.read(file.path)).body, file.body);
+    }
+  }
+  const sources = installations[initial].sharedWorkspace!.knowledge!;
+  await assert.rejects(collections([...sources, sources[0]], {kind:"dashboard", mode:"local"}), /Invalid/);
+  await assert.rejects(collections([{ ...sources[0], id: "../escape" }], {kind:"dashboard", mode:"local"}), /Invalid/);
+});

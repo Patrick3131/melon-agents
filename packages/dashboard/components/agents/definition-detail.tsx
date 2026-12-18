@@ -20,9 +20,10 @@ import { Fragment, useEffect, useId, useState } from "react";
 import { definitionHref } from "../../lib/utils";
 import { api } from "../../lib/api";
 import { ScheduledTasks } from "./scheduled-tasks";
+import { ChatResults } from "../chat/chat-results";
 import { Documents } from "../workspace/documents";
 import { Markdown } from "../markdown";
-import { ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
+import { accessForRole, ToolInputs, RoleInstructions, RoleModel, rolePanels, skillsForRole, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -70,7 +71,48 @@ function JsonPanel({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function Tools({ def, role, prefix }: { def: Definition; role?: AgentRole; prefix: string }) {
+function Skills({ def, role }: { def: Definition; role?: AgentRole }) {
+  const bundles = skillsForRole(def, role?.id);
+  const names = role ? [] : (def.skills ?? []).filter(name => !bundles.some(b => b.name === name));
+  return <div className={styles.reading}>
+    {bundles.map(bundle => <SkillFiles key={bundle.name} bundle={bundle} def={def} role={role} />)}
+    {!!names.length && <section>
+      <h3>Registered skills</h3>
+      <ul>{names.map(name => <li key={name}>{name}</li>)}</ul>
+    </section>}
+  </div>;
+}
+
+function SkillFiles({ bundle, def, role }: {
+  bundle: NonNullable<Definition["skillBundles"]>[number]; def: Definition; role?: AgentRole;
+}) {
+  const roles = Object.keys(bundle.guides);
+  const [selected, select] = useState(roles[0]);
+  const [file, open] = useState("SKILL.md");
+  const guide = role?.id ?? selected;
+  const text = file === "SKILL.md" ? bundle.guides[guide] : bundle.files[file];
+  return <section className={styles.schemaView} aria-label={bundle.name}>
+    <h3>{bundle.name}</h3>
+    <p>{bundle.description}</p>
+    {!role && <div className={styles.docSelect} role="group" aria-label="Skill instructions by role">
+      {roles.map(id => <button key={id} type="button" aria-pressed={guide === id}
+        onClick={() => select(id)}>{def.roles?.find(r => r.id === id)?.name ?? id}</button>)}
+    </div>}
+    <div className={styles.docSelect} role="group" aria-label="Bundled files">
+      {["SKILL.md", ...Object.keys(bundle.files)].map(path =>
+        <button key={path} type="button" aria-pressed={path === file} onClick={() => open(path)}>{path}</button>)}
+    </div>
+    <div className={styles.codePanel}>
+      <div className={styles.codeHead}>
+        <span>{file} · Read only</span>
+        <CopyButton key={guide + file} text={text} label={"Copy " + file} />
+      </div>
+      <pre key={file} tabIndex={0} aria-label={file}><code>{text}</code></pre>
+    </div>
+  </section>;
+}
+
+function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
   const [catalog, setCatalog] = useState<ToolCatalog>();
   useEffect(() => {
     if (!def.hasProviderTools) return;
@@ -97,7 +139,6 @@ function Tools({ def, role, prefix }: { def: Definition; role?: AgentRole; prefi
     ([tool.name, tool.label, tool.description].join(" ")).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const selected = visible.find((tool) => tool.name === name) ?? visible[0];
-  const callers = def.roles?.filter((item) => selected?.roleIds?.includes(item.id));
   return (
     <div className={styles.tools}>
       <div className={styles.toolPicker}>
@@ -162,16 +203,6 @@ function Tools({ def, role, prefix }: { def: Definition; role?: AgentRole; prefi
           </div>
           <h4>Tool description</h4>
           <p>{selected.description}</p>
-          {!!callers?.length && (
-            <div className={styles.callers}>
-              Instructions
-              {(role ? [role] : callers).map((caller) => (
-                <a key={caller.id} href={prefix + tabHash("Instructions", caller).slice(1)}>
-                  {caller.name} <ChevronRight size={13} aria-hidden />
-                </a>
-              ))}
-            </div>
-          )}
           {selected.schema ? (
             <>
               <ToolInputs schema={selected.schema} />
@@ -196,6 +227,45 @@ function Tools({ def, role, prefix }: { def: Definition; role?: AgentRole; prefi
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function Access({ def, role }: { def: Definition; role?: AgentRole }) {
+  const rows = accessForRole(def, role?.id);
+  if (!rows.length) return <p>This installation has not reported access for this agent.</p>;
+  const actors = [...new Set(rows.map(row => row.actor))];
+  const resources = [...new Set(rows.map(row => row.resource))];
+  const label = (id: string) => def.roles?.find(item => item.id === id)?.name ?? id;
+  return (
+    <div className={styles.access}>
+      <p>Configured access depends on the signed-in user and session.</p>
+      <table aria-label="Configured access">
+        <thead><tr>
+          <th scope="col">Resource</th>
+          {actors.map(actor => <th scope="col" key={actor}>{label(actor)}</th>)}
+        </tr></thead>
+        <tbody>
+          {resources.map(resource => (
+            <tr key={resource}>
+              <th scope="row">{resource}</th>
+              {actors.map(actor => {
+                const grants = rows.filter(row => row.actor === actor && row.resource === resource);
+                return (
+                  <td key={actor} data-actor={label(actor)}>
+                    {grants.length ? grants.map(({ actions, scope, status }, i) => (
+                      <div key={i}>
+                        {actions}
+                        {(scope || status) && <small>{[scope, status].filter(Boolean).join(" · ")}</small>}
+                      </div>
+                    )) : <small>Unspecified</small>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -280,8 +350,8 @@ export function ChatAgentDetail({ def, defs }: { def: Definition; defs: Definiti
   const detail = <Detail key={role?.id} def={def} defs={defs} hash={hash} role={role} inChat />;
   if (!def.roles?.length) return detail;
   function href(child: AgentRole) {
-    const tools = role && hash === tabHash("Tools", role) && rolePanels(def, child).includes("Tools");
-    return "#agent/" + tabHash(tools ? "Tools" : "Instructions", child).slice(1);
+    const panel = rolePanels(def, child).find(p => hash === tabHash(p, role));
+    return "#agent/" + tabHash(panel ?? "Instructions", child).slice(1);
   }
   return (
     <div className={styles.chatLayout}>
@@ -318,7 +388,12 @@ function Detail({
 }) {
   const prefix = inChat ? "#agent/" : "#";
   const id = useId();
-  const model = role?.model ?? def.model;
+  const model = (role?.model ?? def.model) && (
+    <span className={styles.modelInfo} title="Model">
+      <Cpu size={14} aria-label="Model" />
+      <RoleModel def={def} role={role} />
+    </span>
+  );
   const workflow = def.kind === "workflow";
   const Icon = role?.kind === "delegate" ? GitBranch : workflow ? Workflow : Bot;
   const linkedAgents = defs.filter((item) => def.agentIds?.includes(item.id));
@@ -331,11 +406,12 @@ function Detail({
         ...(workflow && def.steps?.length ? ["Steps"] : []),
         ...(overview ? ["Overview"] : []),
         ...(def.scheduling && !inChat ? ["Schedules"] : []),
-        ...(def.workspace && !inChat ? ["Workspace"] : []),
+        ...((def.workspace || def.hasResults) && !inChat ? ["Workspace"] : []),
+        ...(!overview || def.access?.length ? ["Access"] : []),
         ...(def.entryPoints?.length ? ["Entry points"] : []),
         ...(def.hasProviderTools || def.capabilities?.length ? ["Tools"] : []),
+        ...(def.skillBundles?.length || def.skills?.length ? ["Skills"] : []),
         ...(!overview ? ["Instructions"] : []),
-        ...(!overview || def.access?.length ? ["Access"] : []),
         ...(!def.channelOnly ? ["Schemas"] : []),
       ];
   const active = panels.find((panel) => tabHash(panel, role) === hash) ?? panels[0];
@@ -352,7 +428,6 @@ function Detail({
   return (
     <section
       className={styles.detail}
-      data-pinned={["Overview", "Workspace", "Instructions"].includes(active) || undefined}
       aria-labelledby={id + "-name"}
     >
       <div className={styles.intro}>
@@ -367,24 +442,18 @@ function Detail({
           </span>
           <h2 id={id + "-name"}>{role?.name ?? def.name}</h2>
           {role && <span className={styles.activation}>{role.activation}</span>}
+          {role && model}
         </div>
-        <p>{role?.description ?? def.description}</p>
+        {active !== "Workspace" && <p>{role?.description ?? def.description}</p>}
         {def.catalogNotice && <p role="status">{def.catalogNotice}</p>}
-        <div className={styles.meta}>
-          {!role && <>
-            <span><Tags size={14} />v{def.version}</span>
-            <span><Hash size={14} /><code>{def.id}</code></span>
-            {def.delegation !== undefined && (
-              <span>{def.delegation ? "Can delegate" : "Direct execution"}</span>
-            )}
-          </>}
-          {model && (
-            <span data-model>
-              <Cpu size={14} />
-              Model · <RoleModel def={def} role={role} />
-            </span>
+        {!role && active !== "Workspace" && <div className={styles.meta}>
+          <span><Tags size={14} />v{def.version}</span>
+          <span><Hash size={14} /><code>{def.id}</code></span>
+          {def.delegation !== undefined && (
+            <span>{def.delegation ? "Can delegate" : "Direct execution"}</span>
           )}
-        </div>
+          {model}
+        </div>}
       </div>
       <div role="tablist" aria-label="Agent or workflow details" className={styles.tabs}>
         {panels.map((panel, index) => (
@@ -423,28 +492,12 @@ function Detail({
         aria-labelledby={tabId(active)}
         tabIndex={0}
       >
-        {active === "Workspace" && <Documents agent={def.id}/>}
-        {active === "Access" && (
-          <div className={styles.reading}>
-            {!def.access ? (
-              <p>This installation has not reported access for this agent.</p>
-            ) : (
-              def.access.map((row, i) => (
-                <section key={i}>
-                  <h3>{row.resource}</h3>
-                  <p>
-                    {row.actor} · {row.actions}
-                  </p>
-                  <p>{row.scope}</p>
-                  <small>{row.status}</small>
-                </section>
-              ))
-            )}
-          </div>
-        )}
+        {active === "Workspace" && (def.workspace ? <Documents agent={def.id}/> : <ChatResults agent={def.id}/>)}
+        {active === "Access" && <Access def={def} role={role} />}
         {active === "Schedules" && <ScheduledTasks agents={[def]} />}
         {active === "Entry points" && <EntryPoints def={def} />}
-        {active === "Tools" && <Tools def={def} role={role} prefix={prefix} />}
+        {active === "Skills" && <Skills def={def} role={role} />}
+        {active === "Tools" && <Tools def={def} role={role} />}
         {active === "Instructions" && role && (
           <div className={styles.reading}>
             <RoleInstructions role={role} />
@@ -523,16 +576,6 @@ function Detail({
                 <Markdown text={def.publicInstructions} />
               </section>
             )}
-            {def.skills?.length ? (
-              <section>
-                <h3>Skills</h3>
-                <ul>
-                  {def.skills.map((skill) => (
-                    <li key={skill}>{skill}</li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
             {!workflow && def.steps?.length ? (
               <section>
                 <h3>Execution steps</h3>
@@ -618,12 +661,8 @@ export function Definitions({ defs, selected }: { defs: Definition[]; selected?:
   const parentHref = (item: Definition) =>
     definitionHref(item.id) + (item.roles?.length && item.kind !== "workflow" ? "#overview" : "");
   const roleHref = (item: Definition, child: AgentRole) => {
-    const tools =
-      role &&
-      item === def &&
-      hash === tabHash("Tools", role) &&
-      rolePanels(item, child).includes("Tools");
-    return definitionHref(item.id) + tabHash(tools ? "Tools" : "Instructions", child);
+    const panel = item === def && rolePanels(item, child).find(p => hash === tabHash(p, role));
+    return definitionHref(item.id) + tabHash(panel || "Instructions", child);
   };
   if (!defs.length) return <p className={styles.empty}>No agents or workflows registered.</p>;
   return (

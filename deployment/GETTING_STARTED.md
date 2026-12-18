@@ -2,6 +2,8 @@
 
 [Start the dashboard](#dashboard) to inspect hosted agents. Ad Destination Audit also supports CLI and MCP. Brand Partnerships supports dashboard chat and [Slack](../agents/brand-partner/OPERATIONS.md).
 
+[Competitor Ad Monitor](../agents/competitor-ad-monitor/OPERATIONS.md) checks Meta and LinkedIn ads through `DISCOVERY_BASE_URL`. Start in dashboard chat with your buyer profile and market. Configure Slack for daily delivery.
+
 [LinkedIn Competitor Tracker](../agents/linkedin-competitor-tracker/OPERATIONS.md) runs in dashboard chat and Slack. Configure a model and `MONID_API_KEY` in the private root `.env` for live checks. For scheduled delivery, follow the Slack setup instructions. Collection can incur charges. The standalone CLI and MCP instructions below apply only to agents with a standalone package.
 
 ## Setup prompt for Claude or Codex

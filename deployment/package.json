@@ -12,11 +12,12 @@
     "@melon/agent-standards": "*"
   },
   "dependencies": {
+    "@melon/competitor-ad-monitor": "*",
     "@melon/brand-partner": "*",
     "@melon/linkedin-competitor-tracker": "*",
     "@melon/ad-destination-audit": "*",
     "@melon/agent-runtime": "*",
     "@melon/agent-contract": "*",
-    "@melon/dashboard": "0.1.28"
+    "@melon/dashboard": "0.1.39"
   }
 }
