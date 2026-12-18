@@ -232,7 +232,7 @@ function ToolDetail({ tool, conversation }: { tool: ToolInspection; conversation
       <InspectionValue title="Input" lines={8} conversation={conversation} markdown={false}
         text={tool.request} detail={tool.requestDetail}
         notice={tool.inputNotice ?? (!tool.request?.trim() ? "No input recorded." : undefined)} />
-      <InspectionValue title="Output" lines={12} conversation={conversation}
+      <InspectionValue title="Output" lines={12} conversation={conversation} markdown={!!tool.delegation}
         text={tool.result} detail={tool.resultDetail}
         notice={tool.outputNotice ?? (tool.result?.trim() ? undefined :
           tool.status === "running" ? "Waiting for output…" :

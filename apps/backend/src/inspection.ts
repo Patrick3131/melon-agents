@@ -1,6 +1,5 @@
-import { delegatedTurns, sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
-import { toolLabel, toolPreview } from "@melon/agent-runtime/inspection";
-import { filePath, shellPreview, workflowPreview } from "./tool-previews";
+import { activityPayload, coordinatorLabel, delegatedTurns, sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
+import { toolLabel } from "@melon/agent-runtime/inspection";
 import { sessions } from "eve/server";
 import { conversationOf, type SessionStreamEvent } from "eve/client";
 import {
@@ -10,6 +9,7 @@ import {
   type SessionView,
 } from "eve/events";
 import {
+  operatorPreview,
   inspectFailure,
   safeText,
   inspectionText,
@@ -22,7 +22,7 @@ import {
 import type { Installation } from "@melon/agent-runtime/host";
 import { configuredWindow } from "@melon/agent-runtime";
 
-type Channel = NonNullable<Installation["conversations"]> & { mount?: string; rootName?: string; roleDescription?: (name: string) => string | undefined };
+type Channel = NonNullable<Installation["conversations"]> & { mount?: string; roleDescription?: (name: string) => string | undefined };
 
 export async function readSession(id: string, signal: AbortSignal) {
   const events: SessionStreamEvent[] = [];
@@ -68,7 +68,6 @@ export function toolDetails(
   kind = "tool",
 ) {
   const args = (input ?? {}) as Record<string, unknown>;
-  const data = (output ?? {}) as Record<string, unknown>;
   if (kind === "agent") {
     // Use the same assignment policy as the specialist panel. Never dump a
     // raw task envelope, which can include routing and session identifiers.
@@ -76,31 +75,13 @@ export function toolDetails(
     const task = channel.assignment?.(name, args.message, output);
     return { request: inspectionText(task?.question), result: inspectionText(task?.answer) };
   }
-  if (name === "bash") return shellPreview(args, data);
-  if (["read_file", "write_file", "edit_file", "grep", "glob"].includes(name)) {
-    const safePath = filePath(
-      String(args.filePath ?? args.path ?? data.path ?? ""),
-    );
-    const outcome =
-      name === "write_file" && data.path
-        ? data.existed
-          ? "File updated"
-          : "File created"
-        : typeof data.replacements === "number"
-          ? data.replacements + " replacements"
-          : typeof data.totalLines === "number"
-            ? data.totalLines + " lines"
-            : typeof data.count === "number"
-              ? data.count + " matches"
-              : undefined;
-    return { summary: safePath, request: safePath ?? "File details hidden", result: outcome };
-  }
-  if (name === "workflow") {
-    const details = workflowPreview(args, data);
-    return { ...details, request: details.request ?? "Script hidden" };
-  }
   const custom = channel.tool?.(name, input, output);
-  if (!custom) return toolPreview(name, input, output);
+  if (!custom) {
+    // A task envelope without an authorized assignment must stay private.
+    if (typeof args.taskId === "string" && typeof args.message === "string")
+      return { request: inspectionText(input, true), result: inspectionText(output) };
+    return operatorPreview(name, input, output);
+  }
   return { ...custom, request: inspectionText(custom.request), result: inspectionText(custom.result) };
 }
 
@@ -108,16 +89,14 @@ function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
   const visible = calls(view).filter(visibleTool);
   const tools = visible.map((c) => {
     const name = c.name.split("__").at(-1)!;
-    const input = c.inputRef?.withheld ? undefined : c.input === undefined ? c.inputRef?.preview : c.input;
-    const output = c.outputRef?.withheld || c.state === "failed" ? undefined :
-      c.output === undefined ? c.outputRef?.preview : c.output;
+    const { input, output } = activityPayload(c);
     const details = toolDetails(name, input, output, channel, c.kind);
     return {
       name,
       delegation: c.kind === "agent" || undefined,
       label: toolLabel(c.name, channel.mount, channel.toolLabels),
       status: c.state,
-      failure: c.state === "failed" ? inspectFailure(c.error) : undefined,
+      failure: c.state === "failed" ? inspectFailure(c.error, !!details?.result && !c.outputRef?.withheld) : undefined,
       start: c.startedAt,
       end: c.endedAt,
       summary: preview(details?.summary, 120),
@@ -145,7 +124,7 @@ function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
         .filter(Boolean)
         .join(" · "),
     );
-    workflow.result = [workflow.result, ...rows].filter(Boolean).join("\n");
+    if (!workflow.outputNotice) workflow.result ??= rows.join("\n");
   }
   return tools;
 }
@@ -160,7 +139,7 @@ export async function inspectActivity(
   const seen = new Set([rootId]);
   let omitted = 0;
   type Node = { id: string; name: string; snapshot?: Snapshot; parent?: { id: string; name: string; view: SessionView } };
-  let level: Node[] = [{ id: rootId, name: channel.rootName ?? "Coordinator", snapshot: root }];
+  let level: Node[] = [{ id: rootId, name: coordinatorLabel, snapshot: root }];
   // Walk only recorded edges, verify each backlink and bound fanout across all depths.
   while (level.length) {
     const next: Node[] = [];

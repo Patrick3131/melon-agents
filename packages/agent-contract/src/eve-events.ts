@@ -1,3 +1,4 @@
+import { failureOutput } from "./tool-previews";
 import { agentCallActivity } from "eve/client";
 
 import { inspectionText, referenceNotice, safeText } from "./inspection-content";
@@ -5,6 +6,19 @@ import type { Assignment } from "./inspection";
 
 import { calls, deliveries, parts, reply, type CallObservation, activeTurn, activity, failure, runs, session, turns, usage, type SessionView } from "eve/events";
 import { inspectFailure, sessionMetrics } from "./inspection";
+
+export const coordinatorLabel = "Coordinator";
+
+// Both live and persisted Activity views honor Eve's withholding flags.
+export function activityPayload(call: CallObservation) {
+  const input = call.input === undefined ? call.inputRef?.preview : call.input;
+  const output = call.output === undefined ? call.outputRef?.preview : call.output;
+  return {
+    input: call.inputRef?.withheld ? undefined : input,
+    output: call.outputRef?.withheld ? undefined : call.state === "failed" && call.kind === "tool"
+      ? failureOutput(call.error?.message, output) : output,
+  };
+}
 
 export function sessionActivityMetrics(view: SessionView) {
   return sessionMetrics(usage(view).total, runs(view));

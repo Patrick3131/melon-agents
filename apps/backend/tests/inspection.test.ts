@@ -2,43 +2,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { assignment, toolPreview } from "@melon/agent-runtime/inspection";
 import { toolDetails } from "../src/inspection";
+import { failureOutput, operatorPreview } from "@melon/agent-contract";
 
-test("the session inspector never echoes shell, code or document contents", () => {
-  const adapter = {
-    identify: () => undefined,
-    describe: () => undefined,
-    participantText: () => undefined,
-  };
-  const secret = "sensitive-private-text";
-  for (const name of [
-    "bash",
-    "read_file",
-    "write_file",
-    "workflow",
-    "edit_file",
-    "grep",
-    "glob",
-  ]) {
-    const details = toolDetails(
-      name,
-      {
-        command: "echo " + secret,
-        filePath: "documents/example.md",
-        js: secret,
-        content: secret,
-      },
-      {
-        stdout: secret,
-        stderr: secret,
-        content: secret,
-        result: secret,
-        exitCode: 0,
-      },
-      adapter,
-    );
-    assert.ok(details);
-    assert.ok(!JSON.stringify(details).includes(secret));
+test("local workflow inspection keeps multiline source, results and the recorded failure", async () => {
+  const { inspectFailure } = await import("@melon/agent-contract");
+  const js = 'const out = await Promise.all([\n  search({query: "demo"}),\n  projects__read_file({})\n]);\nreturn out;';
+  const error = "The program returned while a call was still pending. Await every call before returning.";
+  const output = { error, calls: {} };
+  const message = JSON.stringify(output);
+  for (const recorded of [undefined, output]) {
+    const details = operatorPreview("workflow", { js }, failureOutput(message, recorded));
+    assert.equal(details.request, js);
+    assert.deepEqual(JSON.parse(details.result!), output);
   }
+  const code = "ACTION_RESULT_FAILED";
+  assert.match(inspectFailure({ code, message }, true).reason, /pending/);
+  assert.match(inspectFailure({ code, message: "ReferenceError: x is not defined (line 1)" }, true).hint, /tools\./);
+  assert.match(inspectFailure({ code, message: "other failure" }, true).hint, /Output/);
+  assert.equal(failureOutput("SyntaxError: unexpected token", undefined), "SyntaxError: unexpected token");
+  assert.deepEqual(JSON.parse(operatorPreview("workflow", { js }, { result: 0, logs: ["ok"] }).result!), { result: 0, logs: ["ok"] });
+});
+
+test("operator inspection shows compound commands and both streams with secrets masked", () => {
+  const command = "cd documents && cat brief.md | head -39";
+  const stdout = "line\n".repeat(39);
+  const output = { stdout, stderr: "bad path", exitCode: 1, truncated: false };
+  const call = operatorPreview("bash", { command }, output);
+  assert.equal(call.request, command);
+  assert.deepEqual(JSON.parse(call.result!), output);
+  const script = operatorPreview("workflow", { js: 'const token = "sensitive";\nreturn 1;' }, { logs: ["Bearer sensitive"] });
+  assert.doesNotMatch(JSON.stringify(script), /sensitive/);
+  assert.match(script.request!, /return 1/);
+  assert.deepEqual(failureOutput("command failed", output), { error: "command failed", output });
 });
 
 test("Eve's reported total stays separate from last prompt and cache reads", async () => {
@@ -96,57 +91,6 @@ test("failed calls expose actionable diagnostics without raw provider data", asy
   );
 });
 
-test("workflow previews show catalog searches and Eve's nested call counts", async () => {
-  const { workflowPreview } = await import("../src/tool-previews");
-  const search = workflowPreview(
-    {
-      js: 'const found = await search({ query: "list available tools" }); return found;',
-    },
-    { result: { results: [], searched: 0 }, calls: {} },
-  );
-  assert.match(search.request!, /list available tools/);
-  assert.equal(search.result, "0 matches · 0 searched");
-  assert.equal(
-    workflowPreview({}, { calls: { completed: 2, failed: 1 } }).result,
-    "2 completed · 1 failed",
-  );
-});
-
-test("shell previews show simple document listings but hide compound commands and file contents", async () => {
-  const { shellPreview } = await import("../src/tool-previews");
-  const command = "find /workspace/documents -type f 2>/dev/null | head -50";
-  const stdout =
-    "/workspace/documents/AGENTS.md\n/workspace/documents/CONTEXT.md\n";
-  const listing = shellPreview({ command }, { stdout, exitCode: 0 });
-  assert.equal(listing.request, command);
-  assert.match(listing.result!, /2 paths\n.*AGENTS.md\n.*CONTEXT.md/);
-  for (const unsafe of [
-    command + "; echo private",
-    "cat documents/file.md",
-    "find documents/../private",
-  ]) {
-    const details = shellPreview(
-      { command: unsafe },
-      { stdout, stderr: "private" },
-    );
-    assert.doesNotMatch(JSON.stringify(details), /private|AGENTS.md/);
-  }
-  assert.doesNotMatch(
-    shellPreview({ command }, { stdout: "private" }).result!,
-    /private/,
-  );
-});
-
-test("script references are distinct from recorded tool executions", async () => {
-  const { workflowPreview } = await import("../src/tool-previews");
-  const preview = workflowPreview(
-    { js: 'await tools.example__lookup({query:"private"})' },
-    {},
-  );
-  assert.equal(preview.request, "Tools referenced in the script\nlookup");
-  assert.equal(preview.result, undefined);
-});
-
 test("delegated calls show the authorized question while running and the reply once settled", () => {
   const channel = {
     identify: () => undefined,
@@ -166,7 +110,7 @@ test("delegated calls show the authorized question while running and the reply o
   assert.equal(toolDetails("specialist", input, "reply", restricted, "agent")?.request, undefined);
 });
 
-test("research activity shows the assignment and crawl sources without raw execution data", () => {
+test("local tool activity includes supplied crawl scripts and keeps delegation routing private", () => {
   const channel = {
     identify: () => undefined,
     describe: () => undefined,
@@ -180,7 +124,8 @@ test("research activity shows the assignment and crawl sources without raw execu
     { rows: [{ url, title: "Products", excerpt: "Literature screening" }], next: "private" }, channel);
   assert.deepEqual(JSON.parse(crawl!.request!).urls, [url]);
   assert.match(crawl?.result ?? "", /Literature screening/);
-  assert.doesNotMatch(JSON.stringify({ pending, crawl }), /private/);
+  assert.doesNotMatch(JSON.stringify(pending), /private/);
+  assert.deepEqual(JSON.parse(crawl!.request!).scripts, ["private"]);
 });
 
 test("crawl previews retain supplied options, including nested false and zero values", () => {
@@ -221,7 +166,7 @@ test("running calls show supplied parameters without registering tools or fields
   assert.deepEqual(JSON.parse(details!.request!), future);
   assert.equal(toolDetails("empty", {}, undefined, channel)?.request, "{}");
   const sensitive = { ...future, items: [{ api_key: "private", sessionId: "private",
-    script: "private", body: "private", headers: { custom: "private" },
+    script: "return 1", body: "visible", headers: { authorization: "private" },
     url: "https://example.com/?token=private", refreshToken: "private" }] };
   assert.doesNotMatch(JSON.stringify(toolDetails("future_tool", sensitive, undefined, channel)), /private/);
   const restricted = { ...channel, tool: () => ({ summary: "Restricted details" }) };

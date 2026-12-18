@@ -119,7 +119,7 @@ function EveChat(props: Options) {
         )
       }
       activityLabel={<UsageHint metrics={sessionActivityMetrics(agent.view)} />}
-      activity={<SessionActivity view={agent.view} agents={agent.agents} rootName={recipient.name} />}
+      activity={<SessionActivity view={agent.view} agents={agent.agents} />}
       composer={
         <ChatComposer
           name={recipient.name}

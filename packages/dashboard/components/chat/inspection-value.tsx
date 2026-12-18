@@ -31,9 +31,17 @@ function Formatted({ text, markdown }: { text: string; markdown: boolean }) {
     try {
       const value = JSON.parse(text);
       if (value && typeof value === "object" && !Array.isArray(value)) {
+        const { stdout, stderr, ...status } = value;
+        if (typeof stdout === "string" && typeof stderr === "string") {
+          return <>
+            {stdout && <Code text={stdout} />}
+            {stderr && <><strong>stderr</strong><Code text={stderr} /></>}
+            {Object.keys(status).length > 0 && <Code text={JSON.stringify(status, null, 2)} />}
+          </>;
+        }
         const { text: body, content, ...rest } = value;
         const field = typeof body === "string" && body ? "text" : typeof content === "string" && content ? "content" : "";
-        if (field) {
+        if (field && markdown) {
           const extra = field === "text" ? { content, ...rest } : { text: body, ...rest };
           const metadata = JSON.stringify(extra, null, 2);
           return <>

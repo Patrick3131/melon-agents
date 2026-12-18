@@ -119,7 +119,7 @@ export function inspectFailure(error?: {
   code: string;
   name?: string;
   id?: string;
-}): Failure {
+}, hasOutput = false): Failure {
   const message = error?.message ?? "";
   const code = /^[A-Z][A-Z_0-9]{1,63}$/.test(error?.code ?? "")
     ? error?.code
@@ -185,6 +185,16 @@ export function inspectFailure(error?: {
       "The workflow tried to call Eve’s reply tool indirectly.",
       "Call eve__reply directly from the agent, outside the workflow.",
     );
+  if (message.includes("The program returned while a call was still pending"))
+    return failure(
+      "The workflow ended with a call still pending.",
+      "Await every call and check for an earlier exception. Call tools through tools.<name>(...).",
+    );
+  if (code === "ACTION_RESULT_FAILED" && /ReferenceError: [\w$]+ is not defined/.test(message))
+    return failure(
+      "The workflow referenced an undefined name.",
+      "Check the variable name and use tools.<name>(...) for tool calls.",
+    );
   const diagnostic = [code, error?.name, message.slice(0, 512)].join(" ");
   if (/\b(?:HTTP|status)\s*:?\s*429\b|rate[ _-]?limit/i.test(diagnostic))
     return failure(
@@ -208,6 +218,7 @@ export function inspectFailure(error?: {
       "A file or directory could not be found.",
       "Check the workspace path and whether the file exists.",
     );
+  if (hasOutput) return failure("Tool execution failed.", "See the recorded error in Output.");
   return failure(
     "No further safe error details are available.",
     id

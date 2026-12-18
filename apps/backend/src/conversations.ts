@@ -152,7 +152,6 @@ export async function inspectChannel(
         {
           ...channel,
           mount: installation?.agent.eve?.mount,
-          rootName: installation?.agent.definition.name,
           roleDescription: name => installation?.agent.eve?.subagents?.[name]?.description ??
             installation?.agent.definition.roles?.find(role => role.id === name)?.description,
           participantText: entry?.parse ?? ((text) => text),
