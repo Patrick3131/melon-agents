@@ -4,7 +4,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   crawlToolDefinition, crawlInteractToolDefinition, crawlReadToolDefinition,
-  executeCrawl, executeCrawlInteract, executeCrawlRead,
+  CrawlValidationError, executeCrawl, executeCrawlInteract, executeCrawlRead,
   type Crawl4AIConfig, type CrawlReadParams, type CrawlToolParams, type CrawlInteractParams,
 } from "@melonlabs/melon-data";
 import { type ProviderConfig, serviceOrigin } from "../../config";
@@ -121,7 +121,14 @@ export function crawlResearch(config: ProviderConfig): ResearchTool[] {
       // Relative references survive tool re-resolution. Only this Eve session can resolve them.
       const display = (text: string) => text.replaceAll(cwd + sep, "").replaceAll(cwd, ".");
       const defaults = tool.name === crawlReadToolDefinition.name ? { mode: "chunks" } : { returnMode: "inline" };
-      const result = await execute({ ...defaults, ...input }, scope, signal);
+      let result;
+      try {
+        result = await execute({ ...defaults, ...input }, scope, signal);
+      } catch (error) {
+        // Preserve the SDK's input guidance before Eve maps provider errors to "Source unavailable".
+        if (error instanceof CrawlValidationError) return { rows: [], note: error.message };
+        throw error;
+      }
       if ("text" in result) {
         const { text, details } = result;
         const manifest = details.evidence.manifestMetadata;

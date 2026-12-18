@@ -32,6 +32,18 @@ test("crawl tools follow the configured web provider", () => {
   assert.ok(tools.every(t => t.group === "web"));
 });
 
+test("Eve receives crawl input guidance without calling the provider", async t => {
+  const root = await mkdtemp(join(tmpdir(), "research-input-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fetcher = t.mock.method(globalThis, "fetch", async () => { throw Error("Unexpected request"); });
+  const crawl = researchTools({ ...config, crawlRoot: root }).find(tool => tool.name === "crawl")!;
+  assert.match(crawl.description, /web_answer/);
+  const result = await crawl.run({ urls: [url, url], deepCrawl: { maxDepth: 1 } }, AbortSignal.timeout(6000), undefined, "input");
+  assert.deepEqual(result.rows, []);
+  assert.match(result.note ?? "", /exactly one start URL/);
+  assert.equal(fetcher.mock.callCount(), 0);
+});
+
 test("saved pages survive tool resolution but remain private to one specialist session", async t => {
   const root = await mkdtemp(join(tmpdir(), "research-pages-"));
   t.after(() => rm(root, { recursive: true, force: true }));
