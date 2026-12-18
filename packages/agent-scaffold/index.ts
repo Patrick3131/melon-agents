@@ -86,7 +86,7 @@ export function scaffold(input: z.infer<typeof spec>) {
         "just-bash": "3.6.4",
         zod: "4.6.7",
       },
-      devDependencies: { tsx: "^4.23.16", eve: "1.18.0", esbuild: "0.28.2" },
+      devDependencies: { tsx: "^4.23.16", eve: "1.20.0", esbuild: "0.28.2" },
     }),
     "tsconfig.json": json({
       extends: "../../tsconfig.base.json",

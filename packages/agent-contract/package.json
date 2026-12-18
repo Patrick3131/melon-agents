@@ -2,7 +2,7 @@
   "name": "@melon/agent-contract",
   "license": "Apache-2.0",
   "description": "Agent definitions, validation and shared data formats for agents, the backend and the dashboard",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "files": ["src"],
   "type": "module",
@@ -12,7 +12,7 @@
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "exports": { ".": "./src/index.ts", "./eve": "./src/eve.ts", "./eve-events": "./src/eve-events.ts" },
-  "peerDependencies": { "eve": "^1.18.0" },
+  "peerDependencies": { "eve": "^1.20.0" },
   "dependencies": {
     "zod": "4.6.7"
   }
