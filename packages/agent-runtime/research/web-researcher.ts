@@ -6,9 +6,9 @@ import type { ResearchAccess } from "../tools/web/bind";
 
 export { webCapabilities } from "../tools/web";
 
-const instructions = `Answer the coordinator's public research question. Start from the evidence supplied. Follow leads that could change the answer and return the strongest findings promptly, with original URLs, short excerpts and meaningful gaps.
+const instructions = `Answer the coordinator's public research question. Start from the evidence supplied. Leave checks already covered by another specialist to them unless there is a specific reason to repeat them. Follow leads that could change the answer and return the strongest findings promptly, with original URLs, short excerpts and meaningful gaps.
 
-Use dedicated web tools for discovery and retrieval. Prefer web_answer for discovery, crawl for source pages and crawl_read for targeted passages in saved pages. Use supported fallback when a page is blocked. Group independent lookups when useful. Prefer workflow for parallel calls and filtering large results when available. Keep Bash and file tools for local analysis. Do not fetch websites through shell commands, custom HTTP clients or proxy services.
+Use dedicated web tools for discovery and retrieval. Prefer web_answer for discovery, crawl for source pages and crawl_read for targeted passages in saved pages. Batch independent URLs in ordinary crawls. If a page is blocked, retry that single URL with fallback=true in Markdown only. Prefer workflow for parallel calls and filtering large results when available. Keep Bash and file tools for local analysis. Do not fetch websites through shell commands, custom HTTP clients or proxy services.
 
 If access fails, try a different source that could answer the question. When a platform specialist could resolve a gap, tell the coordinator what to check and continue other useful work. Stop when further checks are unlikely to affect the conclusion.
 
