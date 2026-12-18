@@ -145,3 +145,9 @@ npm run verify:agent -- ad-destination-audit
 ## Ad monitor delivery
 
 Use the native Eve schedule handler for the installation clock and `to(slack).send` with a stable occurrence key for digest delivery. The host checks for due work and commits deterministic observations before requesting a model turn. Quiet checks start no conversation. Keep the pending record until Eve accepts the handoff so restart recovery can reuse saved evidence. Eve owns the resulting session, thread and reply. A separate dynamic prompt schedule would bypass the collection and quiet-check decision. See the [clock tests](../agents/competitor-ad-monitor/tests/monitor.test.ts).
+
+## Delegated conversations
+
+Opt in per installation with `delegation: { authenticate, scheduleDescription }`. Return null for credentials this installation does not accept. Use a stable principal and authorize it in the agent's resolvers. The optional schedule description appears only with a ready scheduler and registered schedule tool. Discovery filters installations per request and binds Eve identity to the installation so agents can share a verifier.
+
+Eve 1.20's native task MCP channel cannot resume a completed invocation as a new turn. The host exposes Eve A2A at `/eve/v1/studio/a2a/:agent` with an authenticated card under `/card`. For MCP clients, `src/conversation-mcp.ts` maps just send, read and cancel to Eve A2A in process. Eve owns the session, task, steering and cancellation. The owner dashboard indexes new conversations for inspection. Replace this mapping when Eve supports native MCP continuation. Verify that old context IDs still resolve before removing it.

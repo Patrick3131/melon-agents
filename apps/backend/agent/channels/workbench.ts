@@ -105,7 +105,7 @@ export default defineChannel({
     }),
     GET("/api/conversations", async req=>{
       const agent=catalog.get(new URL(req.url).searchParams.get("agent") ?? "")?.definition;
-      if (!agent?.conversation && !agent?.channelOnly) return missing();
+      if (!agent || (!agent.conversation && !agent.channelOnly && !installations.some(i => i.delegation && i.agent.definition.id === agent.id))) return missing();
       if (new URL(req.url).searchParams.get("results") === "1")
         return await sharedResults(req, agent.id) ?? missing();
       const rows = agent.conversation ? await listConversations(agent.id,agent.conversation.field) : [];

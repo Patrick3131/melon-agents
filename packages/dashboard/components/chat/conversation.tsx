@@ -179,7 +179,9 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
             )}
           </div>
         }
-        composer={inspection.scheduled ? (
+        composer={inspection.readOnly ? (
+          <p className="chat-intro">Continue this conversation in the originating {source} client.</p>
+        ) : inspection.scheduled ? (
           <p className="chat-intro">Scheduled result · Read-only</p>
         ) : <ChatComposer name={agent.name} status={busy ? "busy" : "idle"}
             placeholder={externalUrl ? "Continue this " + source + " thread…" : undefined}

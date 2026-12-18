@@ -77,5 +77,7 @@ export type Installation = {
     defaults?: () => Record<string, string>;
     document?: {file: string; label: string; hint: string; maxLength: number};
   };
+  /** Opt in to persistent A2A and MCP conversations. Use a side-effect-free credential verifier. */
+  delegation?: { authenticate: AuthFn<Request>; scheduleDescription?: string };
   authenticate?: AuthFn<Request>;
 };

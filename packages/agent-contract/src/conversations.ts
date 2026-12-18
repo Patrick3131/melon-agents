@@ -2,6 +2,7 @@ import type { SessionMetrics } from "./inspection.ts";
 
 export type ChannelConversation = {
   scheduled?: boolean;
+  readOnly?: boolean;
   source: string;
   label: string;
   externalUrl?: string;

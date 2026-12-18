@@ -6,7 +6,7 @@ import { sessions } from "eve/server";
 import { readSession, metrics, inspectActivity } from "./inspection";
 import { operatorId, operatorPrefix, isOperator, participantText } from "./speaker";
 import { activeTurn, deliveries, position, turns } from "eve/events";
-import { type ScheduleRun, validateResults, redact, type InspectedConversation } from "@melon/agent-contract";
+import { type ScheduleRun, validateResults, redact, type ChannelConversation, type InspectedConversation } from "@melon/agent-contract";
 import { installations } from "./installation";
 import { registerConversation, sql } from "./store";
 import { operator } from "./operator";
@@ -16,6 +16,12 @@ function resolve(row: Record<string, unknown>) {
   const installation = installations.find(
     (i) => i.agent.definition.id === row.agent,
   );
+  if (installation?.delegation && (row.address === "MCP" || row.address === "A2A")) {
+    const parse = (text: string) => text;
+    const info: ChannelConversation = { source: row.address, label: row.address + " conversation", readOnly: true };
+    return { installation, parse, info,
+      channel: installation.conversations ?? { participantText: parse, identify: () => undefined, describe: () => undefined } };
+  }
   const channel = installation?.conversations;
   const info = row.address === "dashboard" && channel?.dashboardChat
     ? { source: "Dashboard", label: "Dashboard chat" }
@@ -125,7 +131,7 @@ export async function inspectChannel(
     ? installations.find((i) => i.agent.definition.id === agentId)
     : entry?.installation;
   const headers = { "cache-control": "private, no-store" };
-  const channel = installation?.conversations;
+  const channel = entry?.channel ?? installation?.conversations;
   if (!channel || (agentId && !activity)) return;
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15000)]);
   try {
@@ -170,7 +176,7 @@ export async function inspectChannel(
       agentId: String(row.agent),
       position: position(view),
       busy: !!activeTurn(view),
-      control: entry.info.scheduled ? undefined : turnControl(view),
+      control: entry.info.scheduled || entry.info.readOnly ? undefined : turnControl(view),
       messages: [],
       metrics: metrics(snapshot),
     };
@@ -251,7 +257,7 @@ export async function controlChannel(request: Request, id: string, attach: (id: 
   if (operator(request) !== "local") return missing();
   const [row] = await sql("SELECT * FROM melon_channel_sessions WHERE id=$1", [id]);
   const entry = row && resolve(row);
-  if (!row || !entry || entry.info.scheduled || typeof row.session_id !== "string") return missing();
+  if (!row || !entry || entry.info.scheduled || entry.info.readOnly || typeof row.session_id !== "string") return missing();
   const url = new URL(request.url);
   const mount = entry.installation.agent.eve?.mount;
   if (!mount) return missing();

@@ -9,6 +9,13 @@ export default defineHook({
     async "delivery.consumed"(event, ctx) {
       if (ctx.session.parent || workbenchMode() !== "local") return;
       try {
+        const auth = ctx.session.auth.current;
+        const source = auth?.attributes.delegationSource;
+        if (source === "MCP" || source === "A2A") {
+          const entry = installations.find(i => i.delegation && i.agent.eve?.mount === auth?.attributes.melonMount);
+          if (entry) await registerConversation(entry.agent.definition.id, ctx.session.id, source);
+          return;
+        }
         const d = delivery(ctx.view, event.data.deliveryId);
         if (
           !d?.source ||
