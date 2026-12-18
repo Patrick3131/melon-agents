@@ -17,3 +17,15 @@ test("DM-only installations never expose a channel conversation via inspection",
   assert.equal(policies(false).describe(dm), undefined);
   assert.ok(policies(false).describe(channel));
 });
+
+test("workspace members can use DMs and invited channels only in the configured team", () => {
+  const view = slackConversations(
+    () => ({ team: "T123", users: ["U123"], workspaceMembers: true, dms: true }), "fixture",
+  );
+  for (const id of ["D123", "C456", "G789"]) {
+    const address = "T123/" + id + "/1723456789.123/U456";
+    assert.ok(view.describe(address));
+    assert.equal(view.describe(address.replace("T123", "T456")), undefined);
+    assert.equal(view.describe(address.replace("U456", "B456")), undefined);
+  }
+});

@@ -1,3 +1,4 @@
+import { slackUserAllowed } from "./conversations";
 import { toolLabel } from "../sessions/inspection";
 import {
   defaultSlackAuth,
@@ -65,7 +66,7 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
     if (
       !route ||
       route.team !== team ||
-      (route.users !== "channel" && !route.users.includes(user)) ||
+      !slackUserAllowed(route, user) ||
       auth.principalId !== "slack:" + team + ":" + user
     )
       return null;
@@ -80,6 +81,8 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
       !route ||
       (message.installationTeamId && message.installationTeamId !== message.teamId) ||
       message.author?.isBot ||
+      (route.workspaceMembers && (message.raw.bot_id ||
+        (message.raw.user_team && message.raw.user_team !== route.team))) ||
       message.raw.is_ext_shared_channel
     )
       return null;
@@ -104,14 +107,13 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
       // SlackThread.refresh may report missing_scope in logs and resolve with
       // an empty window. A reply always has a root when history is available.
       if (message.ts !== message.threadTs && !ctx.thread.recentMessages.length) return unavailable;
-      const { users } = route;
       const context = history
         .filter(
           (m) =>
             !m.isMe &&
             !m.botId &&
             m.user &&
-            (users === "channel" || users.includes(m.user)) &&
+            slackUserAllowed(route, m.user) &&
             m.threadTs === message.threadTs &&
             m.text.trim(),
         )
@@ -148,7 +150,7 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
       session.schedule || current.turnId !== turn || !state.threadTs || !route ||
       auth?.authenticator !== "slack-webhook" || auth.attributes.melonMount !== mount ||
       !state.triggeringUserId ||
-      (route.users !== "channel" && !route.users.includes(state.triggeringUserId))
+      !slackUserAllowed(route, state.triggeringUserId)
     ) return;
     const tasks = calls(ctx.view, { turnId: turn }).filter(t =>
       !t.hidden && (t.kind === "agent" || toolLabel(t.name, mount, labels)));
@@ -204,16 +206,16 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
           !ctx.session.schedule &&
           auth.principalId === "local-operator" &&
           state.triggeringUserId &&
-          (route.users === "channel" || route.users.includes(state.triggeringUserId)) &&
+          slackUserAllowed(route, state.triggeringUserId) &&
           typeof auth.attributes.address === "string" &&
           auth.attributes.address.startsWith([team, state.channelId, state.threadTs, ""].join("/")) &&
-          (route.users === "channel" || route.users.includes(auth.attributes.address.split("/")[3]))
+          slackUserAllowed(route, auth.attributes.address.split("/")[3])
         )
           return next();
         if (
           auth.authenticator === "slack-webhook" &&
           state.triggeringUserId &&
-          (route.users === "channel" || route.users.includes(state.triggeringUserId)) &&
+          slackUserAllowed(route, state.triggeringUserId) &&
           auth.attributes.melonMount === mount
         ) {
           const { data } = event;

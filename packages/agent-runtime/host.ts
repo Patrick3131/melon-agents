@@ -47,6 +47,8 @@ export type Installation = {
     signingSecret?: string;
     appToken?: string;
     users: string[] | "channel";
+    /** Admit human members of this workspace while retaining the named schedule recipient. */
+    workspaceMembers?: boolean;
     channels?: string[];
     /** Limit named users to listed channels as well as permitted DMs. */
     restrictChannels?: boolean;

@@ -1,10 +1,21 @@
 import type { Installation } from "../host";
 
+type SlackAudience = {
+  users: string[] | "channel";
+  workspaceMembers?: boolean;
+};
+
+export function slackUserAllowed(config: SlackAudience, user?: string) {
+  if (!user) return false;
+  return config.users === "channel" || (config.workspaceMembers
+    ? /^[UW][A-Z0-9]+$/.test(user)
+    : config.users.includes(user));
+}
+
 export function slackConversations(
-  config: () => {
+  config: () => SlackAudience & {
     team?: string;
     notify?: string;
-    users: string[] | "channel";
     channels?: string[];
     dms?: boolean | "only";
   },
@@ -33,9 +44,9 @@ export function slackConversations(
       if (
         team !== cfg.team ||
         (dm ? cfg.dms === false : cfg.dms === "only") ||
-        (cfg.users !== "channel" && !cfg.users.includes(user!)) ||
+        !slackUserAllowed(cfg, user) ||
         (dm
-          ? cfg.users === "channel" || cfg.users.length !== 1
+          ? cfg.users === "channel" || (!cfg.workspaceMembers && cfg.users.length !== 1)
           : cfg.channels !== undefined && !cfg.channels.includes(channel!))
       )
         return;
