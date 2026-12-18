@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import * as pi from "@melonlabs/melon-data";
 import { researchTools } from "../src/research";
 import { providerConfig } from "../src/config";
-import { piToolMetadata, type PiTool } from "../src/providers/melon-data/metadata";
+import { dataToolMetadata, type DataTool } from "../src/providers/melon-data/metadata";
 import { withWebTools } from "../src/web";
 const tools = researchTools(providerConfig({}));
 
@@ -14,10 +14,10 @@ test("new Pi tools inherit portable guidance without per-tool registration", () 
     namespace: { instructions: "Respect limits." }, promptSnippet: "Lookup by ID.",
     promptGuidelines: ["Respect limits.", "Reuse results."],
   };
-  assert.deepEqual(piToolMetadata(tool), {
+  assert.deepEqual(dataToolMetadata(tool), {
     name: "example", description: "Lookup. Lookup by ID. Respect limits. Reuse results.", inputSchema: tool.parameters,
   });
-  assert.match(piToolMetadata({ ...tool, promptGuidelines: undefined }).description, /Lookup by ID/);
+  assert.match(dataToolMetadata({ ...tool, promptGuidelines: undefined }).description, /Lookup by ID/);
 });
 
 test("research and audit tools share the Pi metadata adapter", async () => {
@@ -26,7 +26,7 @@ test("research and audit tools share the Pi metadata adapter", async () => {
     MELON_CRAWL_URL: "https://crawl.test",
   });
   const registry = researchTools(config);
-  const definitions: PiTool[] = [
+  const definitions: DataTool[] = [
     pi.webAnswerToolDefinition,
     pi.redditDefinition,
     pi.adLibrarySearchDefinition,
@@ -57,7 +57,7 @@ test("research and audit tools share the Pi metadata adapter", async () => {
     }
   }, config);
 });
-test("flattened Eve tool inputs still enforce Pi's exclusive variants before IO", async () => {
+test("flattened Eve tool inputs still enforce the SDK's exclusive variants before IO", async () => {
   const signal = new AbortController().signal;
   for (const [name, args] of [
     ["youtube_video", { video_id: "bad" }],
@@ -146,4 +146,22 @@ test("transcripts preserve full text and forward explicit paging options", async
   assert.equal(requests[2].start_ms, 450);
   assert.deepEqual([...first.transcript!.segments, ...second.transcript!.segments], segments);
   assert.equal(second.transcript?.truncated, false);
+});
+
+test("Eve and the SDK send identical research requests without host-specific defaults", async t => {
+  const env = { DISCOVERY_BASE_URL: "https://discovery.example" };
+  const registry = researchTools(providerConfig(env));
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return Response.json({ schema_version: "reddit.v1", source: "reddit_oauth", posts: [], comments: [] });
+  });
+  const signal = AbortSignal.timeout(2000);
+  for (const input of [{ action: "search", query: "fixture" }, { action: "thread", post_id: "abc", max_comments: 0 }] as const) {
+    await pi.fetchReddit(input, signal, { env });
+    await registry.find(tool => tool.name === "reddit")!.run(input, signal);
+  }
+  assert.equal(requests.length, 4);
+  assert.deepEqual(requests[1], requests[0]);
+  assert.deepEqual(requests[3], requests[2]);
 });

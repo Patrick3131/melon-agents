@@ -1,6 +1,6 @@
-import { piToolMetadata, type PiTool } from "./metadata";
+import { dataToolMetadata, type DataTool } from "./metadata";
 import { advertiserSample } from "../../research/advertisers";
-import * as pi from "@melonlabs/melon-data";
+import * as data from "@melonlabs/melon-data";
 import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
 import { nativeSchema } from "../../schema";
@@ -12,11 +12,11 @@ const join = (...values: unknown[]) => values.filter((v) => v != null && v !== "
 export function melonResearch(config: ProviderConfig) {
   function tool<T extends TSchema>(
     group: ResearchGroup,
-    definition: PiTool<T>,
+    definition: DataTool<T>,
     execute: (input: Static<T>, options: Options) => Promise<Result>,
   ) {
     const { parameters } = definition;
-    const metadata = piToolMetadata(definition);
+    const metadata = dataToolMetadata(definition);
     const schema = metadata.inputSchema;
     // OpenAI-compatible endpoints require an object at the root. Preserve the
     // original union for execution validation (URL vs handle vs video ID, etc.).
@@ -47,8 +47,8 @@ export function melonResearch(config: ProviderConfig) {
     };
   }
   const web = [
-    tool("web", pi.webAnswerToolDefinition, async (p, o) => {
-      const r = await pi.askWeb(p, o);
+    tool("web", data.webAnswerToolDefinition, async (p, o) => {
+      const r = await data.askWeb(p, o);
       return {
         content: r.answer.trim(),
         rows: r.sources.map((s) => ({
@@ -61,8 +61,10 @@ export function melonResearch(config: ProviderConfig) {
     }),
   ];
   const youtube = [
-    tool("youtube", pi.youtubeSearchDefinition, async (p, o) => {
-      const r = await pi.searchYoutube({ max_results: 5, ...p }, o);
+    tool("youtube", data.youtubeSearchDefinition, async (p, o) => {
+      const result = await data.executeYoutubeSearch(p, o);
+      if (!result.details.response) return { rows: [], note: result.text };
+      const r = result.details.response;
       return {
         rows: r.results.map((v) => ({
           url: v.url,
@@ -72,9 +74,11 @@ export function melonResearch(config: ProviderConfig) {
         })),
       };
     }),
-    tool("youtube", pi.youtubeChannelDefinition, async (p, o) => {
-      const r = await pi.getYoutubeChannel(p, o),
-        c = r.channel;
+    tool("youtube", data.youtubeChannelDefinition, async (p, o) => {
+      const result = await data.executeYoutubeChannel(p, o);
+      if (!result.details.response) return { rows: [], note: result.text };
+      const r = result.details.response;
+      const c = r.channel;
       return {
         rows: [
           {
@@ -97,8 +101,10 @@ export function melonResearch(config: ProviderConfig) {
         next: r.next_cursor ?? undefined,
       };
     }),
-    tool("youtube", pi.youtubeVideoDefinition, async (p, o) => {
-      const v = await pi.getYoutubeVideo(p, o);
+    tool("youtube", data.youtubeVideoDefinition, async (p, o) => {
+      const result = await data.executeYoutubeVideo(p, o);
+      if (!result.details.response) return { rows: [], note: result.text };
+      const v = result.details.response;
       return {
         rows: [
           {
@@ -110,8 +116,10 @@ export function melonResearch(config: ProviderConfig) {
         ],
       };
     }),
-    tool("youtube", pi.youtubeTranscriptDefinition, async (p, o) => {
-      const v = await pi.getYoutubeTranscript(p, o);
+    tool("youtube", data.youtubeTranscriptDefinition, async (p, o) => {
+      const result = await data.executeYoutubeTranscript(p, o);
+      if (!result.details.response) return { rows: [], note: result.text };
+      const v = result.details.response;
       const { video_id, language, language_kind, truncated, window_start_ms, next_start_ms, text } = v;
       return {
         transcript: {
@@ -130,7 +138,7 @@ export function melonResearch(config: ProviderConfig) {
       };
     }),
   ];
-  function post(p: Awaited<ReturnType<typeof pi.getSocialPost>>["post"]) {
+  function post(p: Awaited<ReturnType<typeof data.getSocialPost>>["post"]) {
     return {
       url: p.url,
       title: join(p.author.username, p.content_type),
@@ -145,8 +153,10 @@ export function melonResearch(config: ProviderConfig) {
     };
   }
   const social = [
-    tool("social", pi.socialProfileDefinition, async (p, o) => {
-      const { profile: s } = await pi.getSocialProfile(p, o);
+    tool("social", data.socialProfileDefinition, async (p, o) => {
+      const result = await data.executeSocialProfile(p, o);
+      if (!result.details.response) return { rows: [], note: result.text };
+      const { profile: s } = result.details.response;
       return {
         rows: [
           {
@@ -162,14 +172,15 @@ export function melonResearch(config: ProviderConfig) {
         ],
       };
     }),
-    tool("social", pi.socialPostDefinition, async (p, o) => ({
-      rows: [post((await pi.getSocialPost(p, o)).post)],
-    })),
-    tool("social", pi.socialProfilePostsDefinition, async (p, o) => {
-      const r =
-        "scan_id" in p
-          ? await pi.getSocialScan({ scan_id: String(p.scan_id) }, o)
-          : await pi.getSocialProfilePosts(p, o);
+    tool("social", data.socialPostDefinition, async (p, o) => {
+      const result = await data.executeSocialPost(p, o);
+      if (!result.details.response) return { rows: [], note: result.text };
+      return { rows: [post(result.details.response.post)] };
+    }),
+    tool("social", data.socialProfilePostsDefinition, async (p, o) => {
+      const result = await data.executeSocialProfilePosts(p, o);
+      if (!result.details.response) return { rows: [], note: result.text };
+      const r = result.details.response;
       return {
         rows: r.posts.map(post),
         note:
@@ -180,8 +191,8 @@ export function melonResearch(config: ProviderConfig) {
       };
     }),
   ];
-  const library = tool("ads", pi.adLibrarySearchDefinition, async (input, o) => {
-    const { response: r, next_request } = await pi.searchAds(input, o);
+  const library = tool("ads", data.adLibrarySearchDefinition, async (input, o) => {
+    const { response: r, next_request } = await data.searchAds(input, o);
     const next = next_request?.cursor;
     if ("ad" in r) {
       const { ad } = r;
@@ -268,16 +279,9 @@ export function melonResearch(config: ProviderConfig) {
         })),
     };
   });
-  const reddit = tool("reddit", pi.redditDefinition, async (p, o) => {
-    const details = await pi.fetchReddit(
-      {
-        ...p,
-        ...(p.action === "thread" ? { max_comments: p.max_comments ?? 5 } : { limit: p.limit ?? 5 }),
-      },
-      o.signal,
-      { env: o.env },
-    );
-    if (details.status !== "ok") return { rows: [], note: "Reddit unavailable: " + details.error.code };
+  const reddit = tool("reddit", data.redditDefinition, async (p, o) => {
+    const details = await data.fetchReddit(p, o.signal, { env: o.env });
+    if (details.status !== "ok") return { rows: [], note: data.formatReddit(details) };
     const r = details.response as Record<string, unknown>;
     const rows: Observation[] = [];
     for (const items of [r.posts, r.post ? [r.post] : [], r.comments, r.subreddits]) {

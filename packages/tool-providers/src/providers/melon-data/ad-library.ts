@@ -1,4 +1,4 @@
-import { piToolMetadata } from "./metadata";
+import { dataToolMetadata } from "./metadata";
 import { defineTool, type DynamicToolSet } from "eve/tools";
 import {
   adLibrarySearchDefinition,
@@ -10,7 +10,7 @@ import {
 import { nativeSchema } from "../../schema";
 import { providerConfig, serviceOrigin, type ProviderConfig } from "../../config";
 
-export const melonAdDefinition = piToolMetadata(adLibrarySearchDefinition);
+export const melonAdDefinition = dataToolMetadata(adLibrarySearchDefinition);
 
 export { searchAds as callMelonAdLibrary };
 

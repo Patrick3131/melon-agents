@@ -1,9 +1,8 @@
-import { piToolMetadata } from "./metadata";
+import { dataToolMetadata } from "./metadata";
 import { randomUUID } from "node:crypto";
 import { defineTool, type DynamicToolSet } from "eve/tools";
 import {
-  askWeb,
-  formatWebAnswer,
+  executeWebAnswer,
   webAnswerToolDefinition,
   type WebAnswerParams,
 } from "@melonlabs/melon-data";
@@ -11,7 +10,7 @@ import type { NativeWebTool } from "../../web/types";
 import { type ProviderConfig, serviceOrigin } from "../../config";
 import { sessionDirectory, crawlTools } from "./crawl";
 
-type MelonTool = ReturnType<typeof piToolMetadata> & {
+type MelonTool = ReturnType<typeof dataToolMetadata> & {
   execute(
     input: Record<string, unknown>,
     scope: string,
@@ -24,14 +23,12 @@ function melonDefinitions(config: ProviderConfig): MelonTool[] {
   if (config.discoveryUrl) {
     const origin = serviceOrigin(config.discoveryUrl, "DISCOVERY_BASE_URL");
     tools.push({
-      ...piToolMetadata(webAnswerToolDefinition),
+      ...dataToolMetadata(webAnswerToolDefinition),
       async execute(input, _scope, signal) {
-        const started = Date.now();
-        const answer = await askWeb(input as unknown as WebAnswerParams, {
+        return executeWebAnswer(input as unknown as WebAnswerParams, {
           env: { DISCOVERY_BASE_URL: origin },
           signal,
         });
-        return formatWebAnswer(answer, Date.now() - started);
       },
     });
   }
