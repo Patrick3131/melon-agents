@@ -1,9 +1,11 @@
-import { backendOrigin } from "./lib/backend.config";
+import { backendHeaders, backendOrigin, ownerDenied } from "./lib/backend.config";
 import { isEvidencePath } from "./lib/evidence";
 async function forward(
   request: Request,
   ctx: { params: Promise<{ path: string[] }> },
 ) {
+  const denied = ownerDenied(request.headers, request.method);
+  if (denied) return denied;
   const path = (await ctx.params).path.join("/");
   const apiPath = "/api/" + path;
   const stream = path.endsWith("/stream");
@@ -35,8 +37,8 @@ async function forward(
         signal: request.signal,
         method: request.method,
         cache: "no-store",
-        redirect: evidence ? "error" : "follow",
-        headers: { "content-type": "application/json" },
+        redirect: "error",
+        headers: { ...backendHeaders(), "content-type": "application/json" },
         body: request.method === "POST" ? await request.text() : undefined,
       },
     );

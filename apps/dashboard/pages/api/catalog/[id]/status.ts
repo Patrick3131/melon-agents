@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { backendOrigin } from "@melon/dashboard/backend";
+import { backendHeaders, backendOrigin } from "@melon/dashboard/backend";
 import { operatorAccess } from "../../../../operator";
 
 // Only the Pages router can verify the socket peer before requesting conversation links.
@@ -12,7 +12,7 @@ export default async function status(req: NextApiRequest, res: NextApiResponse) 
   try {
     const response = await fetch(url, {
       cache: "no-store", redirect: "error",
-      headers: local && sameSite ? { origin: url.origin, "x-melon-workbench": "dashboard" } : {},
+      headers: local && sameSite ? { ...backendHeaders(), origin: url.origin, "x-melon-workbench": "dashboard" } : {},
     });
     res.status(response.status).json(await response.json());
   } catch {

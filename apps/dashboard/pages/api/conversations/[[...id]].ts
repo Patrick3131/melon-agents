@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { backendOrigin } from "@melon/dashboard/backend";
+import { backendHeaders, backendOrigin } from "@melon/dashboard/backend";
 import { operatorAccess } from "../../../operator";
 
 export default async function conversations(
@@ -34,7 +34,7 @@ export default async function conversations(
       cache: "no-store",
       headers:
         local && sameSite
-          ? { origin: url.origin, "x-melon-workbench": "dashboard", "content-type": "application/json" }
+          ? { ...backendHeaders(), origin: url.origin, "x-melon-workbench": "dashboard", "content-type": "application/json" }
           : {},
     });
     if (response.body && response.headers.get("content-type")?.startsWith("text/event-stream")) {

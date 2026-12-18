@@ -14,5 +14,14 @@ export function localEve() {
 // Local development binds the backend to loopback. Compose uses a private
 // backend and exposes dashboard run files only. Other deployments opt in.
 export function workbenchMode() {
-  return process.env.MELON_WORKBENCH;
+  // Authenticated single-owner deployments use the existing operator grants.
+  return ownerDeployment() ? "local" : process.env.MELON_WORKBENCH;
+}
+
+export function ownerDeployment() {
+  return process.env.MELON_WORKBENCH === "owner";
+}
+
+export function dashboardKey() {
+  return process.env.MELON_DASHBOARD_KEY;
 }

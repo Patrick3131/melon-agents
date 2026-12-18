@@ -1,4 +1,4 @@
-import { defineChannel, GET, POST } from "eve/channels";
+import { defineChannel, GET as get, POST as post } from "eve/channels";
 import { getRun, start } from "eve/workflow/api";
 import { z } from "zod";
 import { historyQuery, runHistory } from "../../src/runs/history";
@@ -7,7 +7,7 @@ import { workspaceRequest } from "../../src/workspace/api";
 import { mountedName } from "@melon/agent-contract/eve";
 import { installations } from "../../src/installation";
 import { clockRequest } from "../../src/scheduled-tools";
-import { operator } from "../../src/operator";
+import { dashboardRequest, operator } from "../../src/operator";
 import { workbenchMode } from "../../src/config";
 import { sql } from "../../src/store";
 import { catalogEntry, publicDefinition } from "../../src/eve-catalog";
@@ -21,6 +21,16 @@ import { type Json, type Run, redact } from "@melon/agent-contract";
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const missing = () => json({ error: "Run not found" }, 404);
+function protectedRoute(method: typeof get) {
+  return (path: string, handler: Parameters<typeof get<undefined>>[1]) =>
+    method(path, (request, ctx) => {
+      if (!dashboardRequest(request)) return Promise.resolve(missing());
+      return handler(request, ctx);
+    });
+}
+const GET = protectedRoute(get);
+const POST = protectedRoute(post);
+
 async function launch(run: Run) {
   if (run.status === "queued") {
     try {
@@ -38,7 +48,7 @@ export default defineChannel({
   routes: [
     GET("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     POST("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
-    POST("/api/schedules/:id", async (req, { params, invokeTool }) => {
+    post("/api/schedules/:id", async (req, { params, invokeTool }) => {
       const tool = installations.find(i => i.agent.definition.id === params.id)?.scheduleTool;
       if (!tool) return missing();
       const clock = clockRequest(req, params.id!);

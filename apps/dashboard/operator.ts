@@ -1,7 +1,17 @@
+import { ownerDenied, ownerMode } from "@melon/dashboard/backend";
 import type { NextApiRequest } from "next";
 
 // The app router does not expose the socket peer. Never trust a forwarded IP.
 export function operatorAccess(req: NextApiRequest) {
+  if (ownerMode()) {
+    const headers = new Headers();
+    for (const name of ["authorization", "origin", "host", "sec-fetch-site"]) {
+      const value = req.headers[name];
+      if (typeof value === "string") headers.set(name, value);
+    }
+    const allowed = !ownerDenied(headers, req.method ?? "");
+    return { local: allowed, sameSite: allowed };
+  }
   const host = req.headers.host ?? "";
   const loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(
     req.socket.remoteAddress ?? "",

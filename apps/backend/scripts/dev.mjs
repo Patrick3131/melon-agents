@@ -12,6 +12,9 @@ if (!built) {
   execFileSync(process.execPath, ["--import", "tsx", "scripts/compose.ts", "build"], { stdio: "inherit" });
   process.env.MELON_WORKBENCH = "local";
 }
+const owner = built && process.env.MELON_WORKBENCH === "owner";
+if (owner && (process.env.MELON_DASHBOARD_KEY?.length ?? 0) < 32)
+  throw Error("Set a strong MELON_DASHBOARD_KEY for the owner deployment");
 const port = process.env.PORT || "3211";
 process.env.WORKFLOW_LOCAL_BASE_URL ??= "http://127.0.0.1:" + port;
 process.env.NODE_OPTIONS = localRecoveryOptions(process.env);
@@ -21,5 +24,5 @@ if (!built) for (const entry of installations) void entry.dev?.(port);
 const slackPort = process.env.MELON_SLACK_DEV_PORT || "3211";
 if ((built || port === slackPort) && installations.some(entry => entry.slack?.().appToken))
   void import("./slack.mjs").catch(() => console.warn("Slack is offline. Check local credentials."));
-process.argv = [process.execPath, cliPath, "start", "--host", "127.0.0.1", "--port", port];
+process.argv = [process.execPath, cliPath, "start", "--host", owner ? "0.0.0.0" : "127.0.0.1", "--port", port];
 await import(cli.href);

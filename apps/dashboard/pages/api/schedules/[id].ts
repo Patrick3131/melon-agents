@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { backendOrigin } from "@melon/dashboard/backend";
+import { backendHeaders, backendOrigin } from "@melon/dashboard/backend";
 import { operatorAccess } from "../../../operator";
 
 export default async function schedules(req: NextApiRequest, res: NextApiResponse) {
@@ -13,7 +13,7 @@ export default async function schedules(req: NextApiRequest, res: NextApiRespons
   try {
     const response = await fetch(url, {
       method: "POST", cache: "no-store", redirect: "error",
-      headers: { origin: url.origin, "x-melon-workbench": "dashboard", "content-type": "application/json" },
+      headers: { ...backendHeaders(), origin: url.origin, "x-melon-workbench": "dashboard", "content-type": "application/json" },
       body: JSON.stringify(req.body),
     });
     res.status(response.status).json(await response.json());

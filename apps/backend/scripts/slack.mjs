@@ -70,7 +70,7 @@ async function connect({ appToken: app, signingSecret: secret, botToken: bot, te
     try {
       if (
         !(
-          await fetch(origin + "/api/catalog", {
+          await fetch(origin + "/eve/v1/health", {
             signal: AbortSignal.timeout(2500),
           })
         ).ok

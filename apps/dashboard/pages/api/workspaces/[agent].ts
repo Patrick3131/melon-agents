@@ -1,7 +1,7 @@
 import { privateWorkbench } from "../../../config";
 import { operatorAccess } from "../../../operator";
 import type { NextApiRequest, NextApiResponse } from "next";
-import { backendOrigin } from "@melon/dashboard/backend";
+import { backendHeaders, backendOrigin } from "@melon/dashboard/backend";
 
 // Use the socket peer, never a client-supplied forwarding header. The app
 // router's Web Request does not expose the peer on the dev server.
@@ -34,6 +34,7 @@ export default async function workspace(
       cache: "no-store",
       headers: {
         "content-type": "application/json",
+        ...backendHeaders(),
         origin: url.origin,
         "x-melon-workbench": "dashboard",
       },
