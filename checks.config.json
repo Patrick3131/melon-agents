@@ -169,6 +169,10 @@
     }
   },
   "integrations": {
+    "agents/competitor-ad-monitor": {
+      "workflow": "test:eve-monitor",
+      "slack": "test:eve-monitor"
+    },
     "agents/brand-partner": {
       "slack": "test:eve-partner"
     },

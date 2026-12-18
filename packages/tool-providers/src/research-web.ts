@@ -1,4 +1,5 @@
 import { defineTool, type DynamicToolSet } from "eve/tools";
+import { redditTool } from "./providers/melon-data/reddit";
 import { providerConfig, type ProviderConfig } from "./config";
 import { melonResearch } from "./providers/melon-data/research";
 import { melonWebTools } from "./providers/melon-data/web";
@@ -13,14 +14,16 @@ export function melonResearchTools(
 ): DynamicToolSet {
   const web = groups.includes("web") ? melonWebTools(config) : {};
   if (!config.discoveryUrl) return web;
-  const { reddit, youtube, social } = melonResearch(config);
+  const { youtube, social } = melonResearch(config);
   const selected = [
-    ...(groups.includes("reddit") ? [reddit] : []),
     ...(groups.includes("youtube") ? youtube : []),
     ...(groups.includes("social") ? social : []),
   ];
   return {
     ...web,
+    ...(groups.includes("reddit") && {
+      reddit: redditTool(config.discoveryUrl),
+    }),
     ...Object.fromEntries(selected.map(({ name, description, inputSchema, run }) => [
       name,
       defineTool({

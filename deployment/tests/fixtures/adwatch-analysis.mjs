@@ -126,7 +126,10 @@ export function scripted() {
       if (!String(result).includes("device-makers-812")) {
         assert.doesNotMatch(result, /analyst-brief-142/);
         assert.match(result, /No workspace grant|No such file or directory/);
-        return [web, { query: "example.com target audience" }];
+        assert.ok(names.includes("workflow"), names.join(","));
+        return ["workflow", {
+          js: `const page = await tools.${web}({query: "example.com target audience"}); return JSON.stringify(page).includes("device-makers-812") ? "device-makers-812" : "missing evidence";`,
+        }];
       }
       assert.match(result, /device-makers-812/);
       return "Verified public research.";

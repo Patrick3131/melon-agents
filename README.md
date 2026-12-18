@@ -41,3 +41,9 @@ Want these checks to run across client accounts every week? We can connect your 
 ## License
 
 [Apache 2.0](LICENSE). The dashboard's Shimmer component retains its [MIT license](packages/dashboard/components/ui/beautiful-ui.LICENSE).
+
+## Shared research tools
+
+Use [Ad Library](packages/tool-providers/src/providers/melon-data/ad-library.ts) or [Reddit](packages/tool-providers/src/providers/melon-data/reddit.ts) as an example. Import the definition, operation and formatter from `@melonlabs/melon-data`. Pass the configured service and abort signal into the operation. Return structured evidence from `execute` and compact text from `toModelOutput`. Verify direct model text and workflow data separately. Keep one Eve tool per file and select callers in the host resolver.
+
+Roles can opt into `@melon/agent-runtime/workflow` and its named `workflowGuide`. Use regular Eve tasks when a parent needs to resume a child or inspect its history. Workflows are useful inside a specialist for filtering and comparing results. Keep grants and the runtime catalog aligned.

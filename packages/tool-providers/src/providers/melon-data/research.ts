@@ -180,31 +180,25 @@ export function melonResearch(config: ProviderConfig) {
       };
     }),
   ];
-  const library = tool("ads", pi.adLibrarySearchDefinition, async ({ platform, ad_id, ...p }, o) => {
-    if (ad_id) {
-      if (platform !== "linkedin") return { rows: [], note: "ad_id is for LinkedIn only." };
-      const { ad } = await pi.getLinkedInAdDetail({ ad_id }, o);
+  const library = tool("ads", pi.adLibrarySearchDefinition, async (input, o) => {
+    const { response: r, next_request } = await pi.searchAds(input, o);
+    const next = next_request?.cursor;
+    if ("ad" in r) {
+      const { ad } = r;
       return {
-        rows: [
-          {
-            url: ad.detail_url ?? "https://www.linkedin.com/ad-library/detail/" + ad_id,
-            title: ad.headline ?? ad.advertiser.name ?? ad_id,
-            excerpt: join(ad.commentary, ad.cta),
-          },
-        ],
+        rows: [{
+          url: ad.detail_url ?? "https://www.linkedin.com/ad-library/detail/" + ad.ad_id,
+          title: ad.headline ?? ad.advertiser.name ?? ad.ad_id,
+          excerpt: join(ad.commentary, ad.cta),
+        }],
       };
     }
-    const request = {
-      ...p,
-      timeout_ms: p.timeout_ms ?? 45000,
-      max_ads: p.max_ads ?? 10,
-    };
+    const p = input;
     const note = "Ad library sample only. Verify advertiser identity, market and dates.";
-    if (platform === "google") {
-      const r = await pi.searchGoogleAds(request as pi.GoogleAdsParams, o);
+    if (r.provider === "google_ads_transparency") {
       return {
         note,
-        next: r.next_cursor ?? undefined,
+        next,
         rows: r.ads
           .filter((a) => a.advertiser_id)
           .map((a) => ({
@@ -225,11 +219,10 @@ export function melonResearch(config: ProviderConfig) {
           })),
       };
     }
-    if (platform === "linkedin") {
-      const r = await pi.searchLinkedInAds(request as pi.LinkedInAdsParams, o);
+    if (r.provider === "linkedin_ad_library") {
       return {
         note,
-        next: r.next_cursor ?? undefined,
+        next,
         rows: r.ads.map((a) => ({
           url: a.detail_url ?? "https://www.linkedin.com/ad-library/detail/" + a.ad_id,
           title: a.headline ?? a.advertiser.name ?? a.ad_id,
@@ -237,12 +230,11 @@ export function melonResearch(config: ProviderConfig) {
         })),
       };
     }
-    const meta = { ...request, domain: p.domain?.toLowerCase().replace(/^www\./, "") };
-    const r = await pi.searchAdLibrary(meta as pi.AdLibraryParams, o);
+    const meta = { domain: p.domain?.toLowerCase().replace(/^www\./, "") };
     if (p.keyword && !meta.domain && !p.page_id) {
       return {
         note: r.partial || !r.complete ? note + " Partial coverage." : note,
-        next: r.next_cursor ?? undefined,
+        next,
         rows: advertiserSample(r.ads.map(a => ({
           id: a.archive_id, pageId: a.page_id, advertiser: a.page_name,
           landing: a.landing_url, active: typeof a.active === "boolean" ? a.active : null,
@@ -254,7 +246,7 @@ export function melonResearch(config: ProviderConfig) {
     }
     return {
       note,
-      next: r.next_cursor ?? undefined,
+      next,
       rows: r.ads
         .filter(
           (a) =>
@@ -277,7 +269,7 @@ export function melonResearch(config: ProviderConfig) {
     };
   });
   const reddit = tool("reddit", pi.redditDefinition, async (p, o) => {
-    const { details } = await pi.researchReddit(
+    const details = await pi.fetchReddit(
       {
         ...p,
         ...(p.action === "thread" ? { max_comments: p.max_comments ?? 5 } : { limit: p.limit ?? 5 }),

@@ -15,3 +15,21 @@ test("Eve exposes only configured, selected public research groups", () => {
     assert.ok("type" in tool.inputSchema && tool.inputSchema.type === "object");
   }
 });
+
+test("Eve and Pi share the Reddit preview while workflows keep full discussions", async t => {
+  const { formatReddit } = await import("@melonlabs/melon-data");
+  const config = providerConfig({ DISCOVERY_BASE_URL: "https://discovery.invalid" });
+  const tool = melonResearchTools(["reddit"], config).reddit as unknown as {
+    execute: (input: object, ctx: object) => Promise<Parameters<typeof formatReddit>[0]>;
+    toModelOutput: (raw: unknown) => { value: string };
+  };
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    schema_version: "reddit.v1", source: "reddit_oauth",
+    posts: [{ title: "Test", body: "detail ".repeat(600) + "raw-only", url: "https://example.com/a" }],
+  }));
+  const raw = await tool.execute({ action: "search", query: "test" }, { abortSignal: AbortSignal.timeout(2000) });
+  assert.match(JSON.stringify(raw), /raw-only/);
+  const preview = tool.toModelOutput(raw).value;
+  assert.equal(preview, formatReddit(raw));
+  assert.doesNotMatch(preview, /raw-only/);
+});
