@@ -142,10 +142,12 @@ test("transcripts preserve full text and forward explicit paging options", async
   assert.equal(requests[1].max_chars, 6000);
   assert.equal(requests[1].language, "de");
   assert.equal(first.transcript?.next_start_ms, 450);
+  assert.match(first.note!, /start_ms=450/);
   const second = await run({ ...input, start_ms: first.transcript?.next_start_ms });
   assert.equal(requests[2].start_ms, 450);
   assert.deepEqual([...first.transcript!.segments, ...second.transcript!.segments], segments);
   assert.equal(second.transcript?.truncated, false);
+  assert.equal(second.note, undefined);
 });
 
 test("Eve and the SDK send identical research requests without host-specific defaults", async t => {
@@ -164,4 +166,39 @@ test("Eve and the SDK send identical research requests without host-specific def
   assert.equal(requests.length, 4);
   assert.deepEqual(requests[1], requests[0]);
   assert.deepEqual(requests[3], requests[2]);
+});
+
+test("social research preserves SDK scan handles and failure guidance", async t => {
+  const env = { DISCOVERY_BASE_URL: "https://discovery.test" };
+  const tool = researchTools(providerConfig(env)).find(t => t.name === "social_profile_posts")!;
+  const signal = AbortSignal.timeout(3000);
+  const scan_id = "e2c9b520-ad3f-4d4f-9c21-33f6fb31eb7d";
+  const input = { username: "tester" };
+  const sample = {
+    id: "c3d4", platform: "instagram", observed_at: "2026-11-05T11:00:00Z",
+    profile: { id: "1234567890", username: "tester", url: "https://www.instagram.com/tester/",
+      full_name: null, biography: null, avatar_url: null, follower_count: null, following_count: null,
+      post_count: null, is_private: false, is_verified: false, bio_links: [] },
+    posts: [], requested_posts: 12, returned_posts: 0, has_more_posts: null, partial: true,
+    failed_posts: [], sample_failure: null, truncation: ["page_failure"], warnings: [],
+    timings: { queue_ms: 2, upstream_ms: 6100, total_ms: 6105 }, scan_id,
+  };
+  let body: object;
+  let status = 200;
+  t.mock.method(globalThis, "fetch", async () => Response.json(body, { status }));
+  for (const pending_posts of [undefined, null, 0, 2]) {
+    body = { ...sample, pending_posts };
+    const sdk = await pi.executeSocialProfilePosts(input, { env });
+    assert.ok(sdk.details.response, sdk.text);
+    const result = await tool.run(input, signal);
+    assert.equal(result.next, pending_posts === 0 ? undefined : scan_id);
+    assert.match(result.note!, /Partial/);
+  }
+  for (const [httpStatus, code] of [[200, ""], [404, "social_profile_not_found"], [429, "social_rate_limited"]] as const) {
+    status = httpStatus;
+    body = code ? { error: { code } } : {};
+    const error = await pi.executeSocialProfilePosts(input, { env });
+    assert.equal(error.isError, true);
+    assert.deepEqual(await tool.run(input, signal), { rows: [], note: error.text });
+  }
 });

@@ -2,6 +2,8 @@ import { dataToolMetadata } from "./metadata";
 import { defineTool, type DynamicToolSet } from "eve/tools";
 import {
   adLibrarySearchDefinition,
+  AdLibraryClientError,
+  adSearchFailure,
   searchAds,
   formatAdSearch,
   type AdSearchResult,
@@ -24,11 +26,20 @@ export function melonAdLibraryTool(config: ProviderConfig): DynamicToolSet {
       outputSchema: nativeSchema(adLibrarySearchDefinition.outputSchema),
       // Eve workflow programs and collectors still receive the complete result.
       toModelOutput: output => ({ type: "text", value: formatAdSearch(output as AdSearchResult) }),
-      execute: (input, ctx) =>
-        searchAds(input as AdLibrarySearchParams, {
-          env: { DISCOVERY_BASE_URL: origin },
-          signal: ctx.abortSignal,
-        }),
+      async execute(input, ctx) {
+        const params = input as AdLibrarySearchParams;
+        try {
+          return await searchAds(params, {
+            env: { DISCOVERY_BASE_URL: origin },
+            signal: ctx.abortSignal,
+          });
+        } catch (error) {
+          if (!(error instanceof AdLibraryClientError)) throw error;
+          // Preserve the SDK error type and validation metadata for Studio inspection.
+          error.message = adSearchFailure(params, error).text;
+          throw error;
+        }
+      },
     }),
   };
 }

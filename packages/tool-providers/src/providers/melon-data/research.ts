@@ -60,11 +60,23 @@ export function melonResearch(config: ProviderConfig) {
       };
     }),
   ];
+  function responseTool<T extends TSchema, R>(
+    group: ResearchGroup,
+    definition: DataTool<T>,
+    execute: (input: Static<T>, options: Options) => Promise<{
+      text: string; details: { response?: R; status: string };
+    }>,
+    project: (response: R, status: string) => Result,
+  ) {
+    return tool(group, definition, async (input, options) => {
+      const { text, details } = await execute(input, options);
+      return details.response == null
+        ? { rows: [], note: text }
+        : project(details.response, details.status);
+    });
+  }
   const youtube = [
-    tool("youtube", data.youtubeSearchDefinition, async (p, o) => {
-      const result = await data.executeYoutubeSearch(p, o);
-      if (!result.details.response) return { rows: [], note: result.text };
-      const r = result.details.response;
+    responseTool("youtube", data.youtubeSearchDefinition, data.executeYoutubeSearch, r => {
       return {
         rows: r.results.map((v) => ({
           url: v.url,
@@ -74,10 +86,7 @@ export function melonResearch(config: ProviderConfig) {
         })),
       };
     }),
-    tool("youtube", data.youtubeChannelDefinition, async (p, o) => {
-      const result = await data.executeYoutubeChannel(p, o);
-      if (!result.details.response) return { rows: [], note: result.text };
-      const r = result.details.response;
+    responseTool("youtube", data.youtubeChannelDefinition, data.executeYoutubeChannel, r => {
       const c = r.channel;
       return {
         rows: [
@@ -101,10 +110,7 @@ export function melonResearch(config: ProviderConfig) {
         next: r.next_cursor ?? undefined,
       };
     }),
-    tool("youtube", data.youtubeVideoDefinition, async (p, o) => {
-      const result = await data.executeYoutubeVideo(p, o);
-      if (!result.details.response) return { rows: [], note: result.text };
-      const v = result.details.response;
+    responseTool("youtube", data.youtubeVideoDefinition, data.executeYoutubeVideo, v => {
       return {
         rows: [
           {
@@ -116,10 +122,7 @@ export function melonResearch(config: ProviderConfig) {
         ],
       };
     }),
-    tool("youtube", data.youtubeTranscriptDefinition, async (p, o) => {
-      const result = await data.executeYoutubeTranscript(p, o);
-      if (!result.details.response) return { rows: [], note: result.text };
-      const v = result.details.response;
+    responseTool("youtube", data.youtubeTranscriptDefinition, data.executeYoutubeTranscript, v => {
       const { video_id, language, language_kind, truncated, window_start_ms, next_start_ms, text } = v;
       return {
         transcript: {
@@ -133,8 +136,7 @@ export function melonResearch(config: ProviderConfig) {
             excerpt: join(v.channel, language, language_kind, (text ?? v.segments[0]?.text)?.slice(0, 240)),
           },
         ],
-        note: truncated ? (next_start_ms == null ? "Partial transcript. No continuation supplied."
-          : "Partial transcript. Continue with start_ms set to transcript.next_start_ms.") : undefined,
+        note: data.transcriptProgress(v).note,
       };
     }),
   ];
@@ -152,11 +154,10 @@ export function melonResearch(config: ProviderConfig) {
       published: p.published_at,
     };
   }
+  type Sample = data.SocialScanResponse | Awaited<ReturnType<typeof data.getSocialProfilePosts>>;
   const social = [
-    tool("social", data.socialProfileDefinition, async (p, o) => {
-      const result = await data.executeSocialProfile(p, o);
-      if (!result.details.response) return { rows: [], note: result.text };
-      const { profile: s } = result.details.response;
+    responseTool("social", data.socialProfileDefinition, data.executeSocialProfile, r => {
+      const s = r.profile;
       return {
         rows: [
           {
@@ -172,28 +173,27 @@ export function melonResearch(config: ProviderConfig) {
         ],
       };
     }),
-    tool("social", data.socialPostDefinition, async (p, o) => {
-      const result = await data.executeSocialPost(p, o);
-      if (!result.details.response) return { rows: [], note: result.text };
-      return { rows: [post(result.details.response.post)] };
+    responseTool("social", data.socialPostDefinition, data.executeSocialPost, r => {
+      return { rows: [post(r.post)] };
     }),
-    tool("social", data.socialProfilePostsDefinition, async (p, o) => {
-      const result = await data.executeSocialProfilePosts(p, o);
-      if (!result.details.response) return { rows: [], note: result.text };
-      const r = result.details.response;
-      return {
+    responseTool<typeof data.socialProfilePostsDefinition.parameters, Sample>(
+      "social", data.socialProfilePostsDefinition, data.executeSocialProfilePosts, (r, status) => ({
         rows: r.posts.map(post),
-        note:
-          r.pending_posts || r.failed_posts.length || ("partial" in r && r.partial)
-            ? "Partial post sample"
-            : undefined,
-        next: r.pending_posts ? (r.scan_id ?? undefined) : undefined,
-      };
-    }),
+        note: status === "partial" ? "Partial post sample" : undefined,
+        next: data.socialScanContinuation(r),
+      }),
+    ),
   ];
   const library = tool("ads", data.adLibrarySearchDefinition, async (input, o) => {
-    const { response: r, next_request } = await data.searchAds(input, o);
-    const next = next_request?.cursor;
+    let result: data.AdSearchResult;
+    try {
+      result = await data.searchAds(input, o);
+    } catch (error) {
+      if (!(error instanceof data.AdLibraryClientError)) throw error;
+      return { rows: [], note: data.adSearchFailure(input, error).text };
+    }
+    const { response: r } = result;
+    const { next, note: progress } = data.adSearchProgress(result);
     if ("ad" in r) {
       const { ad } = r;
       return {
@@ -205,7 +205,7 @@ export function melonResearch(config: ProviderConfig) {
       };
     }
     const p = input;
-    const note = "Ad library sample only. Verify advertiser identity, market and dates.";
+    const note = join("Ad library sample only. Verify advertiser identity, market and dates.", progress);
     if (r.provider === "google_ads_transparency") {
       return {
         note,
@@ -244,7 +244,7 @@ export function melonResearch(config: ProviderConfig) {
     const meta = { domain: p.domain?.toLowerCase().replace(/^www\./, "") };
     if (p.keyword && !meta.domain && !p.page_id) {
       return {
-        note: r.partial || !r.complete ? note + " Partial coverage." : note,
+        note,
         next,
         rows: advertiserSample(r.ads.map(a => ({
           id: a.archive_id, pageId: a.page_id, advertiser: a.page_name,
@@ -269,7 +269,7 @@ export function melonResearch(config: ProviderConfig) {
           url: "https://www.facebook.com/ads/library/?id=" + a.archive_id,
           title: String(a.headline || a.page_name || a.archive_id),
           excerpt: join(
-            a.active ? "Active" : "Inactive",
+            typeof a.active === "boolean" ? (a.active ? "Active" : "Inactive") : "Status unknown",
             p.country,
             a.page_name,
             a.body,

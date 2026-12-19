@@ -214,3 +214,43 @@ test("Eve uses the shared ad formatter and preserves full pages for programs", a
   assert.deepEqual(tool.toModelOutput(raw), { type: "text", value: formatAdSearch(raw) });
   assert.ok("timings" in raw.response && raw.response.timings.total_ms === melonPage.timings.total_ms);
 });
+
+test("research keeps unknown activity and distinguishes restart from continuation", async t => {
+  const { melonResearch } = await import("../src/providers/melon-data/research");
+  const tool = melonResearch(melon).ads;
+  const signal = AbortSignal.timeout(3000);
+  const ad = { archive_id: "1", page_id: "123", page_name: "Shop", landing_url: "https://shop.example/" };
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ ...melonPage, ads: [ad], next_cursor: "old" }));
+  const domain = await tool.run({ platform: "meta", domain: "shop.example" }, signal);
+  assert.match(domain.rows[0].excerpt, /Status unknown/);
+  assert.match(domain.note!, /Partial coverage.*page_id.*123/);
+  assert.equal(domain.next, undefined);
+  const repeated = await tool.run({ platform: "meta", page_id: "123", cursor: "old" }, signal);
+  assert.equal(repeated.next, undefined);
+  assert.match(repeated.note!, /Stop this sweep/);
+});
+
+test("Eve direct and research calls retain the same advertiser recovery guidance", async t => {
+  const { melonResearch } = await import("../src/providers/melon-data/research");
+  const { melonAdLibraryTool } = await import("../src/providers/melon-data/ad-library");
+  const { searchAds, AdLibraryClientError, adSearchFailure } = await import("@melonlabs/melon-data");
+  const input = { platform: "meta", domain: "shop.example" } as const;
+  const signal = AbortSignal.timeout(3000);
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    error: { code: "ad_library_page_ambiguous",
+      candidates: [{ page_id: "123", page_name: "Shop", ads: 2, votes: 2 }],
+      retry_with: { page_id: "123" } },
+  }, { status: 409 }));
+  const failure = await searchAds(input, { env: { DISCOVERY_BASE_URL: melon.discoveryUrl } })
+    .catch(error => { assert.ok(error instanceof AdLibraryClientError); return adSearchFailure(input, error); });
+  assert.ok("text" in failure);
+  assert.match(failure.text, /page_id=123/);
+  const tool = melonAdLibraryTool(melon).ad_library as unknown as {
+    execute: (input: object, ctx: object) => Promise<unknown>;
+  };
+  await assert.rejects(tool.execute(input, { abortSignal: signal }), { name: "AdLibraryClientError", message: failure.text });
+  const result = await melonResearch(melon).ads.run(input, signal);
+  assert.equal(result.note, failure.text);
+  await assert.rejects(melonResearch(melon).ads.run(input, AbortSignal.abort()), { name: "AbortError" });
+});
