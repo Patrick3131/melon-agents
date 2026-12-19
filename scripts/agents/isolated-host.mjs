@@ -1,5 +1,5 @@
 // Disposable consumer with no deployment registry, sibling workspaces or prebuilt extensions.
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,11 @@ for (const id of process.argv.slice(2)) {
       if (dir !== "@melon" && !dir.startsWith("."))
         symlinkSync(resolve("node_modules", dir), join(root, "node_modules", dir), "dir");
     }
+    // Include declared companion packages without making every agent available.
+    const { dependencies } = JSON.parse(readFileSync(join("agents", id, "package.json"), "utf8"));
+    const companions = readdirSync("agents").filter(name => dependencies?.["@melon/" + name]);
     const workspaces = [
+      ...companions.map(name => "agents/" + name),
       "apps/backend",
       "packages/agent-contract",
       "packages/agent-runtime",
