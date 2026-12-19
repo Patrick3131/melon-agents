@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { defineTool, type DynamicToolSet } from "eve/tools";
 import {
   executeWebAnswer,
+  WebAnswerClientError,
+  webAnswerFailure,
   webAnswerToolDefinition,
   type WebAnswerParams,
 } from "@melonlabs/melon-data";
@@ -25,10 +27,16 @@ function melonDefinitions(config: ProviderConfig): MelonTool[] {
     tools.push({
       ...dataToolMetadata(webAnswerToolDefinition),
       async execute(input, _scope, signal) {
-        return executeWebAnswer(input as unknown as WebAnswerParams, {
-          env: { DISCOVERY_BASE_URL: origin },
-          signal,
-        });
+        try {
+          return await executeWebAnswer(input as unknown as WebAnswerParams, {
+            env: { DISCOVERY_BASE_URL: origin },
+            signal,
+          });
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (error instanceof WebAnswerClientError) error.message = webAnswerFailure(error).text;
+          throw error;
+        }
       },
     });
   }

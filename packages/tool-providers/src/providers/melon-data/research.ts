@@ -5,7 +5,7 @@ import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
 import { nativeSchema } from "../../schema";
 import { type ProviderConfig, serviceOrigin } from "../../config";
-import type { ResearchResult as Result, Observation, ResearchGroup } from "../../research/types";
+import type { ResearchResult as Result, ResearchGroup } from "../../research/types";
 
 type Options = { signal: AbortSignal; env: Record<string, string> };
 const join = (...values: unknown[]) => values.filter((v) => v != null && v !== "").join(" · ");
@@ -48,15 +48,23 @@ export function melonResearch(config: ProviderConfig) {
   }
   const web = [
     tool("web", data.webAnswerToolDefinition, async (p, o) => {
-      const r = await data.askWeb(p, o);
+      let r;
+      try {
+        r = await data.askWeb(p, o);
+      } catch (error) {
+        o.signal.throwIfAborted();
+        if (!(error instanceof data.WebAnswerClientError)) throw error;
+        return { rows: [], note: data.webAnswerFailure(error).text };
+      }
+      const lines = r.answer.split("\n");
       return {
         content: r.answer.trim(),
         rows: r.sources.map((s) => ({
           url: s.url,
           title: s.title || s.url,
-          excerpt: r.answer.split("\n").find(line => line.includes(s.url) && line.length <= 700) ?? "",
+          excerpt: lines.find(line => line.includes(s.url) && line.length <= 700) ?? "",
         })),
-        note: r.gaps.length ? "Partial web coverage" : undefined,
+        note: r.gaps.length ? "Partial web coverage. Gaps: " + r.gaps.join(", ") : undefined,
       };
     }),
   ];
@@ -282,25 +290,16 @@ export function melonResearch(config: ProviderConfig) {
   const reddit = tool("reddit", data.redditDefinition, async (p, o) => {
     const details = await data.fetchReddit(p, o.signal, { env: o.env });
     if (details.status !== "ok") return { rows: [], note: data.formatReddit(details) };
-    const r = details.response as Record<string, unknown>;
-    const rows: Observation[] = [];
-    for (const items of [r.posts, r.post ? [r.post] : [], r.comments, r.subreddits]) {
-      if (!Array.isArray(items)) continue;
-      for (const v of items) {
-        const url = v.url ?? v.evidence_url;
-        if (typeof url === "string")
-          rows.push({
-            url,
-            title: v.title ?? v.name ?? "Reddit comment",
-            excerpt: join(v.subreddit, v.body || v.snippet || v.description),
-            published: v.index_published_date,
-          });
-      }
-    }
+    const { entries, note, next } = data.redditEvidence(details.response);
     return {
-      rows,
-      note: "Anecdotal sample. Do not infer prevalence.",
-      next: typeof r.next_cursor === "string" ? r.next_cursor : undefined,
+      rows: entries.map(({ url, title, body, subreddit, published }) => ({
+        url,
+        title: title || "Reddit comment",
+        excerpt: join(subreddit, body),
+        published,
+      })),
+      note: join(note, "Anecdotal sample. Do not infer prevalence."),
+      next,
     };
   });
   const ads = {

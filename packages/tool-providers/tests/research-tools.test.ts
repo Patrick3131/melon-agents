@@ -99,7 +99,7 @@ test("Web Answer preserves the synthesis with or without cited links", async t =
     return Response.json({
       id: "fixture", query, answer: requests === 3 ? answer.repeat(400) : answer,
       provider: "codex_cli", source_type: "search_results", model: "fixture",
-      sources: requests === 1 ? [link] : [], searches: [], gaps: [],
+      sources: requests === 1 ? [link] : [], searches: [], gaps: requests === 2 ? ["missing date"] : [],
       timings: { queue_ms: 0, agent_ms: 1, total_ms: 1 },
     });
   });
@@ -110,6 +110,7 @@ test("Web Answer preserves the synthesis with or without cited links", async t =
   const withoutLinks = await ask();
   assert.deepEqual(withoutLinks.rows, []);
   assert.equal(withoutLinks.content, answer);
+  assert.match(withoutLinks.note!, /missing date/);
   assert.equal((await ask()).content, answer.repeat(400));
   assert.equal(requests, 3);
 });
@@ -201,4 +202,51 @@ test("social research preserves SDK scan handles and failure guidance", async t 
     assert.equal(error.isError, true);
     assert.deepEqual(await tool.run(input, signal), { rows: [], note: error.text });
   }
+});
+
+test("Reddit research rows keep SDK citations, community context and incomplete coverage", async t => {
+  const env = { DISCOVERY_BASE_URL: "https://discovery.test" };
+  const reddit = researchTools(providerConfig(env)).find(t => t.name === "reddit")!;
+  const input = { action: "subreddit", subreddit: "coffee" } as const;
+  const signal = AbortSignal.timeout(3000);
+  const community = "https://www.reddit.com/r/coffee/";
+  const evidence = community + "comments/abc";
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    schema_version: "reddit.v1", source: "web_index", index_partial: true,
+    comments_truncated: true, next_cursor: "more", subreddit: { name: "Coffee", url: community },
+    posts: [null, { title: "Coffee", url: "https://example.org", evidence_url: evidence }],
+  }));
+  const preview = (await pi.researchReddit(input, signal, { env })).content[0].text;
+  const result = await reddit.run(input, signal);
+  assert.deepEqual(result.rows.map(row => row.url), [community, evidence]);
+  assert.ok(result.rows.every(row => preview.includes(row.url)));
+  assert.match(result.note!, /coverage is incomplete/);
+  assert.match(result.note!, /bounded comment sample/);
+  assert.equal(result.next, "more");
+});
+
+test("web answers keep safe retry advice and propagate aborts in both Eve paths", async t => {
+  const { melonResearchTools } = await import("../src/research-web");
+  const env = { DISCOVERY_BASE_URL: "https://discovery.test" };
+  const config = providerConfig(env);
+  const web = researchTools(config).find(t => t.name === "web_answer")!;
+  const direct = melonResearchTools(["web"], config).web_answer as unknown as {
+    execute: (input: object, ctx: object) => Promise<unknown>;
+  };
+  const input = { query: "coffee" };
+  const run = (signal: AbortSignal) => direct.execute(input, { session: { id: "fixture" }, abortSignal: signal });
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    error: { code: "web_answer_queue_full", message: "private diagnostic" },
+  }, { status: 429, headers: { "Retry-After": "9" } }));
+  const { text } = await pi.executeWebAnswer(input, { env }).catch(error => {
+    assert.ok(error instanceof pi.WebAnswerClientError);
+    return pi.webAnswerFailure(error);
+  });
+  assert.match(text, /Retry after 9 s/);
+  assert.doesNotMatch(text, /private diagnostic/);
+  const signal = AbortSignal.timeout(3000);
+  assert.deepEqual(await web.run(input, signal), { rows: [], note: text });
+  await assert.rejects(run(signal), { name: "WebAnswerClientError", message: text });
+  await assert.rejects(run(AbortSignal.abort()), { name: "AbortError" });
+  await assert.rejects(web.run(input, AbortSignal.abort()), { name: "AbortError" });
 });
