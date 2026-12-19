@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranscript, type Transcript } from "./chat-queries";
 import { useConversationEvents } from "./use-conversation-events";
+import { ToolRow } from "../../compact/tool-activity";
 import { Markdown } from "../markdown";
 import { ChannelActivity, UsageHint } from "./activity-inspector";
 import type { Definition } from "@melon/agent-contract";
@@ -202,7 +203,8 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         activity={<ChannelActivity id={id} />}
       >
         {!messages.length && <p>No visible messages yet.</p>}
-        {messages.map(({ author, text }, i) => {
+        {messages.map(({ author, text, tool }, i) => {
+          if (tool) return <ToolRow key={i} tool={tool} />;
           const user = author !== "agent";
           return (
             <article

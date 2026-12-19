@@ -1,32 +1,42 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useRef, useState } from "react";
 import {
   QueryClient,
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
 import {
+  ActionBarPrimitive,
   AssistantRuntimeProvider,
   ComposerPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
   useExternalStoreRuntime,
   type ThreadMessageLike,
+  type ToolCallMessagePartProps,
 } from "@assistant-ui/react";
 import {
   ArrowUp,
+  Check,
+  Copy,
   ExternalLink,
   History,
   MessagesSquare,
   Plus,
   X,
 } from "lucide-react";
+import remarkGfm from "remark-gfm";
 import ReactMarkdown from "react-markdown";
+import { ToolRow, type ToolActivity } from "./tool-activity";
 import s from "./compact-chat.module.css";
 
 type Context = { id: string; label: string; section?: string };
+type LinkLabel = (href: string) => string | undefined;
+const LinkLabels = createContext<LinkLabel | undefined>(undefined);
+const plugins = [remarkGfm];
 type Config = {
+  linkLabel?: LinkLabel;
   endpoint: string;
   studio: string;
   agent: string;
@@ -35,7 +45,7 @@ type Config = {
   active: boolean;
 };
 type Row = { id: string; subject?: string; createdAt: string };
-type Chat = { busy: boolean; messages: { author: string; text: string }[] };
+type Chat = { busy: boolean; messages: { author: string; text: string; tool?: ToolActivity }[] };
 
 async function read<T>(url: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal, cache: "no-store" });
@@ -55,7 +65,9 @@ export function CompactChat(props: Config) {
   );
   return (
     <QueryClientProvider client={client}>
-      <Panel {...props} />
+      <LinkLabels.Provider value={props.linkLabel}>
+        <Panel {...props} />
+      </LinkLabels.Provider>
     </QueryClientProvider>
   );
 }
@@ -68,14 +80,24 @@ function User() {
   );
 }
 function ReplyText({ text }: { text: string }) {
+  const label = useContext(LinkLabels);
   return (
     <ReactMarkdown
+      remarkPlugins={plugins}
       skipHtml
       components={{
-        a: ({ href, children }) => (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {children}
-          </a>
+        a: ({ href, children }) => {
+          if (!href) return <span>{children}</span>;
+          const title = children === href ? label?.(href) : undefined;
+          return (
+            <a href={href} target="_blank" rel="noopener noreferrer">
+              {title ?? children}
+              {title && <ExternalLink size={13} aria-hidden />}
+            </a>
+          );
+        },
+        table: ({ children }) => (
+          <div className={s.table}><table>{children}</table></div>
         ),
         img: ({ alt }) => <span>{alt}</span>,
       }}
@@ -85,10 +107,20 @@ function ReplyText({ text }: { text: string }) {
   );
 }
 
+function ToolPart({ args }: ToolCallMessagePartProps<ToolActivity>) {
+  return <ToolRow tool={args} />;
+}
+
 function Answer() {
   return (
     <MessagePrimitive.Root className={s.answer}>
-      <MessagePrimitive.Parts components={{ Text: ReplyText }} />
+      <MessagePrimitive.Parts components={{ Text: ReplyText, tools: { Fallback: ToolPart } }} />
+      <ActionBarPrimitive.Root hideWhenRunning className={s.actions}>
+        <ActionBarPrimitive.Copy aria-label="Copy response" title="Copy response">
+          <Copy size={14} aria-hidden />
+          <Check size={14} aria-hidden />
+        </ActionBarPrimitive.Copy>
+      </ActionBarPrimitive.Root>
     </MessagePrimitive.Root>
   );
 }
@@ -130,7 +162,15 @@ function Panel({
         id: id + "-" + i,
         role: m.author === "agent" ? "assistant" : "user",
         content:
-          m.author === "operator" && i === 0
+          m.tool ? [{
+            type: "tool-call" as const,
+            toolCallId: id + "-tool-" + i,
+            toolName: m.tool.name,
+            args: m.tool,
+            result: ["completed", "failed", "cancelled", "rejected"].includes(m.tool.state)
+              ? m.tool.summary ?? m.tool.state : undefined,
+            isError: m.tool.state === "failed",
+          }] : m.author === "operator" && i === 0
             ? m.text.replace(
                 /\n\nRecord ID: [a-f0-9-]{28}([a-f0-9]{8})(?:\nSection: ([a-z-]+))?$/i,
                 (_, suffix, section) =>

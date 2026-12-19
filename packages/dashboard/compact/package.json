@@ -1,12 +1,13 @@
 {
   "name": "@melon/chat-ui",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "type": "module",
   "exports": "./index.tsx",
   "dependencies": {
     "@assistant-ui/react": "0.15.43",
-    "react-markdown": "^10.1.0"
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "peerDependencies": {
     "react": "^19",

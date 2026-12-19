@@ -12,7 +12,11 @@ export type InspectedConversation = ChannelConversation & {
   control?: { action: "stop" | "resume"; turnId: string };
   workspaceView?: string;
   agentId: string;
-  messages: { author: "participant" | "operator" | "agent"; text: string }[];
+  messages: {
+    author: "participant" | "operator" | "agent";
+    text: string;
+    tool?: { name: string; label: string; state: string; summary?: string };
+  }[];
   metrics: SessionMetrics;
   busy: boolean;
 };

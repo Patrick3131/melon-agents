@@ -185,3 +185,69 @@
 .panel a:focus-visible {
   outline: 2px solid var(--ring);
 }
+.answer a svg {
+  display: inline;
+  margin-inline-start: 4px;
+  vertical-align: baseline;
+}
+.table {
+  overflow-x: auto;
+  margin-block: 12px;
+}
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.table :is(th, td) {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.table th {
+  background: var(--soft);
+}
+.actions {
+  color: var(--muted);
+  line-height: 1;
+}
+.actions button:not([data-copied]) svg:last-child,
+.actions button[data-copied] svg:first-child {
+  display: none;
+}
+.actions button[data-copied] {
+  color: var(--accent);
+}
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}
+.tool svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.tool span:last-child {
+  margin-left: auto;
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tool[data-state="failed"] :is(svg, span:last-child) {
+  color: var(--danger, #ba3c31);
+}
+.answer:has(.tool) {
+  margin: 0;
+}
+.answer:has(.tool) .actions {
+  display: none;
+}

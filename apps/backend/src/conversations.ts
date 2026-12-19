@@ -5,7 +5,9 @@ import type { Session } from "eve/sessions";
 import { sessions } from "eve/server";
 import { readSession, metrics, inspectActivity } from "./inspection";
 import { operatorId, operatorPrefix, isOperator, participantText } from "./speaker";
-import { activeTurn, deliveries, position, turns } from "eve/events";
+import { visibleTool, activityPayload } from "@melon/agent-contract/eve-events";
+import { toolLabel } from "@melon/agent-runtime/inspection";
+import { activeTurn, calls, deliveries, position, turns } from "eve/events";
 import { type ScheduleRun, validateResults, redact, type ChannelConversation, type InspectedConversation } from "@melon/agent-contract";
 import { installations } from "./installation";
 import { registerConversation, sql } from "./store";
@@ -182,12 +184,32 @@ export async function inspectChannel(
     };
     // Eve 1.16 projects a consumed delivery as a user message with this ID.
     const inputs = new Map(deliveries(view).map(d => [d.deliveryId + ":user", d]));
+    const tools = new Map(calls(view).filter(visibleTool).map(call => [call.callId, call]));
     for (const message of messages) {
       const input = inputs.get(message.id);
       if (message.metadata?.imported || (input?.source && "scheduleId" in input.source && input.source.scheduleId)) continue;
       const sender = input?.principal;
       const participant = message.role === "user";
       for (const part of message.parts) {
+        if (part.type === "tool" && !participant && entry.info.source === "Dashboard") {
+          const call = tools.get(part.callId);
+          if (!call || !visibleTool(part)) continue;
+          const name = call.name.split("__").at(-1)!;
+          const label = toolLabel(call.name, entry.installation.agent.eve?.mount, entry.channel.toolLabels)
+            ?? name.replaceAll("_", " ");
+          // Reuse only the installation's display summary. Raw Eve inputs, outputs
+          // and failure details stay off the chat transport.
+          let summary: string | undefined;
+          if (call.state === "completed" && call.kind === "tool" && entry.channel.tool) {
+            const { input, output } = activityPayload(call);
+            summary = entry.channel.tool(name, input, output)?.summary;
+          }
+          result.messages.push({
+            author: "agent", text: "",
+            tool: { name, label, state: call.state, summary: summary && String(redact(summary)).slice(0, 120) },
+          });
+          continue;
+        }
         if (part.type !== "text") continue;
         const text = participant
           ? participantText(entry.parse, part.text, sender)
