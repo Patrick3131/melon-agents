@@ -67,10 +67,14 @@ function User() {
     </MessagePrimitive.Root>
   );
 }
+function ReplyText({ text }: { text: string }) {
+  return <Markdown text={text} external />;
+}
+
 function Answer() {
   return (
     <MessagePrimitive.Root className={s.answer}>
-      <MessagePrimitive.Parts components={{ Text: Markdown }} />
+      <MessagePrimitive.Parts components={{ Text: ReplyText }} />
     </MessagePrimitive.Root>
   );
 }
@@ -268,7 +272,7 @@ function Panel({
                 <h2>Ask {name}</h2>
                 <p>
                   {context
-                    ? "Ask about the selected record."
+                    ? "What would you like to know about this record?"
                     : "Start a conversation or continue one from history."}
                 </p>
               </div>

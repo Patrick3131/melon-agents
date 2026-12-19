@@ -5,6 +5,7 @@ import { launchContext, chatPath, chatTitle, recentTime } from "../lib/chat-navi
 test("sidebar displays readable previews even when the opening message is truncated", () => {
   assert.equal(chatTitle("Review @**[@demo](https://example.org/demo)**\n tomorrow"), "Review @demo tomorrow");
   assert.equal(chatTitle("Open [the report](https://example.org/rep"), "Open the report");
+  assert.equal(chatTitle("Review this company\n\nRecord ID: " + crypto.randomUUID() + "\nSection: activity"), "Review this company");
   assert.equal(chatTitle("<https://example.org|Example>"), "Example");
 });
 

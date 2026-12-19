@@ -1,5 +1,5 @@
 export function chatTitle(text: string) {
-  return text.replace(/\[([^\]]+)\]\([^)]*(?:\)|$)/g, "$1")
+  return text.replace(/\s+Record ID: [a-f0-9-]{36}(?:\s+Section: [a-z-]+)?$/i, "").replace(/\[([^\]]+)\]\([^)]*(?:\)|$)/g, "$1")
     .replace(/<https?:\/\/[^|>]+\|([^>]+)>/g, "$1")
     .replace(/\*\*|__|`/g, "").replace(/@@+/g, "@").replace(/\s+/g, " ").trim();
 }
