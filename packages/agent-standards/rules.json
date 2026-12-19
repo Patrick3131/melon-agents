@@ -56,7 +56,7 @@
       "appliesTo": [
         "workspace"
       ],
-      "requirement": "Use public workspace exports and keep agents independent of sibling agents.",
+      "requirement": "Use public workspace exports and limit sibling agent dependencies to declared public subagent exports.",
       "enforcement": "static",
       "implementation": "workspaceImports"
     },

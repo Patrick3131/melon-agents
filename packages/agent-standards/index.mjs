@@ -31,6 +31,14 @@ export function workspaceChecks(root, {
   assert.ok(workspaces.length, "No npm workspaces found in " + root);
   const ids = agentIds ?? workspaces.filter(w => w.folder.startsWith("agents/")).map(w => w.name.split("/").at(-1));
 
+  function dependsOn(pkg, target, visited = new Set()) {
+    if (pkg === target) return true;
+    if (visited.has(pkg)) return false;
+    visited.add(pkg);
+    return workspaces.some(w => w.folder.startsWith("agents/") && pkg.dependencies?.[w.name] &&
+      dependsOn(w, target, visited));
+  }
+
   function checkImport(folder, file, specifier) {
     const local = specifier.startsWith(".");
     const target = local ? unix(relative(root, resolve(root, folder, dirname(file), specifier))) : "";
@@ -40,7 +48,12 @@ export function workspaceChecks(root, {
     if (!dep || dep.folder === folder) return;
     const message = byHandler.workspaceImports.id + " " + folder + "/" + file + " imports " + specifier;
     assert.ok(!local, message + " outside public exports");
-    if (dep.folder.startsWith("agents/")) assert.equal(folder, "deployment", message);
+    if (dep.folder.startsWith("agents/") && folder !== "deployment") {
+      const consumer = workspaces.find(w => w.folder === folder);
+      assert.ok(folder.startsWith("agents/") && consumer?.dependencies?.[dep.name] &&
+        isPublic(dep.exports, "./subagent") && !dependsOn(dep, consumer) &&
+        (file === "package.json" || specifier === dep.name + "/subagent"), message);
+    }
     if (dep.folder === "deployment") assert.ok(folder.startsWith("apps/"), message);
     if (dep.folder.startsWith("apps/")) {
       assert.ok(allowBackendTools && dep.folder === "apps/backend" && folder.startsWith("agents/") &&

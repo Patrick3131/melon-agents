@@ -24,21 +24,25 @@ function sources() {
   });
 }
 
-export function webCapabilities() {
+export function webCapabilities(role = "web_researcher") {
   return sources().map(({ tool: { name, description, inputSchema } }) => ({
     name,
     description,
     schema: inputSchema,
-    roleIds: ["web_researcher"],
+    roleIds: [role],
     conditional: true,
   }));
 }
 
+export type { ResearchAccess } from "./bind";
+
+export function researchToolsFor(allowed: ResearchAccess) {
+  return Object.fromEntries(
+    sources().map(({ tool, failureNote }) => [tool.name, bindWebTool(tool, allowed, failureNote)]),
+  );
+}
+
 export function webTools(allowed: ResearchAccess) {
-  return defineDynamic((ctx) => {
-    if (!ctx.session.parent || !allowed(ctx.session)) return null;
-    return Object.fromEntries(
-      sources().map(({ tool, failureNote }) => [tool.name, bindWebTool(tool, allowed, failureNote)]),
-    );
-  });
+  const child: ResearchAccess = session => !!session.parent && allowed(session);
+  return defineDynamic(({ session }) => child(session) ? researchToolsFor(child) : null);
 }

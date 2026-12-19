@@ -16,7 +16,7 @@ export function bindWebTool(
     toModelOutput: offloadContent(),
     async execute(input: Record<string, unknown>, context) {
       const { session, abortSignal } = context;
-      if (!session.parent || !allowed(session)) throw Error("Research access denied");
+      if (!allowed(session)) throw Error("Research access denied");
       abortSignal.throwIfAborted();
       let result;
       try {

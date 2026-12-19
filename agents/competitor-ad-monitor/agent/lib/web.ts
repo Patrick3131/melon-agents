@@ -1,4 +1,4 @@
-import { webResearcher } from "@melon/agent-runtime/web-researcher";
+import { webResearcher } from "@melon/web-researcher/subagent";
 import { models } from "../../config";
 import adwatch from "../extension";
 

@@ -5,7 +5,6 @@
 | Directory | Responsibility |
 | --- | --- |
 | [tools](tools/) | Named Eve tools and shared permission checks. Sandbox files re-export Eve tools. Web bindings reuse provider schemas. |
-| [research](research/) | Web researcher role and specialist registration |
 | [models](models/) | Model selection, credentials and context limits |
 | [sessions](sessions/) | Delivery, task ownership and safe tool previews |
 | [assessment](assessment/) | Structured submissions, delegation lifecycle, tracing and concurrent batch execution |

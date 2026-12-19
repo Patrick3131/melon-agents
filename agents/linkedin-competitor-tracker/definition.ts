@@ -2,7 +2,7 @@ import workflow from "@melon/agent-runtime/workflow";
 import { sandboxTools } from "@melon/agent-runtime/sandbox-tools";
 import { analystDescription, audience, readPost, remember } from "./agent/lib/capabilities";
 import { defineAgent } from "@melon/agent-contract";
-import { webCapabilities, webRole } from "@melon/agent-runtime/web-researcher";
+import { webCapabilities, webRole } from "@melon/web-researcher/subagent";
 import { models } from "./config";
 import { selectedModelId } from "@melon/agent-runtime";
 import { z } from "zod";

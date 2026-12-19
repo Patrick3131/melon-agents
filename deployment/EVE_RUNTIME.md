@@ -72,7 +72,7 @@ The progress message reflects specialist calls visible to the coordinator. Indiv
 
 ## Shared web researcher
 
-Opt in through `@melon/agent-runtime/web-researcher`. Call `webResearcher` once with the extension's session authorization function. Bind its agent and tool resolvers under `agent/subagents/web_researcher/` alongside the shared instructions, sandbox, task owner hook and native tool exports. Use `webRole` and `webCapabilities()` alongside the sandbox tools and workflow in the product definition. The [tracker registration](../agents/linkedin-competitor-tracker/agent/subagents/web_researcher) illustrates these Eve discovery files. Keep product guidance such as ICP selection in the coordinator.
+Opt in through `@melon/web-researcher/subagent`. Call `webResearcher` once with the extension's session authorization function. Bind its agent and tool resolvers under `agent/subagents/web_researcher/` alongside the shared instructions, sandbox, task owner hook and native tool exports. Use `webRole` and `webCapabilities()` alongside the sandbox tools and workflow in the product definition. The [tracker registration](../agents/linkedin-competitor-tracker/agent/subagents/web_researcher) illustrates these Eve discovery files. Keep product guidance such as ICP selection in the coordinator.
 
 Eve owns the task ID, scratch files and history. Continue a related idle task with its `taskId` for the same speaker. Start fresh for a different speaker or an expired task. The signed tracker fixture exercises a web answer through Code Mode, reads the saved file on a follow-up and saves a confirmed focus through the coordinator.
 

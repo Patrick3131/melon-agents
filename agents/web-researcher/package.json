@@ -1,0 +1,53 @@
+{
+  "name": "@melon/web-researcher",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "node ../../node_modules/typescript-compiler/bin/tsc --noEmit",
+    "lint": "eslint .",
+    "build": "eve extension build",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
+    },
+    "./definition": "./definition.ts",
+    "./tools": {
+      "types": "./dist/tools/index.d.ts",
+      "default": "./dist/tools/index.mjs"
+    },
+    "./subagent": "./subagent.ts",
+    "./host": "./host/index.ts"
+  },
+  "dependencies": {
+    "@melon/agent-contract": "*",
+    "@melon/agent-runtime": "^0.1.25",
+    "zod": "4.6.7"
+  },
+  "description": "Verify public claims and report findings with original sources.",
+  "peerDependencies": {
+    "eve": "*"
+  },
+  "eve": {
+    "extension": {
+      "source": "./agent",
+      "dist": "./dist/extension"
+    }
+  },
+  "devDependencies": {
+    "eve": "1.20.0"
+  },
+  "files": [
+    "agent",
+    "config.ts",
+    "definition.ts",
+    "dist",
+    "examples",
+    "host",
+    "subagent.ts"
+  ]
+}

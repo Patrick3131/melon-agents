@@ -45,7 +45,7 @@ These paths qualify for focused verification when all selected tasks are support
 - **config.environment** (lint) Read environment variables in the owning configuration module.
 - **tools.single** (lint) Declare at most one Eve tool per file.
 - **tools.owner** (static) Register tools in the owning role or a designated shared tools package.
-- **imports.public** (static) Use public workspace exports and keep agents independent of sibling agents.
+- **imports.public** (static) Use public workspace exports and limit sibling agent dependencies to declared public subagent exports.
 - **tests.independent** (execution) Each changed test must run alone and alongside its neighbors with controlled fixtures.
 - **tests.product** (review) Protect a failure the consuming project can introduce.
 - **tests.layer** (review) Use the cheapest reliable layer. Justify overlapping coverage by a distinct failure.

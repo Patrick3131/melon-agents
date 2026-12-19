@@ -1,7 +1,7 @@
 import { analysisBundle } from "./agent/lib/analysis";
 import { defineAgent } from "@melon/agent-contract";
 import { selectedModelId } from "@melon/agent-runtime";
-import { webCapabilities, webRole } from "@melon/agent-runtime/web-researcher";
+import { webCapabilities, webRole } from "@melon/web-researcher/subagent";
 import workflow from "@melon/agent-runtime/workflow";
 import { sandboxTools } from "@melon/agent-runtime/sandbox-tools";
 import { z } from "zod";

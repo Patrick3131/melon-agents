@@ -27,6 +27,7 @@
   "dependencies": {
     "@melon/agent-contract": "*",
     "@melon/agent-runtime": "*",
+    "@melon/web-researcher": "*",
     "@melon/tool-providers": "*",
     "zod": "4.6.7"
   },

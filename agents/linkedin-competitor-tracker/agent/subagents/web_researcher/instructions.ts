@@ -1,1 +1,1 @@
-export { webInstructions as default } from "@melon/agent-runtime/web-researcher";
+export { webInstructions as default } from "@melon/web-researcher/subagent";
