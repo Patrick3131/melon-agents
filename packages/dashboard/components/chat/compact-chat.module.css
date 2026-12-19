@@ -1,0 +1,165 @@
+.panel {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  color: var(--ink);
+  font: 14px/1.5 var(--ui-sans);
+}
+.panel nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.panel button,
+.panel a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.panel nav a {
+  color: var(--accent);
+  margin-left: auto;
+}
+.panel button:hover,
+.panel a:hover,
+.panel button[aria-pressed="true"],
+.panel button[aria-current="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.thread:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.scroll,
+.history {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.panel h2 {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 8px 0;
+}
+.empty {
+  margin: min(18vh, 130px) auto 0;
+  max-width: 245px;
+  color: var(--muted);
+  text-align: center;
+}
+.empty svg {
+  margin: auto;
+  color: var(--accent);
+}
+.user {
+  padding: 9px 14px;
+  background: var(--soft);
+  width: fit-content;
+  max-width: 90%;
+  margin: 0 0 16px auto;
+  border-radius: 15px 15px 3px 15px;
+}
+.answer {
+  font-size: 15px;
+  line-height: 1.7;
+  margin-bottom: 22px;
+}
+.answer a {
+  color: var(--accent);
+  padding: 0;
+  display: inline;
+  font-size: inherit;
+  text-decoration: underline;
+}
+.answer pre {
+  overflow: auto;
+}
+.scroll [role="status"],
+.history small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.history button {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  width: 100%;
+  padding: 11px;
+  text-align: left;
+}
+.history strong {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.composer {
+  border: 1px solid var(--border);
+  margin: 12px 16px 16px;
+  padding: 10px;
+  border-radius: 15px;
+}
+.composer:focus-within {
+  border-color: var(--ring);
+}
+.composer > button {
+  color: var(--accent);
+  background: var(--tint);
+  max-width: 100%;
+  margin-bottom: 8px;
+}
+.composer button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer > div {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  max-height: 28vh;
+  outline: none;
+  resize: none;
+  font-size: 15px;
+}
+.composer div button,
+.composer div button:hover {
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--card);
+}
+@media (max-width: 365px) {
+  .panel nav {
+    padding: 8px 4px;
+    gap: 0;
+  }
+  .panel nav :is(a, button) {
+    padding: 6px 4px;
+    font-size: 12px;
+  }
+}

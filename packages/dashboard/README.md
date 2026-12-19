@@ -58,3 +58,9 @@ The processing label uses [Beautiful UI Shimmer](https://www.beautifului.dev/r/s
 Publish safe display text in `meta.access`. Each row has a resource, an actor (the stable role ID), actions, scope and status. Use an empty string for unused details. The agent’s Access tab compares the declared rows. A role gets its own tab only for an exact actor ID match. Missing combinations are unspecified. Workspace tools can also operate on private scratch files, so the dashboard never infers permissions from tool names.
 
 These declarations describe configured access. Session authorization stays in the host. Keep private paths, credentials and document contents out of the public catalog.
+
+### Compact owner chat
+
+In a single-owner installation, configure the dashboard with MELON_CHAT_PARENT (one HTTPS origin), MELON_CHAT_AGENT (a dashboard agent ID) and MELON_CHAT_OPERATOR (the connected operator ID). Embed `/compact` from that origin. The dashboard authenticates the owner for the page and API. The parent never receives messages or credentials. The operator match prevents accidental account mix-ups and does not replace owner authentication.
+
+Respond to `melon-chat-context-request` with `melon-chat-context`, operator, optional record UUID, display label and section slug. Validate the frame source and exact origin. The frame acknowledges with `melon-chat-ready` and requests dismissal with `melon-chat-close`. Only send context on request. The operator controls every send.

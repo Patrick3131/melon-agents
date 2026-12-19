@@ -235,7 +235,7 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         subject=""
         status="idle"
         composer={agent.dashboardChat ? (
-          <ChatComposer name={agent.name} status="idle" draftKey={"melon:draft:" + agent.id + ":new"}
+          <ChatComposer acceptRecord name={agent.name} status="idle" draftKey={"melon:draft:" + agent.id + ":new"}
             placeholder={agent.channelOnly?.examples[0] ?? "Send a message"} send={sendMessage} />
         ) : <p className="chat-intro">Start or continue a thread in {agent.channelOnly?.channel}. Select a conversation to review its messages and activity.</p>}
       >{null}</ChatSurface>

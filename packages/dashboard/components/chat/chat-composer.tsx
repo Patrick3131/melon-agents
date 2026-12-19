@@ -1,6 +1,7 @@
 "use client";
 import { ChatLoading } from "./chat-loading";
 import { type ReactNode, useEffect, useState } from "react";
+import { recordFromHash } from "../../lib/chat-navigation";
 import { ArrowUp } from "lucide-react";
 
 export function ChatComposer({
@@ -12,7 +13,8 @@ export function ChatComposer({
   placeholder,
   queue = false,
   steering = false,
-  draftKey,
+  draftKey: baseKey,
+  acceptRecord,
   hint,
 }: {
   name: string;
@@ -23,9 +25,20 @@ export function ChatComposer({
   queue?: boolean;
   steering?: boolean;
   draftKey?: string;
+  acceptRecord?: boolean;
   hint?: ReactNode;
   send: (text: string, steer?: boolean) => Promise<void>;
 }) {
+  const [record, setRecord] = useState<string>();
+  useEffect(() => {
+    if (!acceptRecord) return;
+    const sync = () => setRecord(recordFromHash(location.hash));
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, [acceptRecord]);
+  const context = acceptRecord ? record : undefined;
+  const draftKey = context && baseKey ? baseKey + ":" + context : baseKey;
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (draftKey) setMessage(sessionStorage.getItem(draftKey) ?? "");
@@ -45,7 +58,7 @@ export function ChatComposer({
         try {
           setPending(true);
           await send(
-            text,
+            context ? text + "\n\nRecord ID: " + context : text,
             (event.nativeEvent as SubmitEvent).submitter?.getAttribute(
               "value",
             ) === "steer",
@@ -62,9 +75,14 @@ export function ChatComposer({
         }
       }}
     >
+      {context && (
+        <small style={{ overflowWrap: "anywhere" }}>
+          <span title={context}>Record …{context.slice(-8)}</span> · <a className="result-link" href="#conversation">Remove</a>
+        </small>
+      )}
       <textarea
         aria-label={"Message " + name}
-        placeholder={placeholder ?? "Message " + name + "…"}
+        placeholder={context ? "Ask about this record or describe an edit…" : placeholder ?? "Message " + name + "…"}
         value={message}
         onChange={(event) => {
           setMessage(event.target.value);

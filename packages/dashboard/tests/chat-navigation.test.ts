@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chatPath, chatTitle, recentTime } from "../lib/chat-navigation";
+import { launchContext, chatPath, chatTitle, recentTime } from "../lib/chat-navigation";
 
 test("sidebar displays readable previews even when the opening message is truncated", () => {
   assert.equal(chatTitle("Review @**[@demo](https://example.org/demo)**\n tomorrow"), "Review @demo tomorrow");
@@ -19,4 +19,12 @@ test("chat times show elapsed minutes and hours", () => {
   const date = "2026-01-01T00:00:00Z";
   assert.equal(recentTime(date, Date.parse(date) + 60_000), "1m");
   assert.equal(recentTime(date, Date.parse(date) + 3600_000), "1h");
+});
+
+test("embedded launch only accepts a record ID and a display label", () => {
+  const record = crypto.randomUUID();
+  assert.deepEqual(launchContext({ record, label: "Example", text: "send", id: "another" }),
+    { id: record, label: "Example", section: undefined });
+  assert.equal(launchContext({ record: record + "\nextra" }), undefined);
+  assert.equal(launchContext({ record: ["invalid"] }), undefined);
 });
