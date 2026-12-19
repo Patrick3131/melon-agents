@@ -915,7 +915,13 @@ try {
     assert.equal((await post(list, "dashboard-marker new", key).then(r => r.json())).id, id);
     assert.equal((await post(detail(id) + "?action=send", "dashboard-marker follow up")).status, 202);
     const dashboard = await waitReply(id, "Dashboard continued.");
-    assert.deepEqual(dashboard.messages.map(m => m.author), ["operator", "agent", "operator", "agent"]);
+    assert.deepEqual(dashboard.messages.map(m => m.tool?.name ?? m.author),
+      ["operator", "people", "agent", "operator", "agent"]);
+    const lookup = dashboard.messages[1];
+    assert.equal(lookup.author, "agent");
+    assert.equal(lookup.text, "");
+    assert.equal(lookup.tool.state, "completed");
+    assert.ok(Object.keys(lookup.tool).every(k => ["name", "label", "state", "summary"].includes(k)));
     assert.equal(posts.length, count + 1);
     assert.ok((await send(tracker, "back-in-thread", user, randomUUID(), secret, false, true)).ok);
     await expectPost(child, count + 1, tracker, /Back in Slack/);
