@@ -1,5 +1,6 @@
 import { constants, copyFileSync, cpSync, existsSync, globSync, mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Installation } from "@melon/agent-runtime/host";
 
 // Eve resolves mounts by path and compiles workflow directives inside its app.
@@ -13,8 +14,9 @@ export function stageApp(root: string, app: string, entries: Installation[]) {
   for (const file of ["package.json", "tsconfig.json", "agent", "evals", "src"])
     cpSync(join(root, file), join(app, file), { recursive: true });
   for (const { agent } of entries) {
-    const dir = resolve(root, "../../agents", agent.definition.id);
-    const overlay = join(dir, "host/eve");
+    // Both workspace links and installed packages expose their root definition.
+    const definition = import.meta.resolve("@melon/" + agent.definition.id + "/definition");
+    const overlay = fileURLToPath(new URL("./host/eve/", definition));
     const mount = agent.eve?.mount;
     if (!mount || !existsSync(join(overlay, "agent/extensions", mount + ".ts")))
       throw Error("Missing Eve extension mount for " + agent.definition.id);
