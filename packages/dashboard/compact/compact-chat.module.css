@@ -1,5 +1,6 @@
 .panel {
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--card);
@@ -23,6 +24,9 @@
   border-radius: 7px;
   font-size: 13px;
   font-weight: 500;
+  border: none;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
 }
 .panel button:disabled {
@@ -143,6 +147,9 @@
   min-width: 0;
   padding: 6px;
   max-height: 28vh;
+  border: none;
+  background: transparent;
+  color: inherit;
   outline: none;
   resize: none;
   font-size: 15px;
@@ -162,4 +169,19 @@
     padding: 6px 4px;
     font-size: 12px;
   }
+}
+
+.panel [hidden] {
+  display: none;
+}
+.answer p {
+  margin: 0 0 0.6em;
+}
+.answer ul,
+.answer ol {
+  padding-inline-start: 1.2em;
+}
+.panel button:focus-visible,
+.panel a:focus-visible {
+  outline: 2px solid var(--ring);
 }

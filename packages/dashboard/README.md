@@ -59,8 +59,6 @@ Publish safe display text in `meta.access`. Each row has a resource, an actor (t
 
 These declarations describe configured access. Session authorization stays in the host. Keep private paths, credentials and document contents out of the public catalog.
 
-### Compact owner chat
+### Compact chat
 
-In a single-owner installation, configure the dashboard with MELON_CHAT_PARENT (one HTTPS origin), MELON_CHAT_AGENT (a dashboard agent ID) and MELON_CHAT_OPERATOR (the connected operator ID). Embed `/compact` from that origin. The dashboard authenticates the owner for the page and API. The parent never receives messages or credentials. The operator match prevents accidental account mix-ups and does not replace owner authentication.
-
-Respond to `melon-chat-context-request` with `melon-chat-context`, operator, optional record UUID, display label and section slug. Validate the frame source and exact origin. The frame acknowledges with `melon-chat-ready` and requests dismissal with `melon-chat-close`. Only send context on request. The operator controls every send.
+Use the `@melon/dashboard/compact-chat` export or pack `packages/dashboard/compact` as `@melon/chat-ui` for a React app without the dashboard. The host supplies its own authenticated, same-origin endpoint, agent name and ID, Studio URL, open state and optional draft context. The panel loads chat summaries, reads a selected transcript and posts text with a retry key. The server owns authorization and resolves the conversation to its original Eve session. Only the details link opens Studio.

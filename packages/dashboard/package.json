@@ -2,7 +2,7 @@
   "name": "@melon/dashboard",
   "license": "Apache-2.0",
   "description": "Reusable React views and Next.js adapters for agent workspaces",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "type": "module",
   "exports": {
     "./workbench": "./components/workbench.tsx",
@@ -11,7 +11,7 @@
     "./backend": "./lib/backend.config.ts",
     "./proxy": "./proxy.ts",
     "./chat": "./components/chat/chat.tsx",
-    "./compact-chat": "./components/chat/compact-chat.tsx",
+    "./compact-chat": "./compact/index.tsx",
     "./chat.css": "./chat.css",
     "./session-proxy": "./session-proxy.ts",
     "./definitions": "./components/agents/definition-detail.tsx",
@@ -43,6 +43,7 @@
     "lint": "eslint ."
   },
   "files": [
+    "compact",
     "components",
     "lib",
     "proxy.ts",

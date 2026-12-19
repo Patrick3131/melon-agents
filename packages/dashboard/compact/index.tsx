@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
@@ -18,44 +22,40 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import { createChatClient, useChatRead, useTranscript } from "./chat-queries";
-import { useConversationEvents } from "./use-conversation-events";
-import { launchContext, chatTitle } from "../../lib/chat-navigation";
-import { stamp, type RunSummary } from "../../lib/history";
-import { api } from "../../lib/api";
-import { Markdown } from "../markdown";
+import ReactMarkdown from "react-markdown";
 import s from "./compact-chat.module.css";
 
-type Config = { parent: string; agent: string; operator: string };
-type Context = ReturnType<typeof launchContext>;
+type Context = { id: string; label: string; section?: string };
+type Config = {
+  endpoint: string;
+  studio: string;
+  agent: string;
+  name: string;
+  context?: Context;
+  active: boolean;
+};
+type Row = { id: string; subject?: string; createdAt: string };
+type Chat = { busy: boolean; messages: { author: string; text: string }[] };
 
-export function CompactChat(config: Config) {
-  const [client] = useState(createChatClient);
-  const [launch, setLaunch] = useState<{ context?: Context }>();
-  useEffect(() => {
-    const receive = (event: MessageEvent) => {
-      if (
-        event.origin !== config.parent ||
-        event.source !== window.parent ||
-        event.data?.type !== "melon-chat-context" ||
-        event.data.operator !== config.operator
-      )
-        return;
-      setLaunch({ context: launchContext(event.data) });
-      window.parent.postMessage({ type: "melon-chat-ready" }, config.parent);
-    };
-    window.addEventListener("message", receive);
-    window.parent.postMessage(
-      { type: "melon-chat-context-request" },
-      config.parent,
+async function read<T>(url: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal, cache: "no-store" });
+  if (!response.ok)
+    throw new Error(
+      response.status === 403
+        ? "Chat access required."
+        : "Chat unavailable.",
     );
-    return () => window.removeEventListener("message", receive);
-  }, [config.parent, config.operator]);
-  if (!launch)
-    return <p role="status">Open chat from the connected workspace.</p>;
+  return response.json();
+}
+
+export function CompactChat(props: Config) {
+  const [client] = useState(
+    () =>
+      new QueryClient({ defaultOptions: { queries: { retry: 1, gcTime: 0 } } }),
+  );
   return (
     <QueryClientProvider client={client}>
-      <Panel {...config} launch={launch} />
+      <Panel {...props} />
     </QueryClientProvider>
   );
 }
@@ -68,7 +68,21 @@ function User() {
   );
 }
 function ReplyText({ text }: { text: string }) {
-  return <Markdown text={text} external />;
+  return (
+    <ReactMarkdown
+      skipHtml
+      components={{
+        a: ({ href, children }) => (
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            {children}
+          </a>
+        ),
+        img: ({ alt }) => <span>{alt}</span>,
+      }}
+    >
+      {text}
+    </ReactMarkdown>
+  );
 }
 
 function Answer() {
@@ -80,40 +94,35 @@ function Answer() {
 }
 
 function Panel({
-  parent,
+  endpoint,
+  studio,
   agent,
-  launch,
-}: Config & { launch: { context?: Context } }) {
-  const client = useQueryClient();
+  name,
+  context: initial,
+  active,
+}: Config) {
   const [id, select] = useState<string>();
   const [history, showHistory] = useState(false);
-  const [context, setContext] = useState(launch.context);
+  const [context, setContext] = useState(initial);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const retry = useRef<{ text: string; key: string } | undefined>(undefined);
-  const name =
-    agent.charAt(0).toUpperCase() + agent.slice(1).replaceAll("-", " ");
-  const home = "/chat/" + agent;
-  const list = useChatRead<RunSummary[]>(
-    ["chats", agent],
-    "conversations?agent=" + agent,
-    { enabled: history, staleTime: 0 },
-  );
-  const rows = list.data?.filter(
-    (r) =>
-      r.agentId === agent &&
-      r.source === "Dashboard" &&
-      r.conversationId &&
-      !r.scheduled,
-  );
-  const query = useTranscript(id);
-  const chat =
-    !Array.isArray(query.data) &&
-    query.data?.agentId === agent &&
-    query.data.source === "Dashboard"
-      ? query.data
-      : undefined;
-  const disconnected = useConversationEvents(id, agent, chat);
+  const home = studio + "/chat/" + encodeURIComponent(agent);
+  const list = useQuery({
+    queryKey: [endpoint, "list"],
+    enabled: active && history,
+    queryFn: ({ signal }) => read<Row[]>(endpoint, signal),
+  });
+  const rows = list.data;
+  const url = id ? endpoint + "?id=" + encodeURIComponent(id) : endpoint;
+  const query = useQuery({
+    queryKey: [endpoint, id],
+    enabled: active && !!id && !history,
+    queryFn: ({ signal }) => read<Chat>(url, signal),
+    refetchInterval: (q) =>
+      q.state.error ? false : q.state.data?.busy || q.state.data?.messages.at(-1)?.author === "operator" ? 1400 : 20000,
+  });
+  const chat = query.error ? undefined : query.data;
   const busy = pending || !!chat?.busy;
   const messages = useMemo<ThreadMessageLike[]>(
     () =>
@@ -136,7 +145,7 @@ function Panel({
     messages,
     convertMessage: (message) => message,
     isRunning: busy,
-    isDisabled: busy || (!!id && (!chat || !!chat.readOnly)),
+    isDisabled: busy || (!!id && !chat),
     onNew: async (message) => {
       const part = message.content[0];
       if (part?.type !== "text" || !part.text.trim() || busy) return;
@@ -152,22 +161,24 @@ function Panel({
       setFailure("");
       setPending(true);
       try {
-        const path = id
-          ? "/" + encodeURIComponent(id) + "?action=send"
-          : "?agent=" + agent;
-        const result = await api<{ id: string }>("conversations" + path, {
+        const response = await fetch(url, {
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-melon-workbench": "dashboard",
-          },
+          headers: { "content-type": "application/json" },
           body: JSON.stringify(retry.current),
         });
+        if (!response.ok) {
+          if (response.status === 403) {
+            setFailure("Chat access required.");
+            runtime.thread.composer.setText(part.text);
+            return;
+          }
+          throw new Error("Send failed");
+        }
+        const result: { id: string } = await response.json();
         retry.current = undefined;
         setContext(undefined);
         if (!id) select(result.id);
         else await query.refetch();
-        void client.invalidateQueries({ queryKey: ["chats", agent] });
       } catch {
         setFailure("Delivery uncertain. Check history or retry this message.");
         runtime.thread.composer.setText(part.text);
@@ -185,28 +196,13 @@ function Panel({
     select(next);
     showHistory(false);
   }
-  useEffect(() => {
-    open(undefined, launch.context);
-  }, [launch]);
-  useEffect(() => {
-    function escape(event: KeyboardEvent) {
-      if (event.key === "Escape")
-        window.parent.postMessage({ type: "melon-chat-close" }, parent);
-    }
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [parent]);
   return (
-    <main className={s.panel}>
-      <nav>
+    <div className={s.panel}>
+      <nav aria-label="Chat controls">
         <button
+          type="button"
           disabled={pending}
-          onClick={() =>
-            window.parent.postMessage(
-              { type: "melon-chat-context-request" },
-              parent,
-            )
-          }
+          onClick={() => open(undefined, initial)}
         >
           <Plus size={16} />
           New chat
@@ -222,7 +218,7 @@ function Panel({
         <a
           target="_blank"
           rel="noopener noreferrer"
-          href={id ? "/s/" + encodeURIComponent(id) : home}
+          href={id ? studio + "/s/" + encodeURIComponent(id) : home}
         >
           Open in Studio
           <ExternalLink size={14} />
@@ -232,7 +228,7 @@ function Panel({
         <h2>Recent chats</h2>
         {list.error ? (
           <button onClick={() => void list.refetch()}>
-            Retry loading history
+            {list.error.message} Retry
           </button>
         ) : !rows ? (
           "Loading…"
@@ -241,16 +237,24 @@ function Panel({
         ) : (
           rows.map((r) => (
             <button
-              key={r.conversationId}
-              aria-current={id === r.conversationId}
-              onClick={() =>
-                id === r.conversationId
-                  ? showHistory(false)
-                  : open(r.conversationId)
-              }
+              key={r.id}
+              aria-current={id === r.id}
+              onClick={() => (id === r.id ? showHistory(false) : open(r.id))}
             >
-              <strong>{chatTitle(r.subject || r.label || name)}</strong>
-              <small>{stamp(r.createdAt)}</small>
+              <strong>
+                {r.subject?.replace(
+                  /\s+Record ID: [a-f0-9-]{36}(?:\s+Section: [a-z-]+)?$/i,
+                  "",
+                ) || name}
+              </strong>
+              <small>
+                {new Date(r.createdAt).toLocaleString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </small>
             </button>
           ))
         )}
@@ -263,7 +267,7 @@ function Panel({
                 "Opening chat…"
               ) : (
                 <button onClick={() => void query.refetch()}>
-                  Chat unavailable. Retry
+                  {query.error?.message ?? "Chat unavailable."} Retry
                 </button>
               )
             ) : !id && !pending ? (
@@ -281,14 +285,7 @@ function Panel({
               components={{ UserMessage: User, AssistantMessage: Answer }}
             />
             <p role="status">
-              {failure ||
-                (pending
-                  ? "Sending…"
-                  : disconnected
-                    ? "Reconnecting…"
-                    : busy
-                      ? "Working…"
-                      : "")}
+              {failure || (pending ? "Sending…" : busy ? "Working…" : "")}
             </p>
           </ThreadPrimitive.Viewport>
           <ComposerPrimitive.Root className={s.composer}>
@@ -320,6 +317,6 @@ function Panel({
           </ComposerPrimitive.Root>
         </ThreadPrimitive.Root>
       </AssistantRuntimeProvider>
-    </main>
+    </div>
   );
 }
