@@ -895,8 +895,15 @@ try {
       }
       assert.fail("Missing chat reply: " + reply);
     };
-    const [thread] = await fetch(list, { headers }).then(r => r.json()).then(chats =>
-      chats.filter(c => c.subject?.includes("monitor fixture")));
+    // The list returns immediately while the host fills missing Slack subjects.
+    let thread;
+    for (let attempt = 0; attempt < 40 && !thread; attempt++) {
+      if (failure) throw failure;
+      const response = await fetch(list, { headers });
+      assert.ok(response.ok);
+      thread = (await response.json()).find(chat => chat.subject?.includes("monitor fixture"));
+      if (!thread) await delay(150);
+    }
     assert.ok(thread);
     const sendUrl = detail(thread.id) + "?action=send";
     assert.equal((await post(sendUrl, "denied-marker", randomUUID(), {})).status, 404);
