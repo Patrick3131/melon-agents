@@ -11,7 +11,7 @@ import {
 import {
   ArrowUp,
   ChevronDown,
-  MessagesSquare,
+  ExternalLink,
   PanelRight,
   SquarePen,
   X,
@@ -19,26 +19,36 @@ import {
 import {
   request,
   Denied,
+  MissingConversation,
   scopeKey,
   serialize,
   type Draft,
   type Destination,
 } from "./delivery";
-import { Switcher, title } from "./switcher";
+import { AgentMark } from "./agent-mark";
+import type { Catalog, Suggestion } from "./discovery";
+import { Switcher } from "./switcher";
 import type { Chat } from "./transcript";
 import s from "./compact-chat.module.css";
 const Transcript = lazy(() => import("./transcript"));
-export type Row = { id: string; subject?: string; createdAt: string };
 export type Props = {
-  draft: Draft;
+  draft?: Draft;
+  suggestion?: Suggestion;
+  catalogs: Catalog[];
+  busy: boolean;
+  notice: string;
+  picker: boolean;
+  toggle: (next: boolean) => void;
+  refresh: () => void;
+  more: () => void;
   drafts: Draft[];
-  current: Destination;
+  current?: Destination;
   targets: Destination[];
   select: (d: Draft) => void;
-  start: (target: Destination, id?: string) => void;
+  start: (target: Destination, id?: string, compose?: boolean) => void;
   change: (changes: Partial<Draft>) => void;
   send: () => void;
-  revoke: (t: Destination) => void;
+  revoke: (t: Destination, id?: string) => void;
   pinned: boolean;
   pin: (v: boolean) => void;
   close: (focus: boolean) => void;
@@ -47,24 +57,15 @@ export type Props = {
   linkLabel?: (url: string) => string | undefined;
 };
 export function Panel(p: Props) {
-  const { draft: d, current: t, targets, revoke } = p;
-  const [menu, show] = useState<"history" | "new">();
-  const [rows, list] = useState<Row[]>();
-  const selected = rows?.find((r) => r.id === d.id);
-  const [chat, display] = useState<Chat>();
-  const [error, fail] = useState("");
-  const [epoch, refresh] = useState(0);
+  const { draft, current: t } = p;
+  const [verified, verify] = useState<string>();
+  const label = "Open this conversation in Studio (new tab)";
+  const compose = t && "New chat with " + t.name + " in " + t.scope;
   const box = useRef<HTMLDialogElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
+
   const [width, resize] = useState(() => window.innerWidth);
   const mobile = width < 640;
   const dock = p.pinned && width >= 1180;
-  const pending = d.state === "sending",
-    uncertain = d.state === "uncertain";
-  const key = scopeKey(t);
-  const retry = () => refresh((n) => n + 1);
-  const id = d.id;
-  const history = menu === "history";
   useLayoutEffect(() => {
     const el = box.current!;
     if (mobile) el.showModal();
@@ -99,8 +100,8 @@ export function Panel(p: Props) {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (!box.current?.contains(e.target as Node) && dock) return;
       e.preventDefault();
-      if (menu) {
-        show(undefined);
+      if (p.picker) {
+        p.toggle(false);
         box.current?.querySelector("button")?.focus();
       } else p.close(true);
     }
@@ -111,69 +112,6 @@ export function Panel(p: Props) {
       document.removeEventListener("keydown", escape);
     };
   });
-  useLayoutEffect(() => {
-    const node = input.current;
-    if (node) {
-      node.style.height = "auto";
-      node.style.height = node.scrollHeight + "px";
-    }
-  }, [d.text, menu, rows, error]);
-  useEffect(() => {
-    const controller = new AbortController(),
-      signal = controller.signal;
-    let timer: ReturnType<typeof setTimeout>;
-    async function load(first: boolean) {
-      try {
-        if (first) {
-          const result: Row[] = await request(t, undefined, undefined, signal);
-          if (signal.aborted) return;
-          list(result);
-          if (id && !result.some((r) => r.id === id) && !history) {
-            fail("This conversation is unavailable here.");
-            return;
-          }
-        }
-        if (!id || menu) return;
-        const next: Chat = await request(t, id, undefined, signal);
-        if (signal.aborted) return;
-        display(next);
-        timer = setTimeout(
-          () => void load(false),
-          next.busy || next.messages.at(-1)?.author === "operator"
-            ? 1500
-            : 20000,
-        );
-      } catch (e) {
-        if (signal.aborted) return;
-        list(undefined);
-        display(undefined);
-        if (e instanceof Denied) revoke(t);
-        else fail("Chat unavailable. Check your connection.");
-      }
-    }
-    fail("");
-    list(undefined);
-    display(undefined);
-    void load(true);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [id, key, epoch, menu, revoke, d.receipt]);
-  function toggle(next: typeof menu) {
-    show(menu === next ? undefined : next);
-  }
-  const tooLong = serialize(d).length > 8000;
-  const locked =
-    pending || uncertain || tooLong || !!chat?.busy || !d.text.trim();
-  const send = () => {
-    if (!locked) p.send();
-  };
-  const suggestion = targets[0];
-  const discuss =
-    suggestion.context &&
-    key === scopeKey(suggestion) &&
-    suggestion.context.id !== d.target.context?.id;
   return (
     <dialog
       ref={box}
@@ -182,7 +120,7 @@ export function Panel(p: Props) {
       data-docked={dock}
       onCancel={(e) => {
         e.preventDefault();
-        if (menu) toggle(menu);
+        if (p.picker) p.toggle(false);
         else p.close(true);
       }}
     >
@@ -190,23 +128,30 @@ export function Panel(p: Props) {
         <div>
           <button
             className={s.title}
-            aria-label="Switch conversation"
-            aria-expanded={history}
-            onClick={() => toggle("history")}
+            aria-label="Switch chat or agent"
+            aria-expanded={p.picker}
+            onClick={() => p.toggle(!p.picker)}
           >
-            <strong>
-              {selected ? title(selected) : id ? "Conversation" : "New chat"}
-            </strong>
+            {t && <AgentMark name={t.name} />}
+            <strong>{t?.name ?? "Choose an agent"}</strong>
             <ChevronDown size={16} />
           </button>
-          <button
-            title="New chat"
-            aria-label="New chat"
-            aria-expanded={menu === "new"}
-            onClick={() => toggle("new")}
-          >
-            <SquarePen size={17} />
-          </button>
+          {t && (
+            <button
+              title={compose}
+              aria-label={compose}
+              disabled={p.busy}
+              onClick={() => {
+                p.start(t, undefined, true);
+                if (!mobile)
+                  requestAnimationFrame(() =>
+                    box.current?.querySelector("textarea")?.focus(),
+                  );
+              }}
+            >
+              <SquarePen size={17} />
+            </button>
+          )}
           {width >= 1180 && (
             <button
               title="Pin chat"
@@ -225,22 +170,127 @@ export function Panel(p: Props) {
             <X size={18} />
           </button>
         </div>
-        <p>
-          {t.name}
-          {t.capability && " · " + t.capability}
-        </p>
-        <p className={s.scope}>{t.scope}</p>
+
+        {t && (
+          <p className={s.meta}>
+            {draft?.id && verified === draft.id ? (
+              <a
+                title={label}
+                aria-label={label}
+                target="_blank"
+                rel="noopener noreferrer"
+                href={p.studio + "/s/" + verified}
+              >
+                {t.scope}
+                <ExternalLink size={12} />
+              </a>
+            ) : (
+              <span>{t.scope}</span>
+            )}
+            <span>{t.capability}</span>
+          </p>
+        )}
       </header>
-      {menu && (
-        <Switcher
-          {...p}
-          history={history}
-          mobile={mobile}
-          rows={rows}
-          show={show}
-        />
+      {p.busy && !p.catalogs.length ? (
+        <p role="status">Loading chats…</p>
+      ) : p.picker ? (
+        <Switcher {...p} verified={verified} mobile={mobile} />
+      ) : (
+        draft &&
+        t && (
+          <Conversation
+            key={draft.local}
+            {...p}
+            draft={draft}
+            current={t}
+            verified={verify}
+            mobile={mobile}
+          />
+        )
       )}
-      {!menu && rows && !error && (
+    </dialog>
+  );
+}
+function Conversation(
+  p: Props & {
+    draft: Draft;
+    current: Destination;
+    verified: (id?: string) => void;
+    mobile: boolean;
+  },
+) {
+  const { draft: d, current: t, revoke, verified, suggestion } = p;
+  const input = useRef<HTMLTextAreaElement>(null);
+  const pending = d.state === "sending",
+    uncertain = d.state === "uncertain";
+  const key = scopeKey(t);
+  const retry = () => refresh((n) => n + 1);
+  const id = d.id;
+  const [chat, display] = useState<Chat>();
+  const [error, fail] = useState("");
+  const [epoch, refresh] = useState(0);
+  useLayoutEffect(() => {
+    const node = input.current;
+    if (node) {
+      node.style.height = "auto";
+      node.style.height = node.scrollHeight + "px";
+    }
+  }, [d.text, chat?.messages.length, error]);
+  useEffect(() => {
+    const controller = new AbortController(),
+      signal = controller.signal;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      try {
+        if (!id) return;
+        const next: Chat = await request(t, id, undefined, signal);
+        if (signal.aborted) return;
+        display(next);
+        verified(id);
+        timer = setTimeout(
+          () => void load(),
+          next.busy || next.messages.at(-1)?.author === "operator"
+            ? 1500
+            : 20000,
+        );
+      } catch (e) {
+        if (signal.aborted) return;
+        verified(undefined);
+        display(undefined);
+        if (e instanceof Denied) revoke(t);
+        else if (e instanceof MissingConversation && !d.receipt) revoke(t, id);
+        else fail("Chat unavailable. Check your connection.");
+      }
+    }
+    fail("");
+    verified(undefined);
+    display(undefined);
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [id, key, epoch, revoke, verified, d.receipt]);
+
+  useEffect(() => {
+    if (!p.mobile && !id && !document.activeElement?.closest("header"))
+      input.current?.focus();
+  }, [id, p.mobile]);
+  const tooLong = serialize(d).length > 8000;
+  const locked =
+    pending || uncertain || tooLong || !!chat?.busy || !d.text.trim();
+  const send = () => {
+    if (!locked) p.send();
+  };
+
+  const discuss =
+    suggestion?.key === t.key &&
+    suggestion.context &&
+    suggestion.context.id !== d.target.context?.id &&
+    suggestion.context.id !== d.dismissed;
+  return (
+    <>
+      {!error && (
         <>
           {id ? (
             chat ? (
@@ -259,23 +309,20 @@ export function Panel(p: Props) {
             <div className={s.scroll}>
               {!d.state && !d.text && (
                 <div className={s.empty}>
-                  <MessagesSquare size={24} />
+                  <AgentMark name={t.name} />
                   <h2>{t.role}</h2>
                   <p>
                     {d.target.context
                       ? "Ask about the attached record or remove it to start without a reference."
-                      : "Start here or pick up a previous conversation."}
+                      : "What would you like to work on?"}
                   </p>
-                  <button onClick={() => toggle("history")}>
-                    Recent chats
-                  </button>
                 </div>
               )}
             </div>
           )}
           {discuss && (
-            <button onClick={() => p.start(suggestion)}>
-              Discuss {suggestion.context?.label}
+            <button onClick={() => p.start(t, undefined, true)}>
+              Discuss {suggestion?.context?.label}
             </button>
           )}
           {(!id || chat) && (
@@ -292,7 +339,7 @@ export function Panel(p: Props) {
                         : uncertain && (
                             <>
                               We couldn’t confirm delivery.{" "}
-                              <button onClick={() => toggle("history")}>
+                              <button onClick={() => p.toggle(true)}>
                                 Check history
                               </button>
                               <button onClick={retry}>Refresh</button>
@@ -320,7 +367,10 @@ export function Panel(p: Props) {
                     disabled={pending || uncertain}
                     title={"Remove " + d.target.context.label}
                     onClick={() =>
-                      p.change({ target: { ...d.target, context: undefined } })
+                      p.change({
+                        dismissed: d.target.context?.id,
+                        target: { ...d.target, context: undefined },
+                      })
                     }
                   >
                     <span>
@@ -334,7 +384,7 @@ export function Panel(p: Props) {
                     rows={1}
                     ref={input}
                     aria-label="Message"
-                    placeholder="Write a message…"
+                    placeholder={"Message " + t.name + "…"}
                     value={d.text}
                     onChange={(e) => p.change({ text: e.target.value })}
                     onKeyDown={(e) => {
@@ -369,11 +419,7 @@ export function Panel(p: Props) {
           {error}
           <button onClick={retry}>Refresh</button>
         </div>
-      ) : !rows && menu !== "new" ? (
-        <p className={s.notice} role="status">
-          Connecting…
-        </p>
       ) : null}
-    </dialog>
+    </>
   );
 }

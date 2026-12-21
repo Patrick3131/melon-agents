@@ -1,5 +1,8 @@
 export type Reference = { id: string; label: string; section?: string };
 export type Destination = {
+  key: string;
+  parent?: string;
+  links?: { from: string; href: string; label: string }[];
   endpoint: string;
   agent: string;
   name: string;
@@ -7,12 +10,13 @@ export type Destination = {
   role: string;
   revision?: string;
   context?: Reference;
-  handoff?: string;
+  source?: string;
   capability?: string;
 };
 export type Attempt = { text: string; key: string };
 export type Draft = {
   local: string;
+  dismissed?: string;
   id?: string;
   receipt?: string;
   target: Destination;
@@ -55,7 +59,8 @@ export function prepare(d: Draft) {
     : { text, key: crypto.randomUUID() };
 }
 export const scopeKey = (d: Destination) =>
-  JSON.stringify([d.endpoint, d.agent, d.revision]);
+  JSON.stringify([d.key, d.agent, d.revision]);
+export class MissingConversation extends Error {}
 export class Denied extends Error {}
 export async function request(
   target: Destination,
@@ -81,6 +86,8 @@ export async function request(
   const result = await response.json();
   if (!response.ok) {
     if (result?.error === "denied") throw new Denied();
+    if (!attempt && id && response.status === 404)
+      throw new MissingConversation();
     if (attempt && result?.error === "not_dispatched")
       return { state: "retry" };
     if (attempt && result?.error === "invalid") return { state: "invalid" };

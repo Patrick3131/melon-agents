@@ -9,6 +9,7 @@ import {
   Denied,
 } from "../compact/delivery";
 const target = {
+  key: "project:a",
   endpoint: "/chat",
   name: "Manager",
   agent: "manager",
@@ -48,4 +49,20 @@ test("unverified replies and mismatched receipts cannot authorize a replay", asy
   assert.deepEqual(await send(), { state: "retry" });
   reply = Response.json({ id }, { status: 202 });
   assert.deepEqual(await send(), { state: "accepted", id });
+});
+
+import { resolveLink } from "../compact/discovery";
+test("handoffs require one admitted destination and a valid public conversation id", () => {
+  const id = crypto.randomUUID(),
+    project = crypto.randomUUID();
+  const params = new URLSearchParams({ chat: id, chatScope: project });
+  const t = { ...target, key: "project:" + project };
+  const other = { ...target, key: "campaign:" + project };
+  assert.equal(resolveLink([], params), undefined);
+  assert.equal(resolveLink([t, other], params), undefined);
+  assert.deepEqual(resolveLink([t], params), { target: t, id });
+  params.set("chatScope", other.key);
+  assert.deepEqual(resolveLink([t, other], params), { target: other, id });
+  params.set("chat", "not-a-chat");
+  assert.equal(resolveLink([t, other], params), undefined);
 });

@@ -16,7 +16,6 @@ import {
   prepare,
   request,
   Denied,
-  uuid,
   type Draft,
   type Destination,
 } from "./delivery";
@@ -24,22 +23,30 @@ import { Panel } from "./panel";
 import s from "./compact-chat.module.css";
 export type { Destination } from "./delivery";
 
-type Page = { workspace: string; destinations: Destination[] };
+import {
+  discover,
+  resolveLink,
+  type Catalog,
+  type Source,
+  type Suggestion,
+} from "./discovery";
+type Page = Suggestion;
 type Host = {
   children: ReactNode;
   studio: string;
+  sources: Source[];
   linkLabel?: (url: string) => string | undefined;
 };
 const Registration = createContext<((page: Page) => () => void) | undefined>(
   undefined,
 );
-const Discuss = createContext<((target: Destination) => void) | undefined>(
+const Discuss = createContext<((target: Suggestion) => void) | undefined>(
   undefined,
 );
-export function useChatPage(workspace: string, destinations: Destination[]) {
+export function useChatPage(suggestion: Suggestion) {
   const register = useContext(Registration);
   const discuss = useContext(Discuss);
-  const serialized = JSON.stringify({ workspace, destinations });
+  const serialized = JSON.stringify(suggestion);
   useLayoutEffect(
     () => register?.(JSON.parse(serialized)),
     [register, serialized],
@@ -52,10 +59,10 @@ export function ChatHost({ children, ...props }: Host) {
     set(value);
     return () => set((old) => (old === value ? undefined : old));
   }, []);
-  const delegate = useRef<((target: Destination) => void) | undefined>(
+  const delegate = useRef<((target: Suggestion) => void) | undefined>(
     undefined,
   );
-  const discuss = useCallback((d: Destination) => delegate.current?.(d), []);
+  const discuss = useCallback((d: Suggestion) => delegate.current?.(d), []);
   return (
     <Registration.Provider value={register}>
       <Discuss.Provider value={discuss}>
@@ -71,92 +78,164 @@ function Workspace({
   ...props
 }: Omit<Host, "children"> & {
   page?: Page;
-  delegate: { current: ((d: Destination) => void) | undefined };
+  delegate: { current: ((d: Suggestion) => void) | undefined };
 }) {
   const [drafts, set] = useState<Draft[]>([]);
   const [open, show] = useState(false);
   const [pinned, pin] = useState(false);
-  const [denied, setDenied] = useState<string>();
+
+  const [catalogs, store] = useState<Catalog[]>([]);
+  const [busy, loading] = useState(false);
+  const [selection, choose] = useState<string>();
+  const [picker, pick] = useState(false);
+  const [notice, notify] = useState("");
   const [epoch, reset] = useState(0);
   const launcher = useRef<HTMLButtonElement>(null);
-  const active = drafts[0];
-  const previous = useRef<string>(undefined);
-  const handled = useRef("");
-  const targets = page?.destinations ?? [];
+  const sending = useRef(new Set<string>());
+  const controller = useRef<AbortController | undefined>(undefined);
+  const state = useRef({ drafts, page, selection });
+  useLayoutEffect(() => {
+    state.current = { drafts, page, selection };
+  });
+  const targets = catalogs.flatMap((c) => c.targets);
+  const active = drafts.find((d) => d.local === selection);
   const current = targets.find(
-    (d) => active && scopeKey(d) === scopeKey(active.target),
+    (t) => active && scopeKey(t) === scopeKey(active.target),
   );
   const dirty = drafts.some((d) => d.text || d.attempt);
-  const marker = drafts.some(
-    (d) =>
-      (d.text || d.attempt) &&
-      targets.some((t) => scopeKey(t) === scopeKey(d.target)),
+  const eligible = drafts.filter((d) =>
+    targets.some((t) => scopeKey(t) === scopeKey(d.target)),
   );
-  const sending = useRef(new Set<string>());
-  const select = (draft: Draft) => {
+
+  function select(d: Draft) {
+    controller.current?.abort();
+    loading(false);
+    choose(d.local);
     set((old) => [
-      draft,
+      old.find((item) => item.local === d.local) ?? d,
       ...old.filter(
-        (d) =>
-          d.local !== draft.local &&
-          (d.id || d.text || d.attempt || d.target.context),
+        (item) =>
+          item.local !== d.local && (item.id || item.text || item.attempt),
       ),
     ]);
-    show(true);
-  };
-  const start = (target: Destination, id?: string) =>
-    select(
-      (id &&
-        drafts.find(
-          (d) => scopeKey(target) === scopeKey(d.target) && id === d.id,
-        )) ||
-        createDraft(target, id),
+    pick(false);
+    notify("");
+  }
+  function start(
+    t: Destination,
+    id?: string,
+    compose = false,
+    reference?: Suggestion,
+  ) {
+    const same = state.current.drafts.filter(
+      (d) => scopeKey(d.target) === scopeKey(t),
     );
+    const ref = reference ?? state.current.page;
+    const context = t.key === ref?.key ? ref.context : undefined;
+    const found = id
+      ? same.find((d) => d.id === id)
+      : compose
+        ? same.find(
+            (d) =>
+              !d.id &&
+              !d.text &&
+              !d.attempt &&
+              d.target.context?.id === context?.id,
+          )
+        : same[0];
+    select(found ?? createDraft({ ...t, context }, id));
+  }
+  function close(focus: boolean) {
+    controller.current?.abort();
+    show(false);
+    store([]);
+    loading(false);
+    if (focus) requestAnimationFrame(() => launcher.current?.focus());
+  }
+  async function load(
+    mode: "open" | "menu" | "more" | "retry" | "link",
+    explicit?: Suggestion,
+  ) {
+    controller.current?.abort();
+    const run = new AbortController();
+    controller.current = run;
+    show(true);
+    loading(true);
+    if (mode !== "more") store([]);
+    if (mode === "menu") pick(true);
+    const next = await Promise.all(
+      props.sources.map((source) => {
+        const prior = catalogs.find((c) => c.source.url === source.url);
+        if (mode === "more" && prior && !prior.next) return prior;
+        return discover(
+          source,
+          run.signal,
+          mode === "more" ? prior : undefined,
+        );
+      }),
+    );
+    if (run.signal.aborted) return;
+    const all = next.flatMap((c) => c.targets);
+    const allowed = (d: Draft) =>
+      all.some((t) => scopeKey(t) === scopeKey(d.target));
+    set((old) =>
+      old.filter(
+        (d) =>
+          allowed(d) ||
+          next.some((c) => c.error && c.source.url === d.target.source),
+      ),
+    );
+    store(next);
+    loading(false);
+    if (mode === "more" || mode === "menu" || mode === "retry") {
+      if (active && !allowed(active))
+        notify("This chat is unavailable. Choose another or retry.");
+      else notify("");
+      return;
+    }
+    const prior = state.current.drafts.find(
+      (d) => d.local === state.current.selection,
+    );
+    if (mode === "link") {
+      const link = resolveLink(all, new URLSearchParams(location.search));
+      if (link) {
+        start(link.target, link.id);
+        return;
+      }
+    } else if (!explicit && prior) {
+      if (allowed(prior)) {
+        select(prior);
+        return;
+      }
+    } else {
+      const suggestion = explicit ?? state.current.page;
+      const target = all.find((t) => t.key === suggestion?.key);
+      if (target) {
+        start(target, undefined, !!explicit, explicit);
+        return;
+      }
+      if (!suggestion) {
+        pick(true);
+        notify("");
+        return;
+      }
+    }
+    pick(true);
+    notify("This chat is unavailable. Choose another or retry.");
+  }
   useLayoutEffect(() => {
-    delegate.current = (target) => start(target);
+    delegate.current = (target) => void load("open", target);
     return () => {
       delegate.current = undefined;
     };
   });
-  useLayoutEffect(() => {
-    if (!page?.workspace) return;
-    const changed = previous.current !== page.workspace;
-    previous.current = page.workspace;
-    if (changed) {
-      show(false);
-      setDenied(undefined);
-    }
-    if (!targets.length) return;
-    const params = new URLSearchParams(location.search);
-    const id = params.get("chat");
-    const target = targets.find(
-      (d) => d.endpoint.split("/").pop() === params.get("chatScope"),
-    );
-    if (id && uuid.test(id) && target && handled.current !== location.href) {
-      handled.current = location.href;
-      set((old) => [
-        old.find(
-          (d) => d.id === id && scopeKey(d.target) === scopeKey(target),
-        ) ?? createDraft(target, id),
-        ...old.filter((d) => d.id !== id),
-      ]);
-      show(true);
-    } else if (!changed) {
-      set((old) =>
-        old.filter(
-          (d) =>
-            !targets.some(
-              (t) =>
-                t.endpoint === d.target.endpoint &&
-                scopeKey(t) !== scopeKey(d.target),
-            ),
-        ),
-      );
-    }
-  }, [page]);
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has("chat")) void load("link");
+    return () => controller.current?.abort();
+  }, []);
   useEffect(() => {
     const suspend = () => {
-      show(false);
+      close(false);
       reset((n) => n + 1);
     };
     const restore = (event: PageTransitionEvent) => {
@@ -182,8 +261,28 @@ function Workspace({
       old.map((d) => (d.local === local ? { ...d, ...changes } : d)),
     );
   }
-  const revoke = useCallback((target: Destination) => {
-    setDenied(scopeKey(target));
+  const revoke = useCallback((target: Destination, id?: string) => {
+    if (id) {
+      notify("This conversation is unavailable here. Choose another chat.");
+      pick(true);
+      choose(undefined);
+      store((old) =>
+        old.map((c) => ({ ...c, rows: c.rows.filter((r) => r.id !== id) })),
+      );
+      set((old) => old.filter((d) => d.id !== id));
+      return;
+    }
+    notify("Access changed. Choose an agent.");
+    pick(true);
+    controller.current?.abort();
+    loading(false);
+    store((old) =>
+      old.map((c) =>
+        c.source.url !== target.source
+          ? c
+          : { source: c.source, targets: [], rows: [], error: true },
+      ),
+    );
     set((old) => old.filter((d) => scopeKey(d.target) !== scopeKey(target)));
   }, []);
   async function send(d: Draft) {
@@ -217,54 +316,49 @@ function Workspace({
       sending.current.delete(d.local);
     }
   }
-  if (!targets.length) return null;
-  const visible = open && current && active;
+
   return (
     <>
-      {!visible && targets.some((t) => scopeKey(t) === denied) && (
-        <p className={s.denial} role="alert">
-          Chat access changed. Reload this page.
-        </p>
-      )}
       <button
         aria-label="Chat"
         className={s.launch}
         ref={launcher}
-        aria-expanded={!!visible}
-        onClick={() => {
-          setDenied(undefined);
-          if (visible) show(false);
-          else if (current) show(true);
-          else
-            select(
-              drafts.find((d) => scopeKey(d.target) === scopeKey(targets[0])) ??
-                createDraft(targets[0]),
-            );
-        }}
+        aria-expanded={open}
+        onClick={() => void load("open")}
       >
         <MessagesSquare size={18} />
-        Chat{marker && <span aria-label="Unsent draft">•</span>}
+        Chat
       </button>
-      {visible && (
+      {open && (
         <Panel
-          key={epoch + active.local}
-          {...props}
-          draft={active}
-          drafts={drafts}
+          key={epoch}
+          studio={props.studio}
+          linkLabel={props.linkLabel}
+          draft={current ? active : undefined}
+          drafts={eligible}
           targets={targets}
           current={current}
+          suggestion={page}
+          catalogs={catalogs}
+          busy={busy}
+          notice={notice}
+          picker={picker || !current}
+          toggle={(next) => {
+            if (next) void load("menu");
+            else if (current) pick(false);
+            else close(true);
+          }}
+          more={() => void load("more")}
+          refresh={() => void load("retry")}
           select={select}
           start={start}
           revoke={revoke}
-          send={() => send(active)}
-          change={(changes) => patch(active.local, changes)}
+          send={() => active && send(active)}
+          change={(changes) => active && patch(active.local, changes)}
           pinned={pinned}
           pin={pin}
           launcher={launcher}
-          close={(focus) => {
-            show(false);
-            if (focus) requestAnimationFrame(() => launcher.current?.focus());
-          }}
+          close={close}
         />
       )}
     </>
