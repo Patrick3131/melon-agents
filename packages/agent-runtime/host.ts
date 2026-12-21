@@ -64,6 +64,8 @@ export type Installation = {
   conversations?: {
     toolLabels?: Record<string, string>;
     dashboardChat?: boolean;
+    /** Recheck private session access before exposing even a title or a no-tool continuation. */
+    authorizeSession?(sessionId: string, query: Query, signal: AbortSignal): Promise<boolean>;
     ownerSchedules?: boolean;
     dashboardSession?(conversation: string): Promise<string | undefined>;
     identify(session: Session): string | undefined;

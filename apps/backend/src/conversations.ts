@@ -16,6 +16,16 @@ import { registerConversation, sql } from "./store";
 import { operator } from "./operator";
 import { documents } from "./workspace/documents";
 
+async function admitted(channel: NonNullable<(typeof installations)[number]["conversations"]>, id: unknown, signal: AbortSignal) {
+  if (!channel.authorizeSession) return true;
+  if (typeof id !== "string" || signal.aborted) return false;
+  try {
+    return await channel.authorizeSession(id, sql, signal) === true;
+  } catch {
+    return false;
+  }
+}
+
 function resolve(row: Record<string, unknown>) {
   const installation = installations.find(
     (i) => i.agent.definition.id === row.agent,
@@ -72,11 +82,17 @@ export async function channelList(request: Request, agentId: string) {
      FROM melon_channel_sessions c WHERE agent=$1 ORDER BY updated DESC`,
     [agentId],
   );
-  const visible = rows
+  const candidates = rows
     .flatMap((row) => {
       const entry = resolve(row);
       return entry ? [{ row, ...entry }] : [];
     });
+  const visible: typeof candidates = [];
+  for (let i=0; i<candidates.length; i+=8) {
+    const group = candidates.slice(i,i+8);
+    const allowed = await Promise.all(group.map(({channel, row}) => admitted(channel, row.session_id, request.signal)));
+    visible.push(...group.filter((_, n) => allowed[n]));
+  }
   // Process old, unlabelled rows in small batches. List all authorized summaries
   // even when an older session cannot be read within the request budget.
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
@@ -134,7 +150,7 @@ export async function inspectChannel(
     const sessionId = agentId
       ? await channel.dashboardSession?.(id)
       : row?.session_id;
-    if (typeof sessionId !== "string") return;
+    if (typeof sessionId !== "string" || !await admitted(channel, sessionId, request.signal)) return;
     const snapshot = await readSession(sessionId, signal);
     // Eve may accept a dashboard message before the first snapshot is readable.
     // The dashboard retries transient errors, but treats 410 as permanent.
@@ -283,6 +299,7 @@ export async function controlChannel(request: Request, id: string, attach: (id: 
   const [row] = await sql("SELECT * FROM melon_channel_sessions WHERE id=$1", [id]);
   const entry = row && resolve(row);
   if (!row || !entry || entry.info.scheduled || entry.info.readOnly || typeof row.session_id !== "string") return missing();
+  if (!await admitted(entry.channel, row.session_id, request.signal)) return missing();
   const url = new URL(request.url);
   const mount = entry.installation.agent.eve?.mount;
   if (!mount) return missing();
@@ -330,7 +347,7 @@ export async function linkScheduledChats(request: Request, agent: string, histor
   const groups = Map.groupBy(rows, row => String(row.session_id));
   for (const [id, occurrences] of groups) {
     const entry = resolve(occurrences[0]!);
-    if (!entry) continue;
+    if (!entry || !await admitted(entry.channel, id, request.signal)) continue;
     const snapshot = signal.aborted ? undefined : await readSession(id, signal).catch(() => undefined);
     for (const row of occurrences) {
       const run = history.find(r => r.id === row.occurrence);
