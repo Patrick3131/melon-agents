@@ -1,4 +1,5 @@
 "use client";
+import { AgentMark } from "../../compact/agent-mark";
 import {
   useEffect,
   useLayoutEffect,
@@ -438,9 +439,7 @@ export function ChatSurface({
         <>
           <div className="chat-toolbar">
             <div className="chat-session-title">
-              <span className="chat-avatar">
-                <Layers2 size={17} />
-              </span>
+              <AgentMark name={recipient.name} />
               <div className="chat-identity">
                 <h1>{subject || recipient.name}</h1>
                 {subject && <small>{recipient.name}</small>}

@@ -2,7 +2,7 @@
   "name": "@melon/dashboard",
   "license": "Apache-2.0",
   "description": "Reusable React views and Next.js adapters for agent workspaces",
-  "version": "0.1.49",
+  "version": "0.1.50",
   "type": "module",
   "exports": {
     "./workbench": "./components/workbench.tsx",

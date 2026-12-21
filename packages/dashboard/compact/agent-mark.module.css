@@ -1,0 +1,17 @@
+.mark {
+  --tone: #277a71;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone) 15%, var(--card, white));
+  color: color-mix(in srgb, var(--tone) 35%, var(--ink, #152424));
+  font-size: 12px;
+  font-weight: 650;
+}
+.mark[data-tone="1"] { --tone: #6851b9; }
+.mark[data-tone="2"] { --tone: #3174bf; }
+.mark[data-tone="3"] { --tone: #b97524; }
+.mark[data-tone="4"] { --tone: #ac4f7c; }
