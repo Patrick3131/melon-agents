@@ -1,6 +1,6 @@
 "use client";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createChatClient } from "./chat/chat-queries";
+import { createChatClient, useTranscript } from "./chat/chat-queries";
 import { ChatLoading } from "./chat/chat-loading";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -81,6 +81,9 @@ function Workspace({
   const jobs = defs?.filter((d) => !d.conversation && !d.channelOnly && !d.dashboardChat) ?? [];
   const activeDefinition = selected ? defs?.find(d => d.id === selected) : defs?.find(d => d.kind !== "workflow");
   const isChat = (row: RunSummary) => conversational.some(d => d.id === row.agentId);
+  // The transcript endpoint authorizes independently of the catalog.
+  // Start both reads together, render only when the catalog admits this agent.
+  const transcript = useTranscript(section === "s" ? selected : undefined);
   const isRuns = section === "runs";
   const history = useRunHistory(isRuns, rev, pagedHistory, isChat,
     !!current && current.id === selected && isChat(current));
@@ -246,6 +249,7 @@ function Workspace({
       );
     return (
       <Conversation
+        query={transcript}
         choices={conversational}
         definitions={defs}
         title={title}

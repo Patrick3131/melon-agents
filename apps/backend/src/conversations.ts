@@ -75,6 +75,8 @@ async function openingSubject(
   }
 }
 
+let fillingSubjects = false;
+
 export async function channelList(request: Request, agentId: string) {
   if (operator(request) !== "local") return [];
   const rows = await sql(
@@ -93,17 +95,18 @@ export async function channelList(request: Request, agentId: string) {
     const allowed = await Promise.all(group.map(({channel, row}) => admitted(channel, row.session_id, request.signal)));
     visible.push(...group.filter((_, n) => allowed[n]));
   }
-  // Process old, unlabelled rows in small batches. List all authorized summaries
-  // even when an older session cannot be read within the request budget.
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
-  const missing = visible.filter(({row}) => !row.subject && !row.title);
-  for (let i = 0; i < missing.length && !signal.aborted; i += 6) {
-    await Promise.all(missing.slice(i, i + 6).map(async ({row, parse}) => {
-      const title = await openingSubject(String(row.session_id), parse, signal);
-      if (!title) return;
-      row.subject = title;
-      await sql("UPDATE melon_channel_sessions SET subject=$1 WHERE id=$2 AND subject IS NULL", [title, String(row.id)]);
-    }));
+  // Legacy subjects require an Eve stream. Return authorized summaries immediately
+  // and let the next sidebar refresh pick up bounded, redacted backfills.
+  if (!fillingSubjects && !request.signal.aborted) {
+    const missing = visible.filter(({row}) => !row.subject && !row.title).slice(0, 6);
+    if (missing.length) {
+      const signal = AbortSignal.timeout(2500);
+      fillingSubjects = true;
+      void Promise.allSettled(missing.map(async ({row, parse}) => {
+        const title = await openingSubject(String(row.session_id), parse, signal);
+        if (title) await sql("UPDATE melon_channel_sessions SET subject=$1 WHERE id=$2 AND subject IS NULL", [title, String(row.id)]);
+      })).finally(() => { fillingSubjects = false; });
+    }
   }
   return visible.map(({row, info}) => ({
     id: String(row.id), conversationId: String(row.id), agentId,
@@ -266,7 +269,7 @@ function turnControl(view: Parameters<typeof activeTurn>[0]) {
     return { action: "resume" as const, turnId: last.turnId };
 }
 
-const message = z.object({ scheduleMode: z.enum(["continue", "new"]).optional(), text: z.string().trim().min(1).max(8000), key: z.uuid() });
+const message = z.object({ turnPolicy: z.enum(["queue","steer"]).optional(), scheduleMode: z.enum(["continue", "new"]).optional(), text: z.string().trim().min(1).max(8000), key: z.uuid() });
 
 function operatorAuth(mount: string, address: string) {
   return {
@@ -310,6 +313,7 @@ export async function controlChannel(request: Request, id: string, attach: (id: 
     const { key, text } = input.data;
     const scheduleMode = input.data.scheduleMode;
     await attach(row.session_id).send(operatorPrefix + text, {
+      turnPolicy: input.data.turnPolicy ?? "queue",
       auth: scheduleMode ? { ...auth, attributes: { ...auth.attributes, scheduleMode } } : auth, idempotencyKey: key,
     });
     await sql("UPDATE melon_channel_sessions SET updated=$1 WHERE id=$2", [new Date().toISOString(), id]);

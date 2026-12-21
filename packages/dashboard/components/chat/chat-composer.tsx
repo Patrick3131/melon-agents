@@ -1,4 +1,5 @@
 "use client";
+import { FollowUps, followUp, type FollowUp } from "../../compact/follow-ups";
 import { ChatLoading } from "./chat-loading";
 import { type ReactNode, useEffect, useState } from "react";
 import { recordFromHash } from "../../lib/chat-navigation";
@@ -12,7 +13,7 @@ export function ChatComposer({
   stop,
   placeholder,
   queue = false,
-  steering = false,
+
   draftKey: baseKey,
   acceptRecord,
   hint,
@@ -23,11 +24,11 @@ export function ChatComposer({
   stop?: () => Promise<unknown>;
   placeholder?: string;
   queue?: boolean;
-  steering?: boolean;
+
   draftKey?: string;
   acceptRecord?: boolean;
   hint?: ReactNode;
-  send: (text: string, steer?: boolean) => Promise<void>;
+  send: (text: string, steer?: boolean, key?: string) => Promise<void>;
 }) {
   const [record, setRecord] = useState<string>();
   useEffect(() => {
@@ -45,6 +46,7 @@ export function ChatComposer({
   }, [draftKey]);
   const [failure, setFailure] = useState("");
   const [pending, setPending] = useState(false);
+  const [items, change] = useState<FollowUp[]>([]);
   const canSend =
     !pending && (status === "idle" || (queue && status === "busy"));
   return (
@@ -57,12 +59,10 @@ export function ChatComposer({
         setFailure("");
         try {
           setPending(true);
-          await send(
-            context ? text + "\n\nRecord ID: " + context : text,
-            (event.nativeEvent as SubmitEvent).submitter?.getAttribute(
-              "value",
-            ) === "steer",
-          );
+          const body = context ? text + "\n\nRecord ID: " + context : text;
+          if (queue && (status === "busy" || items.length))
+            change([...items, followUp(body)]);
+          else await send(body);
           if (draftKey && sessionStorage.getItem(draftKey)?.trim() === text)
             sessionStorage.removeItem(draftKey);
           setMessage((current) => (current.trim() === text ? "" : current));
@@ -77,12 +77,35 @@ export function ChatComposer({
     >
       {context && (
         <small style={{ overflowWrap: "anywhere" }}>
-          <span title={context}>Record …{context.slice(-8)}</span> · <a className="result-link" href="#conversation">Remove</a>
+          <span title={context}>Record …{context.slice(-8)}</span> ·{" "}
+          <a className="result-link" href="#conversation">
+            Remove
+          </a>
         </small>
+      )}
+      {queue && (
+        <FollowUps
+          items={items}
+          busy={status === "busy"}
+          blocked={!canSend}
+          change={change}
+          deliver={async (item, steer) => {
+            setPending(true);
+            try {
+              await send(item.text, steer, item.key);
+            } finally {
+              setPending(false);
+            }
+          }}
+        />
       )}
       <textarea
         aria-label={"Message " + name}
-        placeholder={context ? "Ask about this record or describe an edit…" : placeholder ?? "Message " + name + "…"}
+        placeholder={
+          context
+            ? "Ask about this record or describe an edit…"
+            : (placeholder ?? "Message " + name + "…")
+        }
         value={message}
         onChange={(event) => {
           setMessage(event.target.value);
@@ -101,13 +124,18 @@ export function ChatComposer({
       />
       <div className="chat-sendline">
         <span>
-          {pending ? <ChatLoading inline>Sending…</ChatLoading> : hint ?? (status === "busy" ? (
-            <ChatLoading inline>Working…</ChatLoading>
-          ) : status !== "idle" ? (
-            "Connecting…"
+          {pending ? (
+            <ChatLoading inline>Sending…</ChatLoading>
           ) : (
-            "Shift + Enter for a new line"
-          ))}
+            (hint ??
+            (status === "busy" ? (
+              <ChatLoading inline>Working…</ChatLoading>
+            ) : status !== "idle" ? (
+              "Connecting…"
+            ) : (
+              "Shift + Enter for a new line"
+            )))
+          )}
         </span>
         {stop && (
           <button
@@ -123,11 +151,6 @@ export function ChatComposer({
         <button className="chat-send" disabled={!message.trim() || !canSend}>
           {queue && status === "busy" ? "Queue" : "Send"} <ArrowUp size={15} />
         </button>
-        {steering && (
-          <button value="steer" disabled={!message.trim() || !canSend}>
-            Steer
-          </button>
-        )}
       </div>
       {(failure || error) && <p role="alert">{failure || error}</p>}
     </form>

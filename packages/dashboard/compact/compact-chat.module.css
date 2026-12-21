@@ -455,3 +455,85 @@
     min-height: 44px;
   }
 }
+.loading {
+  margin: auto;
+  width: 44px;
+  aspect-ratio: 1;
+  background:
+    url("./melon-coral.png") center/contain no-repeat,
+    url("./melon-gold.png") center/contain no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading {
+    animation: lift 1.65s ease-in-out infinite;
+  }
+  @keyframes lift {
+    30% {
+      transform: translateY(-4px) rotate(-5deg);
+    }
+  }
+}
+.mobileChat {
+  margin-inline-start: auto;
+  flex: 0 0 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--app-accent-soft, #ddf3ef);
+  color: var(--app-accent, #08776f);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+@media (max-width: 900px) {
+  .launch[data-header="true"] {
+    display: none;
+  }
+}
+.panel .composer {
+  padding: 6px;
+}
+.panel .composer textarea {
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px;
+  line-height: 24px;
+}
+.panel .composer div button {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0;
+}
+.queue {
+  max-height: 22dvh;
+  overflow: auto;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: inherit;
+}
+.queue > div {
+  display: flex;
+  align-items: center;
+}
+.queue > div button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+}
+.queue > div button:first-child {
+  display: block;
+  text-align: left;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.queue button:hover {
+  text-decoration: underline;
+}

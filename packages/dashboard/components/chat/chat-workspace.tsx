@@ -1,4 +1,4 @@
-import { Shimmer } from "../ui/shimmer";
+import { ChatLoading } from "./chat-loading";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -58,7 +58,7 @@ function AgentGroup({ agent, active, id, busy, query, rail, defaultOpen }: Locat
       </div>
       {load && <div className={s.chats}>
         {error ? <button onClick={() => void refetch()}>Retry loading chats</button> :
-          !matches ? <p><Shimmer className="chat-shimmer">Loading chats…</Shimmer></p> : !matches.length ? <p>No chats yet</p> : null}
+          !matches ? <p><ChatLoading inline>Loading chats…</ChatLoading></p> : !matches.length ? <p>No chats yet</p> : null}
         {matches && <ChatRows rows={matches} agent={agent} id={id} busy={busy} />}
       </div>}
     </section>

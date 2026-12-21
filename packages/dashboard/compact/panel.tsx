@@ -25,12 +25,17 @@ import {
   type Draft,
   type Destination,
 } from "./delivery";
+import { FollowUps, followUp } from "./follow-ups";
 import { AgentMark } from "./agent-mark";
 import type { Catalog, Suggestion } from "./discovery";
 import { Switcher } from "./switcher";
 import type { Chat } from "./transcript";
 import s from "./compact-chat.module.css";
-const Transcript = lazy(() => import("./transcript"));
+const loadTranscript = () => import("./transcript");
+const Transcript = lazy(loadTranscript);
+function Loading() {
+  return <div className={s.loading} role="status" aria-label="Opening chat" />;
+}
 export type Props = {
   draft?: Draft;
   suggestion?: Suggestion;
@@ -52,6 +57,7 @@ export type Props = {
   pinned: boolean;
   pin: (v: boolean) => void;
   close: (focus: boolean) => void;
+  mobileLauncher: RefObject<HTMLButtonElement | null>;
   launcher: RefObject<HTMLButtonElement | null>;
   studio: string;
   linkLabel?: (url: string) => string | undefined;
@@ -92,6 +98,7 @@ export function Panel(p: Props) {
         !mobile &&
         !dock &&
         !e.composedPath().includes(box.current!) &&
+        !e.composedPath().includes(p.mobileLauncher.current!) &&
         !e.composedPath().includes(p.launcher.current!)
       )
         p.close(false);
@@ -192,7 +199,7 @@ export function Panel(p: Props) {
         )}
       </header>
       {p.busy && !p.catalogs.length ? (
-        <p role="status">Loading chats…</p>
+        <Loading />
       ) : p.picker ? (
         <Switcher {...p} verified={verified} mobile={mobile} />
       ) : (
@@ -221,7 +228,7 @@ function Conversation(
 ) {
   const { draft: d, current: t, revoke, verified, suggestion } = p;
   const input = useRef<HTMLTextAreaElement>(null);
-  const pending = d.state === "sending",
+  const pending = d.dispatching || d.state === "sending",
     uncertain = d.state === "uncertain";
   const key = scopeKey(t);
   const retry = () => refresh((n) => n + 1);
@@ -263,8 +270,6 @@ function Conversation(
       }
     }
     fail("");
-    verified(undefined);
-    display(undefined);
     void load();
     return () => {
       controller.abort();
@@ -277,10 +282,15 @@ function Conversation(
       input.current?.focus();
   }, [id, p.mobile]);
   const tooLong = serialize(d).length > 8000;
-  const locked =
-    pending || uncertain || tooLong || !!chat?.busy || !d.text.trim();
+  const locked = pending || uncertain || tooLong || !d.text.trim();
   const send = () => {
-    if (!locked) p.send();
+    if (locked) return;
+    if (chat?.busy || d.queue?.length)
+      p.change({
+        queue: [...(d.queue ?? []), followUp(d.text.trim())],
+        text: "",
+      });
+    else p.send();
   };
 
   const discuss =
@@ -294,7 +304,7 @@ function Conversation(
         <>
           {id ? (
             chat ? (
-              <Suspense fallback={<p role="status">Opening conversation…</p>}>
+              <Suspense fallback={<Loading />}>
                 <Transcript
                   chat={chat}
                   id={id}
@@ -303,7 +313,7 @@ function Conversation(
                 />
               </Suspense>
             ) : (
-              <p role="status">Opening conversation…</p>
+              <Loading />
             )
           ) : (
             <div className={s.scroll}>
@@ -361,6 +371,31 @@ function Conversation(
                             </>
                           )}
               </div>
+              {id && chat && (
+                <FollowUps
+                  items={d.queue ?? []}
+                  busy={chat.busy}
+                  blocked={pending || uncertain}
+                  change={(queue) => p.change({ queue })}
+                  deliver={async ({ text, key }, steer) => {
+                    p.change({ dispatching: true });
+                    try {
+                      const result = await request(t, id, {
+                        text,
+                        key,
+                        turnPolicy: steer ? "steer" : "queue",
+                      });
+                      if (result.state !== "accepted") throw Error();
+                      p.change({ receipt: key });
+                    } catch (e) {
+                      if (e instanceof Denied) revoke(t);
+                      throw e;
+                    } finally {
+                      p.change({ dispatching: false });
+                    }
+                  }}
+                />
+              )}
               <div className={s.composer}>
                 {d.target.context && (
                   <button
@@ -384,7 +419,11 @@ function Conversation(
                     rows={1}
                     ref={input}
                     aria-label="Message"
-                    placeholder={"Message " + t.name + "…"}
+                    placeholder={
+                      chat?.busy
+                        ? "Queue a follow-up…"
+                        : "Message " + t.name + "…"
+                    }
                     value={d.text}
                     onChange={(e) => p.change({ text: e.target.value })}
                     onKeyDown={(e) => {
@@ -401,7 +440,11 @@ function Conversation(
                   <button
                     disabled={locked}
                     aria-label={
-                      d.state === "retry" ? "Retry message" : "Send message"
+                      chat?.busy
+                        ? "Queue message"
+                        : d.state === "retry"
+                          ? "Retry message"
+                          : "Send message"
                     }
                     onClick={send}
                   >

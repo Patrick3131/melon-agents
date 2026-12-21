@@ -49,7 +49,7 @@ export function Switcher(p: Props & { mobile: boolean; verified?: string }) {
         Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
         b.id.localeCompare(a.id),
     );
-  const dirty = p.drafts.filter((d) => d.text || d.attempt);
+  const dirty = p.drafts.filter((d) => d.text || d.attempt || d.queue?.length);
   const drafts = dirty.filter((d) => matches(d.target, d.text));
   const recent = rows.flatMap((r) => {
     const t = p.targets.find((t) => t.key === r.key);
@@ -167,14 +167,16 @@ export function Switcher(p: Props & { mobile: boolean; verified?: string }) {
             >
               {row(
                 d.target,
-                d.text || "Unsent message",
+                d.text || d.queue?.[0]?.text || "Unsent message",
                 description(d.target),
                 p.draft === d,
                 d.state === "uncertain"
                   ? "Check delivery"
                   : d.state === "sending"
                     ? "Sending"
-                    : "Draft",
+                    : d.queue?.length
+                      ? "Queued"
+                      : "Draft",
               )}
             </button>
           ))}

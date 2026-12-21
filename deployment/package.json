@@ -18,6 +18,6 @@
     "@melon/ad-destination-audit": "*",
     "@melon/agent-runtime": "*",
     "@melon/agent-contract": "*",
-    "@melon/dashboard": "0.1.50"
+    "@melon/dashboard": "0.1.51"
   }
 }

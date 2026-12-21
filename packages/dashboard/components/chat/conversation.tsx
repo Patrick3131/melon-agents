@@ -43,9 +43,9 @@ type Props = {
   views?: ReadonlyMap<string, AgentView>;
 };
 
-export function Conversation(props: Props) {
+export function Conversation(props: Props & { query: ReturnType<typeof useTranscript> }) {
   const { id, choices, initial, title } = props;
-  const query = useTranscript(id);
+  const { query } = props;
   const data = query.data;
   const runs = Array.isArray(data) ? data : undefined;
   const channel = !Array.isArray(data) ? data : undefined;
@@ -125,13 +125,13 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         scope="conversation" />
     ),
   };
-  async function sendMessage(text: string, scheduleMode?: "continue" | "new") {
-    if (retry.current?.text !== text) retry.current = { text, id: crypto.randomUUID() };
+  async function sendMessage(text: string, scheduleMode?: "continue" | "new", steer=false, key?:string) {
+    if (key || retry.current?.text !== text) retry.current = { text, id: key ?? crypto.randomUUID() };
     const path = id ? "/" + encodeURIComponent(id) + "?action=send" : "?agent=" + encodeURIComponent(agent.id);
     const result = await api<{ id: string }>("conversations" + path, {
       method: "POST",
       headers: { "content-type": "application/json", "x-melon-workbench": "dashboard" },
-      body: JSON.stringify({ text, key: retry.current.id, scheduleMode }),
+      body: JSON.stringify({ text, key: retry.current.id, scheduleMode, turnPolicy: steer ? "steer" : "queue" }),
     });
     retry.current = undefined;
     sent(result.id);
@@ -199,7 +199,7 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
                 </a>
               ) : "Dashboard only"}
             </span>}
-            draftKey={"melon:draft:" + agent.id + ":" + id} send={text => sendMessage(text)} />
+            queue draftKey={"melon:draft:" + agent.id + ":" + id} send={(text,steer,key) => sendMessage(text,undefined,steer,key)} />
         }
         {...shared}
         activityLabel={metrics && <UsageHint metrics={metrics} />}

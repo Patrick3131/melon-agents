@@ -130,7 +130,6 @@ function EveChat(props: Options) {
             (agent.error && "Chat unavailable. Reopen to retry.")
           }
           queue
-          steering={!!active}
           stop={active ? agent.cancel : undefined}
           send={async (text, steer) => {
             await agent.send(text, { turnPolicy: steer ? "steer" : "queue" });

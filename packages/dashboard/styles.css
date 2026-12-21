@@ -142,9 +142,9 @@ select:focus-visible {
 .melon-mark::before, .melon-mark::after {
   content: "";
   grid-area: 1 / 1;
-  background: url("./melon-gold.png") center / contain no-repeat;
+  background: url("./compact/melon-gold.png") center / contain no-repeat;
 }
-.melon-mark::after { background-image: url("./melon-coral.png"); }
+.melon-mark::after { background-image: url("./compact/melon-coral.png"); }
 .brand .melon-mark { width: 30px; }
 .divider {
   height: 20px;

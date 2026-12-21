@@ -13,8 +13,14 @@ export type Destination = {
   source?: string;
   capability?: string;
 };
-export type Attempt = { text: string; key: string };
+export type Attempt = {
+  turnPolicy?: "steer" | "queue";
+  text: string;
+  key: string;
+};
 export type Draft = {
+  dispatching?: boolean;
+  queue?: import("./follow-ups").FollowUp[];
   local: string;
   dismissed?: string;
   id?: string;

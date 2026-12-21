@@ -15,7 +15,7 @@ Object.assign(process.env, {
   PARTNER_SLACK_USERS: "U333",
 });
 const { sql } = await import("../../apps/backend/src/store");
-const { channelList, inspectChannel } =
+const { channelList, inspectChannel, controlChannel } =
   await import("../../apps/backend/src/conversations");
 const origin = "http://127.0.0.1:3211";
 const local = new Request(origin, {
@@ -71,4 +71,23 @@ test("the sidebar includes older authorized subjects and scheduled sessions", as
   assert.equal(visible.find(row=>row.id === "old-55")?.subject,"Subject 55");
   process.env.PARTNER_SLACK_CHANNELS = "C555";
   assert.ok(!((await channelList(local,"brand-partner")).some(row=>row.id.startsWith("old-"))));
+});
+
+test("operator follow-ups default to queue and can explicitly steer once", async () => {
+  const id = crypto.randomUUID();
+  await sql("INSERT INTO melon_channel_sessions(id,agent,session_id,address,updated) VALUES ($1,'competitor-ad-monitor',$2,'dashboard','2026-12-14')", [id, "session"]);
+  const sent: unknown[] = [];
+  const attach = (() => ({
+    send: async (_: string, options: {turnPolicy:string; idempotencyKey:string}) => {
+      sent.push([options.turnPolicy, options.idempotencyKey]);
+    },
+  })) as unknown as Parameters<typeof controlChannel>[2];
+  const send = (key: string, turnPolicy?:string) => controlChannel(new Request(origin + "/?action=send", {
+    method:"POST", headers:local.headers, body:JSON.stringify({key,text:"Hello",turnPolicy}),
+  }), id, attach);
+  const first = crypto.randomUUID(), second = crypto.randomUUID();
+  assert.equal((await send(first)).status,202);
+  assert.equal((await send(second,"steer")).status,202);
+  assert.equal((await send(crypto.randomUUID(),"interrupt")).status,400);
+  assert.deepEqual(sent,[["queue",first],["steer",second]]);
 });

@@ -9,6 +9,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { MessagesSquare } from "lucide-react";
 import {
   createDraft,
@@ -32,6 +33,7 @@ import {
 } from "./discovery";
 type Page = Suggestion;
 type Host = {
+  mobileHeader?: string;
   children: ReactNode;
   studio: string;
   sources: Source[];
@@ -80,6 +82,18 @@ function Workspace({
   page?: Page;
   delegate: { current: ((d: Suggestion) => void) | undefined };
 }) {
+  const [header, setHeader] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!props.mobileHeader) return;
+    const selector = props.mobileHeader;
+    const update = () => setHeader(document.querySelector(selector));
+    update();
+    const observer = new MutationObserver(() => {
+      if (!header?.isConnected) update();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [props.mobileHeader, header]);
   const [drafts, set] = useState<Draft[]>([]);
   const [open, show] = useState(false);
   const [pinned, pin] = useState(false);
@@ -90,6 +104,7 @@ function Workspace({
   const [picker, pick] = useState(false);
   const [notice, notify] = useState("");
   const [epoch, reset] = useState(0);
+  const mobileLauncher = useRef<HTMLButtonElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const sending = useRef(new Set<string>());
   const controller = useRef<AbortController | undefined>(undefined);
@@ -102,7 +117,7 @@ function Workspace({
   const current = targets.find(
     (t) => active && scopeKey(t) === scopeKey(active.target),
   );
-  const dirty = drafts.some((d) => d.text || d.attempt);
+  const dirty = drafts.some((d) => d.text || d.attempt || d.queue?.length);
   const eligible = drafts.filter((d) =>
     targets.some((t) => scopeKey(t) === scopeKey(d.target)),
   );
@@ -150,7 +165,13 @@ function Workspace({
     show(false);
     store([]);
     loading(false);
-    if (focus) requestAnimationFrame(() => launcher.current?.focus());
+    if (focus)
+      requestAnimationFrame(() =>
+        (mobileLauncher.current?.getClientRects().length
+          ? mobileLauncher.current
+          : launcher.current
+        )?.focus(),
+      );
   }
   async function load(
     mode: "open" | "menu" | "more" | "retry" | "link",
@@ -160,6 +181,7 @@ function Workspace({
     const run = new AbortController();
     controller.current = run;
     show(true);
+    void import("./transcript").catch(() => undefined);
     loading(true);
     if (mode !== "more") store([]);
     if (mode === "menu") pick(true);
@@ -319,12 +341,27 @@ function Workspace({
 
   return (
     <>
+      {header &&
+        createPortal(
+          <button
+            type="button"
+            ref={mobileLauncher}
+            aria-label="Chat"
+            className={s.mobileChat}
+            aria-expanded={open}
+            onClick={() => open ? close(true) : void load("open")}
+          >
+            <MessagesSquare size={20} />
+          </button>,
+          header,
+        )}
       <button
+        data-header={!!header}
         aria-label="Chat"
         className={s.launch}
         ref={launcher}
         aria-expanded={open}
-        onClick={() => void load("open")}
+        onClick={() => open ? close(true) : void load("open")}
       >
         <MessagesSquare size={18} />
         Chat
@@ -357,6 +394,7 @@ function Workspace({
           change={(changes) => active && patch(active.local, changes)}
           pinned={pinned}
           pin={pin}
+          mobileLauncher={mobileLauncher}
           launcher={launcher}
           close={close}
         />
