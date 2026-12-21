@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { FileText, ArrowLeft, Download } from "lucide-react";
+import { MarkdownReader } from "../markdown-reader";
 import { Markdown } from "../markdown";
 
 type FileEntry = { name: string; href: string };
@@ -26,7 +27,9 @@ function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {
   }, [file.href, isText]);
   return <section className="file-preview">
     <button className="back" onClick={back}><ArrowLeft size={14}/>All files</button>
-    <div className="title"><h2>{file.name}</h2><a className="button" download={file.name} href={file.href}><Download size={14}/>Download</a></div>
+    <div className="title" data-reader-header><h2>{file.name}</h2>
+      {text !== undefined && /\.md$/i.test(file.name) && <MarkdownReader name={file.name} text={text} />}
+      <a className="button" download={file.name} href={file.href}><Download size={14}/>Download</a></div>
     {error ? <p role="alert">Couldn’t load the preview.</p> :
       /\.png$/i.test(file.name) ? <img src={file.href} alt={file.name} onError={() => setError(true)}/> :
       !isText ? <p>Download this file to open it.</p> :

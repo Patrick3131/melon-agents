@@ -40,7 +40,8 @@ async function replaceProgress(channel: SlackEventContext, turn: string, text: s
   }
 }
 
-export function agentSlack(config: SlackConfig, mount: string, labels: Record<string, string> = {}) {
+export function agentSlack(config: SlackConfig, mount: string, labels: Record<string, string> = {},
+  onOwnerThread?: (session: string, address: string) => Promise<void>) {
   const { botToken, signingSecret, route, simulator, threadHistory } = config();
   function policy(team?: string | null, channel?: string | null) {
     const current = config();
@@ -192,6 +193,19 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
           delete state.progress;
         }
         await next();
+        const auth = ctx.session.auth.current;
+        const { team, users } = config();
+        if (onOwnerThread && ctx.session.schedule && auth?.attributes.ownerSchedule === "true" &&
+            auth.attributes.melonMount === mount && team && auth.attributes.team_id === team &&
+            users !== "channel" && users.length === 1 && auth.attributes.user_id === users[0] &&
+            state.channelId === auth.attributes.channel_id && /^D[A-Z0-9]+$/.test(state.channelId ?? "") &&
+            state.threadTs && /^\d{10}\.\d{1,9}$/.test(state.threadTs)) {
+          try {
+            await onOwnerThread(ctx.session.id, [team, state.channelId, state.threadTs, users[0]].join("/"));
+          } catch {
+            console.warn("Could not index scheduled Slack thread", mount);
+          }
+        }
       },
       async "content.completed"(event, ctx, next) {
         const state = progressState(ctx.channel);
@@ -205,12 +219,19 @@ export function agentSlack(config: SlackConfig, mount: string, labels: Record<st
           auth.authenticator === "workbench-operator" && auth.attributes.melonMount === mount &&
           !ctx.session.schedule &&
           auth.principalId === "local-operator" &&
-          state.triggeringUserId &&
-          slackUserAllowed(route, state.triggeringUserId) &&
           typeof auth.attributes.address === "string" &&
+          (state.triggeringUserId ? slackUserAllowed(route, state.triggeringUserId) :
+            state.channelId?.startsWith("D") && route.users !== "channel" && route.users.length === 1 &&
+            route.users[0] === auth.attributes.address.split("/")[3]) &&
           auth.attributes.address.startsWith([team, state.channelId, state.threadTs, ""].join("/")) &&
           slackUserAllowed(route, auth.attributes.address.split("/")[3])
         )
+          return next();
+        if (auth.authenticator === "scheduled-wake" && auth.principalId === "scheduled-wake/" + mount &&
+            auth.attributes.ownerSchedule === "true" && auth.attributes.melonMount === mount &&
+            route.users !== "channel" && route.users.length === 1 && route.users[0] === auth.attributes.user_id &&
+            state.threadTs && state.channelId?.startsWith("D") && auth.attributes.channel_id === state.channelId &&
+            auth.attributes.address === [team, state.channelId, state.threadTs, route.users[0]].join("/"))
           return next();
         if (
           auth.authenticator === "slack-webhook" &&

@@ -72,6 +72,7 @@
 .file-panel section { margin-top: 16px; }
 .file-panel li button { display: flex; align-items: center; gap: var(--control-gap); width: 100%; padding: 8px; text-align: left; border-bottom: 1px solid var(--border); }
 .file-panel li button:hover { background: var(--soft); }
+.file-preview .title { position: sticky; top: 0; z-index: 1; background: var(--card); padding-block: 6px; }
 .file-preview img { max-width: 100%; height: auto; }
 .file-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 

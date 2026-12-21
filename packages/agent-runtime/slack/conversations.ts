@@ -35,6 +35,10 @@ export function slackConversations(
       if (cfg.dms !== "only" && cfg.team && cfg.notify && cfg.channels?.includes(cfg.notify) &&
           address === scheduledAddress(cfg.team, cfg.notify))
         return { source: "Slack", label: "Scheduled", scheduled: true };
+      const owner = /^scheduled-owner\/(T[A-Z0-9]+)\/(D[A-Z0-9]+)\/([UW][A-Z0-9]+)$/.exec(address);
+      if (owner && cfg.dms !== false && cfg.team === owner[1] && cfg.users !== "channel" &&
+          cfg.users.length === 1 && cfg.users[0] === owner[3])
+        return { source: "Slack", label: "Scheduled DM", scheduled: true };
       const match = /^(T[A-Z0-9]+)\/([CDG][A-Z0-9]+)\/(\d{10}\.\d{1,9})\/([UW][A-Z0-9]+)$/.exec(
         address,
       );
@@ -62,6 +66,10 @@ export function slackConversations(
         ?.replace(/^<@[A-Z0-9]+>\s*/, "");
     },
   };
+}
+
+export function ownerReportAddress(team: string, dm: string, user: string) {
+  return ["scheduled-owner", team, dm, user].join("/");
 }
 
 export function scheduledAddress(team: string, channel: string) {

@@ -6,6 +6,7 @@ import { linkScheduledChats, channelList, inspectChannel, controlChannel, startC
 import { workspaceRequest } from "../../src/workspace/api";
 import { mountedName } from "@melon/agent-contract/eve";
 import { installations } from "../../src/installation";
+import { acceptWake } from "../../src/scheduled-wake";
 import { clockRequest } from "../../src/scheduled-tools";
 import { dashboardRequest, operator } from "../../src/operator";
 import { workbenchMode } from "../../src/config";
@@ -46,6 +47,7 @@ async function launch(run: Run) {
 
 export default defineChannel({
   routes: [
+    post("/api/scheduled-wake", (req, { attachSession }) => acceptWake(req, attachSession, installations)),
     GET("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     POST("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     post("/api/schedules/:id", async (req, { params, invokeTool }) => {
@@ -110,9 +112,8 @@ export default defineChannel({
         return await sharedResults(req, agent.id) ?? missing();
       const rows = agent.conversation ? await listConversations(agent.id,agent.conversation.field) : [];
       const channels = await channelList(req, agent.id);
-      const chats = [...rows, ...channels.filter(c => !c.scheduled)];
-      return json([...chats.sort((a,b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,200),
-        ...channels.filter(c => c.scheduled)]);
+      return json([...rows, ...channels].sort((a,b) =>
+        String(b.createdAt).localeCompare(String(a.createdAt)) || String(a.id).localeCompare(String(b.id))));
     }),
     POST("/api/conversations", (req, { from }) => startChat(req, from)),
     POST("/api/conversations/:id", (req, { params, attachSession }) => controlChannel(req, params.id!, attachSession)),

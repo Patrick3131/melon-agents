@@ -2,7 +2,7 @@ import { defineDynamicSchedules, type ScheduleScopeContext, type ScheduleProvide
 import { z } from "zod";
 
 type Destination = { team?: string; user?: string; botToken?: string; simulator?: string };
-type Job = { task: string; team: string; user: string };
+type Job = { conversation?: string; task: string; team: string; user: string };
 
 // One installation, one owner. A schedule never accepts a channel from the model.
 export function ownerSchedules(options: {
@@ -12,16 +12,17 @@ export function ownerSchedules(options: {
   adapter: string;
   provider: ScheduleProvider;
   config: () => Destination;
+  conversation?: (session: ScheduleScopeContext["session"]) => Promise<string>;
   canManage: (session: ScheduleScopeContext["session"]) => boolean;
   canRun: (authenticator: string, principal: string) => boolean;
   run: (context: DynamicSchedulesRunArgs<Job>, channel: string) => Promise<void>;
 }) {
-  return defineDynamicSchedules<{ task: string }, Job>({
+  return defineDynamicSchedules<{ task: string; mode?: "continue" | "new" }, Job>({
     id: options.id,
     description: "Run a private task once or on a recurring schedule for the installation owner.",
     tool: false,
     provider: options.provider,
-    inputSchema: z.strictObject({ task: z.string().trim().min(1).max(2000) }),
+    inputSchema: z.strictObject({ task: z.string().trim().min(1).max(2000), mode: z.enum(["continue", "new"]).optional() }),
     scope({ session, operation }) {
       const { team, user } = options.config();
       if (!team || !user) return null;
@@ -33,9 +34,13 @@ export function ownerSchedules(options: {
         return auth.attributes.clock === "true" && operation !== "list" ? null : scope;
       return options.canManage(session) ? scope : null;
     },
-    preparePayload({ task }) {
+    async preparePayload({ task, mode }, { session }) {
       const { team, user, botToken } = options.config();
       if (!team || !user || !botToken) throw Error("Configure owner DM delivery first.");
+      if (mode === "continue") {
+        if (!options.conversation) throw Error("This chat cannot be scheduled.");
+        return { team, user, task, conversation: await options.conversation(session) };
+      }
       return { team, user, task };
     },
     async auth({ principal, payload, schedule }) {

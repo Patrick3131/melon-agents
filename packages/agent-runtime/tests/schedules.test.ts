@@ -218,3 +218,17 @@ test("schedule targets are declared by each agent and use the same timing schema
   assert.ok(!inputSchema.safeParse({ ...create, target: "other" }).success);
   assert.ok(!inputSchema.safeParse({ ...create, expression: { type: "delay", minutes: -1 } }).success);
 });
+
+test("owner reports only resolve for the configured team and sole DM owner", () => {
+  const config = { team: "T1", users: ["U1"], workspaceMembers: true, dms: true };
+  const chats = slackConversations(() => config, "test");
+  const report = "scheduled-owner/T1/D1/U1";
+  assert.equal(chats.describe(report)?.scheduled, true);
+  assert.equal(chats.describe("scheduled-owner/T1/C1/U1"), undefined);
+  assert.equal(chats.describe("scheduled-owner/T2/D1/U1"), undefined);
+  config.users = ["U2"];
+  assert.equal(chats.describe(report), undefined);
+  config.users = ["U1"];
+  config.dms = false;
+  assert.equal(chats.describe(report), undefined);
+});

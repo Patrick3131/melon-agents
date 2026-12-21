@@ -64,6 +64,7 @@ export type Installation = {
   conversations?: {
     toolLabels?: Record<string, string>;
     dashboardChat?: boolean;
+    ownerSchedules?: boolean;
     dashboardSession?(conversation: string): Promise<string | undefined>;
     identify(session: Session): string | undefined;
     describe(address: string): ChannelConversation | undefined;

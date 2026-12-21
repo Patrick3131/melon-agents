@@ -71,7 +71,7 @@ export function scheduleHistory(tasks: Task[], history: ScheduleRun[] = []): Sch
       name: task.displayName || task.name,
       timezone: task.expression.timezone ?? "UTC",
       ranAt: task.updatedAt,
-      outcome: "completed",
+      outcome: "unavailable",
     }],
   )];
 }

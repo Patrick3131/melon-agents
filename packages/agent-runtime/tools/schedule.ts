@@ -26,7 +26,7 @@ const input = z
     cursor: z.string().optional(),
   })
   .strict();
-export type ScheduleRequest = z.infer<typeof input>;
+export type ScheduleRequest = z.infer<typeof input> & { mode?: "continue" | "new" };
 
 export function scheduleCapability<const T extends string>(targets: Record<T, string>) {
   return {
@@ -41,8 +41,8 @@ export function scheduleCapability<const T extends string>(targets: Record<T, st
 }
 
 export async function scheduleTask(
-  client: ScheduleClient<{ task: string }>,
-  { action, name, task, expression, cursor }: ScheduleRequest,
+  client: ScheduleClient<{ task: string; mode?: "continue" | "new" }>,
+  { action, name, task, expression, cursor, mode }: ScheduleRequest,
   defaultZone = "UTC",
 ) {
   if (expression && expression.type !== "delay" && !expression.timezone) {
@@ -52,7 +52,7 @@ export async function scheduleTask(
   if (!name) throw Error("Provide a task name.");
   if (action === "create") {
     if (!expression || !task) throw Error("Provide task instructions and timing.");
-    return client.create({ name, expression, payload: { task } });
+    return client.create({ name, expression, payload: { task, ...(mode && { mode }) } });
   }
   if (task) throw Error("Only timing can be changed. Create a new task to change instructions.");
   if (action === "update") {

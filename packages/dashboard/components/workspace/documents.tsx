@@ -18,6 +18,7 @@ import {
 import { api } from "../../lib/api";
 import { ChatResults } from "../chat/chat-results";
 import { FileTree } from "./file-tree";
+import { MarkdownReader } from "../markdown-reader";
 import { TextPreview } from "../chat/project-files";
 import s from "./documents.module.css";
 
@@ -413,7 +414,7 @@ function Collection({
             </form>
           ) : current ? (
             <>
-              <div className={s.fileHeader}>
+              <div className={s.fileHeader} data-reader-header>
                 <button className={s.back} aria-label="All files" title="All files" disabled={busy}
                   onClick={() => { clear(); open(undefined); }}>
                   <ArrowLeft size={17} />
@@ -427,6 +428,11 @@ function Collection({
                     disabled={busy} onClick={() => void act(() => select(current))}>
                     <RefreshCw size={16} />
                 </button>
+                {/\.md$/i.test(path) && !raw && current.body && (
+                  <MarkdownReader name={path} text={current.body} audience={
+                    [folder?.label, writable ? "Can edit" : "Read only"].filter(Boolean).join(" · ")
+                  } />
+                )}
                 {/\.md$/i.test(path) && (
                   <button
                     className={s.icon}

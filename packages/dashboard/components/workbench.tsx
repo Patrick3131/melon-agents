@@ -315,6 +315,7 @@ function Workspace({
                   <h2>Run history</h2>
                   {runs && <span className="count">{history.total}</span>}
                 </div>
+                {schedulesHref && <Link className="result-link" href={schedulesHref + "#history"}>Scheduled run history →</Link>}
                 <div className="filters">
                   <label className="search">
                     <Search size={15} />

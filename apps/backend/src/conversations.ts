@@ -1,3 +1,5 @@
+import { eligibleAddress } from "./scheduled-wake";
+import { scheduledOutcome } from "./scheduled-outcome";
 import { activityContent } from "./activity-content";
 import { z } from "zod";
 import { conversationEvents } from "./conversation-events";
@@ -33,8 +35,7 @@ function resolve(row: Record<string, unknown>) {
   };
 }
 
-// Read just the opening request. Keep previews out of storage and bound the
-// work on a cold list, regardless of how many sessions have accumulated.
+// Cache only a redacted subject. Never use scheduled instructions as a title.
 async function openingSubject(
   sessionId: string,
   parse: (text: string) => string | undefined,
@@ -46,6 +47,7 @@ async function openingSubject(
     for await (const event of sessions
       .attach(sessionId)
       .stream({ follow: false, signal })) {
+      if (event.type === "delivery.admitted" && event.data.source && "scheduleId" in event.data.source && event.data.source.scheduleId) return;
       if (event.type === "delivery.admitted") senders.set(event.data.deliveryId, event.data.principal);
       if (event.type === "delivery.consumed") {
         for (const part of event.data.parts) {
@@ -66,7 +68,7 @@ async function openingSubject(
 export async function channelList(request: Request, agentId: string) {
   if (operator(request) !== "local") return [];
   const rows = await sql(
-    `SELECT c.*, (SELECT title FROM melon_schedule_sessions s WHERE s.conversation=c.id AND s.agent=c.agent LIMIT 1) AS title
+    `SELECT c.*, (SELECT title FROM melon_schedule_sessions s WHERE s.conversation=c.id AND s.agent=c.agent ORDER BY s.occurrence LIMIT 1) AS title
      FROM melon_channel_sessions c WHERE agent=$1 ORDER BY updated DESC`,
     [agentId],
   );
@@ -75,31 +77,23 @@ export async function channelList(request: Request, agentId: string) {
       const entry = resolve(row);
       return entry ? [{ row, ...entry }] : [];
     });
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(800)]);
-  return Promise.all(
-    [...visible.filter(v => !v.info.scheduled).slice(0, 200),
-     ...visible.filter(v => v.info.scheduled).slice(0, 50)].map(async ({ row, info, parse }, index) => {
-      const id = String(row.id);
-      const subject =
-        info.scheduled ? String(row.title || info.label) : index < 12
-          ? await openingSubject(
-              String(row.session_id),
-              parse,
-              signal,
-            )
-          : undefined;
-      return {
-        id,
-        conversationId: id,
-        agentId,
-        source: info.source,
-        scheduled: info.scheduled,
-        label: info.label,
-        subject: subject || info.label,
-        createdAt: String(row.updated),
-      };
-    }),
-  );
+  // Process old, unlabelled rows in small batches. List all authorized summaries
+  // even when an older session cannot be read within the request budget.
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
+  const missing = visible.filter(({row}) => !row.subject && !row.title);
+  for (let i = 0; i < missing.length && !signal.aborted; i += 6) {
+    await Promise.all(missing.slice(i, i + 6).map(async ({row, parse}) => {
+      const title = await openingSubject(String(row.session_id), parse, signal);
+      if (!title) return;
+      row.subject = title;
+      await sql("UPDATE melon_channel_sessions SET subject=$1 WHERE id=$2 AND subject IS NULL", [title, String(row.id)]);
+    }));
+  }
+  return visible.map(({row, info}) => ({
+    id: String(row.id), conversationId: String(row.id), agentId,
+    source: info.source, scheduled: !!row.title || info.scheduled, label: info.label,
+    subject: String(row.subject || row.title || info.label), createdAt: String(row.updated),
+  }));
 }
 
 export async function sharedResults(request: Request, agentId: string) {
@@ -172,7 +166,14 @@ export async function inspectChannel(
     }
     if (!row || !entry) return;
     const { view, messages } = snapshot;
+    const slack = installation?.slack?.();
+    const canSchedule = channel.ownerSchedules && installation?.scheduling?.state === "ready" &&
+      slack?.team && slack.users !== "channel" && slack.users.length === 1;
     const result: InspectedConversation = {
+      scheduleDestination: canSchedule && slack && slack.users !== "channel"
+        ? eligibleAddress(String(row.address), slack.team!, slack.users[0]!)
+          ? row.address === "dashboard" ? "Dashboard" : "Slack DM" : "new"
+        : undefined,
       ...entry.info,
       workspaceView: entry.installation.sharedWorkspace?.id,
       agentId: String(row.agent),
@@ -189,6 +190,7 @@ export async function inspectChannel(
       const input = inputs.get(message.id);
       if (message.metadata?.imported || (input?.source && "scheduleId" in input.source && input.source.scheduleId)) continue;
       const sender = input?.principal;
+      if (sender?.type === "service" && sender.id === "scheduled-wake/" + installation?.agent.eve?.mount) continue;
       const participant = message.role === "user";
       for (const part of message.parts) {
         if (part.type === "tool" && !participant && entry.info.source === "Dashboard") {
@@ -216,6 +218,7 @@ export async function inspectChannel(
           : part.text;
         if (text?.trim())
           result.messages.push({
+            turnId: message.metadata?.turnId,
             author: !participant ? "agent" : isOperator(sender) ? "operator" : "participant",
             text: String(redact(text)),
           });
@@ -247,7 +250,7 @@ function turnControl(view: Parameters<typeof activeTurn>[0]) {
     return { action: "resume" as const, turnId: last.turnId };
 }
 
-const message = z.object({ text: z.string().trim().min(1).max(8000), key: z.uuid() });
+const message = z.object({ scheduleMode: z.enum(["continue", "new"]).optional(), text: z.string().trim().min(1).max(8000), key: z.uuid() });
 
 function operatorAuth(mount: string, address: string) {
   return {
@@ -288,7 +291,10 @@ export async function controlChannel(request: Request, id: string, attach: (id: 
     const input = message.safeParse(await request.json().catch(() => null));
     if (!input.success) return Response.json({ error: "Invalid message" }, { status: 400 });
     const { key, text } = input.data;
-    await attach(row.session_id).send(operatorPrefix + text, { auth, idempotencyKey: key });
+    const scheduleMode = input.data.scheduleMode;
+    await attach(row.session_id).send(operatorPrefix + text, {
+      auth: scheduleMode ? { ...auth, attributes: { ...auth.attributes, scheduleMode } } : auth, idempotencyKey: key,
+    });
     await sql("UPDATE melon_channel_sessions SET updated=$1 WHERE id=$2", [new Date().toISOString(), id]);
     return Response.json({ accepted: true }, { status: 202 });
   }
@@ -314,13 +320,30 @@ export async function linkScheduledChats(request: Request, agent: string, histor
   if (!history?.length || operator(request) !== "local") return;
   const ids = history.map((_, i) => "$" + (i + 2)).join(",");
   const rows = await sql(
-    `SELECT c.*, s.occurrence FROM melon_schedule_sessions s
+    `SELECT c.*, s.occurrence, s.delivery, s.title FROM melon_schedule_sessions s
      JOIN melon_channel_sessions c ON c.id=s.conversation AND c.agent=s.agent
      WHERE c.agent=$1 AND s.occurrence IN (${ids})`,
     [agent, ...history.map(run => run.id)],
   );
-  for (const row of rows) {
-    const run = history.find(r => r.id === row.occurrence);
-    if (run && resolve(row)) run.conversationId = String(row.id);
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5000)]);
+  for (const run of history) run.name = run.name.replace(/--[a-f0-9-]{36}$/i, "");
+  const groups = Map.groupBy(rows, row => String(row.session_id));
+  for (const [id, occurrences] of groups) {
+    const entry = resolve(occurrences[0]!);
+    if (!entry) continue;
+    const snapshot = signal.aborted ? undefined : await readSession(id, signal).catch(() => undefined);
+    for (const row of occurrences) {
+      const run = history.find(r => r.id === row.occurrence);
+      if (!run) continue;
+      run.conversationId = String(row.id);
+      run.name = String(row.title || run.name);
+      run.externalUrl = entry.info.externalUrl;
+      if (String(row.delivery).startsWith("skipped:")) {
+        run.outcome = "failed";
+        run.issues = [{ message: row.delivery === "skipped:busy" ? "Chat was busy or awaiting input. This run was skipped." :
+          "Chat expired or access changed. Create a new schedule from an available chat." }];
+      } else if (snapshot) Object.assign(run, scheduledOutcome(snapshot.view, String(row.delivery)));
+      else if (Date.now() - run.ranAt > 15000) run.outcome = "unavailable";
+    }
   }
 }

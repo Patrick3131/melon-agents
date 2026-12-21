@@ -42,7 +42,11 @@ export interface ScheduleRun {
   scheduledAt?: number;
   timezone: string;
   issues?: ScheduleIssue[];
-  outcome: "completed" | "dispatched";
+  turnId?: string;
+  startedAt?: number;
+  durationMs?: number;
+  externalUrl?: string;
+  outcome: "completed" | "dispatched" | "running" | "waiting" | "failed" | "cancelled" | "refused" | "ignored" | "unavailable";
 }
 
 export interface AgentStatus {

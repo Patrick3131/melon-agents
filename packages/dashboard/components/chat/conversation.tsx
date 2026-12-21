@@ -22,6 +22,7 @@ import { Documents } from "../workspace/documents";
 import { api } from "../../lib/api";
 import { stamp, turnText } from "../../lib/history";
 import type { AgentView } from "../../views";
+import { ScheduleChat } from "./schedule-chat";
 import { ScheduledTasks } from "../agents/scheduled-tasks";
 import { ChatAgentDetail } from "../agents/definition-detail";
 import { ChatWorkspace } from "./chat-workspace";
@@ -124,13 +125,13 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         scope="conversation" />
     ),
   };
-  async function sendMessage(text: string) {
+  async function sendMessage(text: string, scheduleMode?: "continue" | "new") {
     if (retry.current?.text !== text) retry.current = { text, id: crypto.randomUUID() };
     const path = id ? "/" + encodeURIComponent(id) + "?action=send" : "?agent=" + encodeURIComponent(agent.id);
     const result = await api<{ id: string }>("conversations" + path, {
       method: "POST",
       headers: { "content-type": "application/json", "x-melon-workbench": "dashboard" },
-      body: JSON.stringify({ text, key: retry.current.id }),
+      body: JSON.stringify({ text, key: retry.current.id, scheduleMode }),
     });
     retry.current = undefined;
     sent(result.id);
@@ -170,6 +171,8 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         status={busy ? "busy" : "idle"}
         turnControl={
           <div className={styles.turn}>
+            {inspection.scheduleDestination && !inspection.readOnly && !inspection.scheduled &&
+              <ScheduleChat destination={inspection.scheduleDestination} send={sendMessage} busy={busy} />}
             {controlError && <span role="alert">{controlError}</span>}
             {control && (
               <Button disabled={pending} onClick={changeTurn}
@@ -196,18 +199,19 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
                 </a>
               ) : "Dashboard only"}
             </span>}
-            draftKey={"melon:draft:" + agent.id + ":" + id} send={sendMessage} />
+            draftKey={"melon:draft:" + agent.id + ":" + id} send={text => sendMessage(text)} />
         }
         {...shared}
         activityLabel={metrics && <UsageHint metrics={metrics} />}
         activity={<ChannelActivity id={id} />}
       >
         {!messages.length && <p>No visible messages yet.</p>}
-        {messages.map(({ author, text, tool }, i) => {
+        {messages.map(({ author, text, tool, turnId }, i) => {
           if (tool) return <ToolRow key={i} tool={tool} />;
           const user = author !== "agent";
           return (
             <article
+              data-turn={turnId}
               key={i}
               className={"chat-message " + (user ? "from-user" : "from-agent")}
             >
@@ -238,7 +242,7 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         status="idle"
         composer={agent.dashboardChat ? (
           <ChatComposer acceptRecord name={agent.name} status="idle" draftKey={"melon:draft:" + agent.id + ":new"}
-            placeholder={agent.channelOnly?.examples[0] ?? "Send a message"} send={sendMessage} />
+            placeholder={agent.channelOnly?.examples[0] ?? "Send a message"} send={text => sendMessage(text)} />
         ) : <p className="chat-intro">Start or continue a thread in {agent.channelOnly?.channel}. Select a conversation to review its messages and activity.</p>}
       >{null}</ChatSurface>
     );

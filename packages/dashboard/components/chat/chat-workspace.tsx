@@ -33,10 +33,9 @@ function AgentGroup({ agent, active, id, busy, query, rail, defaultOpen }: Locat
   );
   const initials = agent.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("");
   const nameMatch = agent.name.toLowerCase().includes(query);
-  const matches = rows?.filter(row => row.agentId === agent.id && (nameMatch || [chatTitle(row.subject ?? ""), row.label, row.source ?? "Dashboard", row.status]
+  const matches = rows?.filter(row => row.agentId === agent.id && (nameMatch || [chatTitle(row.subject ?? ""), row.label, row.scheduled ? "Scheduled" : "", row.source ?? "Dashboard", row.status]
     .join(" ").toLowerCase().includes(query)));
   if (!nameMatch && !matches?.length && rows && !error) return null;
-  const scheduled = matches?.filter(row => row.scheduled) ?? [];
   const running = (current && busy) || rows?.some(row => (row.conversationId ?? row.id) !== id && ["running", "queued"].includes(row.status));
   const home = "/chat/" + agent.id;
   return (
@@ -60,13 +59,7 @@ function AgentGroup({ agent, active, id, busy, query, rail, defaultOpen }: Locat
       {load && <div className={s.chats}>
         {error ? <button onClick={() => void refetch()}>Retry loading chats</button> :
           !matches ? <p><Shimmer className="chat-shimmer">Loading chats…</Shimmer></p> : !matches.length ? <p>No chats yet</p> : null}
-        {matches && <ChatRows rows={matches.filter(row => !row.scheduled)} agent={agent} id={id} busy={busy} />}
-        {!!scheduled.length && (
-          <details open={!!query || scheduled.some(row => row.id === id)}>
-            <summary>Scheduled · {scheduled.length}</summary>
-            <ChatRows rows={scheduled} agent={agent} id={id} busy={busy} />
-          </details>
-        )}
+        {matches && <ChatRows rows={matches} agent={agent} id={id} busy={busy} />}
       </div>}
     </section>
   );
@@ -86,7 +79,7 @@ function ChatRows({ rows, agent, id, busy }: Location & { rows: RunSummary[]; ag
         aria-current={selected ? "page" : undefined} title={subject}>
         <span>{subject}</span>
         <small>
-          <Source size={12} aria-hidden />{row.source ?? "Dashboard"}
+          <Source size={12} aria-hidden />{row.scheduled ? "Scheduled · " : ""}{row.source === "Slack" && row.label !== "Scheduled" && row.label !== "Scheduled DM" ? row.label : row.source ?? "Dashboard"}
           {working ? <strong>Working</strong> : row.status === "completed" ? <span>· Done</span> : null}
           <time dateTime={row.createdAt} title={new Date(row.createdAt).toLocaleString()}>
             {recentTime(row.createdAt, Date.now())}

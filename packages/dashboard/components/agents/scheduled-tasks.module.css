@@ -31,6 +31,7 @@
 }
 .table th, .table td { padding: 12px; vertical-align: middle; }
 .table th { font-weight: 600; }
+.table th a { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; }
 .table thead { background: var(--soft); color: var(--muted); font-size: 12px; }
 .table thead th:first-child { border-top-left-radius: var(--panel-radius); }
 .table thead th:last-child { border-top-right-radius: var(--panel-radius); }
@@ -57,7 +58,8 @@
   .table tbody [data-actions] { grid-column: 3; grid-row: 1; width: auto; }
   .table small { display: inline; margin-left: 6px; }
   .table [data-due]::before { content: "Scheduled for · "; }
-  .table [data-ran]::before { content: "Ran at · "; }
+  .table [data-duration]::before { content: "Duration · "; }
+  .table [data-ran]::before { content: "Started · "; }
   .table [data-next], .table [data-due], .table [data-ran] { color: var(--muted); }
   .table [data-next]::before { content: "Next run · "; }
 }

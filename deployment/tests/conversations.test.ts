@@ -25,7 +25,7 @@ const local = new Request(origin, {
 test("persisted channel references follow current team, channel and DM permissions", async () => {
   for (const id of ["C222", "D444", "C555"]) {
     await sql(
-      `INSERT INTO melon_channel_sessions VALUES ($1,'brand-partner',$2,$3,'2026-12-14')`,
+      `INSERT INTO melon_channel_sessions(id,agent,session_id,address,updated) VALUES ($1,'brand-partner',$2,$3,'2026-12-14')`,
       [id, "internal-" + id, "T111/" + id + "/1797256970.086/U333"],
     );
   }
@@ -54,4 +54,21 @@ test("an operator-looking message does not establish authorship", async () => {
   assert.equal(isOperator(undefined), false);
   assert.equal(participantText(parse, text, user), text);
   assert.equal(participantText(parse, text, { type: "service", id: operatorId }), "Hello");
+});
+
+test("the sidebar includes older authorized subjects and scheduled sessions", async () => {
+  process.env.PARTNER_SLACK_TEAM = "T111";
+  process.env.PARTNER_SLACK_CHANNELS = "C222";
+  for (let i=0;i<260;i++) {
+    await sql(`INSERT INTO melon_channel_sessions(id,agent,session_id,address,updated,subject)
+      VALUES ($1,'brand-partner',$1,'T111/C222/1797256970.086/U333',$2,$3)`,
+      ["old-" + i, String(1000+i), "Subject " + i]);
+    if (i<55) await sql(`INSERT INTO melon_schedule_sessions VALUES('brand-partner',$1,$1,$1,'Report')`, ["old-" + i]);
+  }
+  const visible = await channelList(local, "brand-partner");
+  assert.equal(visible.filter(row=>row.scheduled).length,55);
+  assert.equal(visible.find(row=>row.id === "old-0")?.subject,"Subject 0");
+  assert.equal(visible.find(row=>row.id === "old-55")?.subject,"Subject 55");
+  process.env.PARTNER_SLACK_CHANNELS = "C555";
+  assert.ok(!((await channelList(local,"brand-partner")).some(row=>row.id.startsWith("old-"))));
 });

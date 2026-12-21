@@ -1,0 +1,20 @@
+.overlay, .reader { position: fixed; inset: 0; z-index: 100; background: var(--card); color: var(--ink); }
+.reader { display: grid; grid-template-rows: auto minmax(0,1fr); }
+.reader header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px clamp(16px,4vw,48px);
+  border-bottom: 1px solid var(--border);
+}
+.reader header h2 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; margin: 0; }
+.reader header small { color: var(--muted); font-size: 13px; }
+.reader header button { flex: none; }
+.body { overflow: auto; overscroll-behavior: contain; padding: 24px clamp(16px,4vw,48px) 15vh; }
+.body:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.body :global(.chat-markdown) { max-width: 72rem; margin: auto; font-size: 17px; line-height: 1.75; }
+.body :global(.chat-markdown) > * { width: min(100%, 46rem); margin-inline: auto; }
+.body :global(.chat-markdown) > :is(pre, :global(.chat-table)) { width: fit-content; max-width: 100%; }
+.body table { font-size: 15px; line-height: 1.55; }
+.body :is(td, th) { min-width: 8rem; }

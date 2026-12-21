@@ -57,6 +57,11 @@ async function connect(): Promise<Query> {
     id TEXT PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT NOT NULL,
     address TEXT NOT NULL, updated TEXT NOT NULL, UNIQUE(agent, session_id)
   )`);
+  if (storage.postgres) {
+    await query("ALTER TABLE melon_channel_sessions ADD COLUMN IF NOT EXISTS subject TEXT");
+  } else if (!(await query("PRAGMA table_info(melon_channel_sessions)")).some(row => row.name === "subject")) {
+    await query("ALTER TABLE melon_channel_sessions ADD COLUMN subject TEXT");
+  }
   await query(`CREATE TABLE IF NOT EXISTS melon_schedule_sessions (
     agent TEXT NOT NULL, occurrence TEXT NOT NULL, conversation TEXT NOT NULL,
     delivery TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(agent, occurrence)
@@ -130,7 +135,7 @@ export async function listConversations(agent: string, field: string) {
     WHERE r.agent=$1 AND NOT EXISTS (
       SELECT 1 FROM melon_turns n JOIN melon_runs next_run ON next_run.id=n.run_id
       WHERE n.predecessor=r.id AND n.agent=r.agent
-    ) ORDER BY r.created DESC LIMIT 200`,[agent]);
+    ) ORDER BY r.created DESC,r.id DESC`,[agent]);
   return rows.map(row=>{
     const prompt = row.legacy ? JSON.parse(String(row.legacy))?.[field] : undefined;
     return {
@@ -383,12 +388,17 @@ export async function bindTurn(id: string, agent: string, title: string, after?:
 
 // A follow-up or scheduled delivery to an existing chat keeps the original address.
 export async function registerConversation(agent: string, session: string, address: string, updated = now()) {
+  // Only a verified thread in the same owner's DM can replace a pending report.
+  const thread = /^(T[A-Z0-9]+)\/(D[A-Z0-9]+)\/\d{10}\.\d{1,9}\/([UW][A-Z0-9]+)$/.exec(address);
+  const placeholder = thread ? ["scheduled-owner", thread[1], thread[2], thread[3]].join("/") : "";
   const [row] = await sql(
     `INSERT INTO melon_channel_sessions(id,agent,session_id,address,updated)
-     VALUES ($1,$2,$3,$4,$5) ON CONFLICT(agent,session_id) DO UPDATE SET updated =
+     VALUES ($1,$2,$3,$4,$5) ON CONFLICT(agent,session_id) DO UPDATE SET
+       address = CASE WHEN melon_channel_sessions.address=$6 THEN excluded.address ELSE melon_channel_sessions.address END,
+       updated =
        CASE WHEN excluded.updated > melon_channel_sessions.updated THEN excluded.updated
        ELSE melon_channel_sessions.updated END RETURNING id`,
-    [randomUUID(), agent, session, address, updated],
+    [randomUUID(), agent, session, address, updated, placeholder],
   );
   return String(row.id);
 }

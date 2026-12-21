@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { ScheduleRecord } from "eve/schedules";
 import { api } from "../../lib/api";
@@ -242,6 +242,17 @@ export function ScheduledTasks({
   conversationId?: string;
 }) {
   const [past, showPast] = useState(false);
+  useEffect(() => {
+    if (!global) return;
+    const sync = () => showPast(location.hash === "#history");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, [global]);
+  function selectHistory(value: boolean) {
+    showPast(value);
+    if (global) window.history.replaceState(window.history.state, "", location.pathname + location.search + (value ? "#history" : ""));
+  }
   const [filter, select] = useState("");
   const selected = agents.find((agent) => agent.id === filter);
   const visible = selected ? [selected] : agents;
@@ -305,8 +316,8 @@ export function ScheduledTasks({
       )}
       {!!agents.length && (
         <div className={styles.switcher} role="group" aria-label="Schedule view">
-          <button type="button" aria-pressed={!past} onClick={() => showPast(false)}>Current · {rows.length}</button>
-          <button type="button" aria-pressed={past} onClick={() => showPast(true)}>History · {history.length}</button>
+          <button type="button" aria-pressed={!past} onClick={() => selectHistory(false)}>Current · {rows.length}</button>
+          <button type="button" aria-pressed={past} onClick={() => selectHistory(true)}>History · {history.length}</button>
         </div>
       )}
       {groups.map(({ agent, failed }) => (
@@ -323,20 +334,25 @@ export function ScheduledTasks({
         history.length ? (
           <table className={styles.table} aria-label="Recent scheduled runs">
             <thead>
-              <tr><th>Task</th>{global && <th>Agent</th>}<th>Scheduled for</th><th>Ran at</th><th>Status</th></tr>
+              <tr><th>Task</th>{global && <th>Agent</th>}<th>Scheduled for</th><th>Started</th><th>Duration</th><th>Status</th></tr>
             </thead>
             <tbody>
               {history.map(({ agent, run }) => (
                 <tr key={JSON.stringify([agent.id, run.id])}>
                   <th scope="row">
                     {run.name}<small>{run.timezone}</small>
-                    {run.conversationId && (run.conversationId === conversationId
-                      ? <a className="result-link" href="#conversation">Open conversation</a>
-                      : <Link className="result-link" href={"/s/" + encodeURIComponent(run.conversationId)}>Open conversation</Link>)}
+                    {run.conversationId && <a className="result-link" href={
+                      (run.conversationId === conversationId ? "" : "/s/" + encodeURIComponent(run.conversationId)) +
+                      (run.turnId ? "#turn-" + encodeURIComponent(run.turnId) : "#conversation")
+                    }>Open conversation</a>}
+                    {run.externalUrl && <a className="result-link" href={run.externalUrl} target="_blank" rel="noreferrer">Open in Slack ↗</a>}
                   </th>
                   {global && <td>{agent.name}</td>}
                   <td data-due><RunTime at={run.scheduledAt} zone={run.timezone} /></td>
-                  <td data-ran><RunTime at={run.ranAt} zone={run.timezone} /></td>
+                  <td data-ran>{run.startedAt ? <RunTime at={run.startedAt} zone={run.timezone} /> :
+                    <><RunTime at={run.ranAt} zone={run.timezone} /><small>Recorded</small></>}</td>
+                  <td data-duration>{run.durationMs == null ? "—" : (run.durationMs < 60000 ? Math.ceil(run.durationMs / 1000) + "s" :
+                    Math.floor(run.durationMs / 60000) + "m " + Math.floor(run.durationMs / 1000 % 60) + "s")}</td>
                   <td data-status>
                     <RunStatus run={run} agent={agent.name} />
                   </td>

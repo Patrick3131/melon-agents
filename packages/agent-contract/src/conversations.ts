@@ -9,10 +9,12 @@ export type ChannelConversation = {
 };
 export type InspectedConversation = ChannelConversation & {
   position?: number;
+  scheduleDestination?: "Dashboard" | "Slack DM" | "new";
   control?: { action: "stop" | "resume"; turnId: string };
   workspaceView?: string;
   agentId: string;
   messages: {
+    turnId?: string;
     author: "participant" | "operator" | "agent";
     text: string;
     tool?: { name: string; label: string; state: string; summary?: string };
