@@ -5,14 +5,7 @@
   flex-direction: column;
   background: var(--card);
   color: var(--ink);
-  font: 14px/1.5 var(--ui-sans);
-}
-.panel nav {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  font-family: inherit;
 }
 .panel button,
 .panel a {
@@ -32,10 +25,6 @@
 .panel button:disabled {
   opacity: 0.5;
   cursor: default;
-}
-.panel nav a {
-  color: var(--accent);
-  margin-left: auto;
 }
 .panel button:hover,
 .panel a:hover,
@@ -160,17 +149,6 @@
   background: var(--accent);
   color: var(--card);
 }
-@media (max-width: 365px) {
-  .panel nav {
-    padding: 8px 4px;
-    gap: 0;
-  }
-  .panel nav :is(a, button) {
-    padding: 6px 4px;
-    font-size: 12px;
-  }
-}
-
 .panel [hidden] {
   display: none;
 }
@@ -250,4 +228,156 @@
 }
 .answer:has(.tool) .actions {
   display: none;
+}
+.panel,
+.launch {
+  --card: var(--app-surface, #fff);
+  --ink: var(--app-text, #162322);
+  --muted: var(--app-text-muted, #526362);
+  --border: var(--app-border, #dce3e1);
+  --accent: var(--app-accent, #08776f);
+  --soft: var(--app-surface-muted, #f5f7f6);
+  --ring: var(--app-focus, #2670ee);
+  --tint: var(--app-accent-soft, #ddf3ef);
+  position: fixed;
+  inset: auto 20px max(20px, env(safe-area-inset-bottom)) auto;
+  z-index: 90;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.launch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 24px;
+  padding: 11px 17px;
+  border: none;
+  color: white;
+  background: var(--accent);
+  box-shadow: 0 3px 14px #002d2930;
+  font-weight: 600;
+  cursor: pointer;
+}
+.panel {
+  padding: 0;
+  margin: 0;
+  width: min(430px, 100vw);
+  height: min(740px, calc(100dvh - 40px));
+  max-width: 100vw;
+  max-height: 100dvh;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow:
+    0 12px 48px #13232124,
+    0 2px 6px #1323210d;
+  overflow: hidden;
+}
+.panel:not([open]) {
+  display: none;
+}
+.panel[data-docked="true"] {
+  width: 410px;
+  inset: 0 0 0 auto;
+  height: 100dvh;
+  border-radius: 0;
+  box-shadow: none;
+}
+.panel header {
+  padding: 12px 14px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.panel header > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.panel header p {
+  margin: 2px 7px 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.panel header .scope {
+  color: var(--accent);
+  font-weight: 500;
+}
+.panel header .title {
+  justify-content: flex-start;
+  min-width: 0;
+  flex: 1;
+  font-size: 16px;
+}
+.title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.panel svg {
+  flex-shrink: 0;
+}
+.panel .notice {
+  margin: auto 16px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.notice button,
+.history a {
+  color: var(--accent);
+}
+.history input {
+  background: var(--soft);
+  border: 1px solid var(--border);
+  padding: 10px;
+  border-radius: 9px;
+  width: 100%;
+  margin-bottom: 8px;
+  color: inherit;
+}
+.composer textarea {
+  line-height: 1.5;
+  box-shadow: none;
+}
+@media (max-width: 639px) {
+  .panel {
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .panel textarea,
+  .history input {
+    font-size: 16px;
+  }
+  .panel header button {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+.denial {
+  position: fixed;
+  inset: auto 16px 70px auto;
+  background: var(--app-surface, #fff);
+  padding: 10px;
+  border: 1px solid var(--app-border, #ddd);
+  border-radius: 8px;
+  z-index: 90;
+}
+.panel .empty button {
+  margin-top: 12px;
+  background: var(--tint);
+  color: var(--accent);
+  padding: 7px 12px;
+}
+.launch[aria-expanded="true"] {
+  visibility: hidden;
+}
+.panel .history a {
+  color: var(--accent);
+}
+.panel .history button {
+  align-items: flex-start;
 }
