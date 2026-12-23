@@ -408,7 +408,7 @@ const simulator = createServer(async (req, res) => {
     assert.equal(params.get("message_ts"), thread);
     return res.end(JSON.stringify({ ok: true, channel: tracker }));
   }
-  if (analysisTrial && req.url === "/v1/ad-library/search") {
+  if (analysisTrial && req.url === "/v1/ad-library/meta/search") {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify(page));
   }
