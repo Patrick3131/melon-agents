@@ -75,7 +75,7 @@ export function mcpService(service: Service) {
   }
 
   function catalog(mount: string, roleIds: string[], registrations?: readonly McpContext[]) {
-    return async (signal: AbortSignal): Promise<ToolCatalog> => {
+    const discover = async (signal: AbortSignal): Promise<ToolCatalog> => {
       const grants = await readGrants(service);
       // The public projection never spreads registrations or bindings. Only
       // the dashboard subject below may issue a discovery request.
@@ -115,6 +115,12 @@ export function mcpService(service: Service) {
         return unavailable("unavailable");
       }
     };
+    return Object.assign(discover, {
+      serviceForAction(fullName: string) {
+        const action = fullName.startsWith(mount + "__") ? fullName.slice(mount.length + 2) : fullName;
+        return Object.hasOwn(labels, action) ? id : undefined;
+      },
+    });
   }
   return { connect, catalog, labels };
 }

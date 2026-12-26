@@ -178,8 +178,8 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
     schedules: agent.scheduling && <ScheduledTasks key={agent.id} agents={[agent]} inChat conversationId={id} />,
     recentWork: !id && <RecentWork agent={agent} />,
     activity: !id && <RecentRuns agent={agent} />,
-    workspace: agent.workspace && (agent.sharedWorkspace || (id && !inspection))
-      ? (fragment: string) => <Documents agent={agent.id} run={agent.sharedWorkspace ? undefined : id}
+    workspace: agent.resources?.length || (agent.workspace && (agent.sharedWorkspace || (id && !inspection)))
+      ? (fragment: string) => <Documents agent={agent.id} run={agent.sharedWorkspace || !agent.workspace || inspection ? undefined : id}
           scope="conversation" fragment={fragment} />
       : agent.hasResults ? (fragment: string) => <ChatResults agent={agent.id} inChat target={fragment.split("/")[2]} /> : undefined,
   };
@@ -265,7 +265,16 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
       >
         {!messages.length && <p>No visible messages yet.</p>}
         {messages.map(({ author, text, tool, turnId }, i) => {
-          if (tool) return <ToolRow key={i} tool={tool} />;
+          if (tool) {
+            const failed = tool.state === "failed" || tool.state === "rejected" || tool.state === "blocked";
+            return failed && tool.serviceId && agent.hasProviderTools && !inspection.scheduled
+              ? <div key={i}><ToolRow tool={tool} />
+                  <a className="result-link" href={"#agent/connections/" + encodeURIComponent(tool.serviceId)}>
+                    Check {agent.name}’s dashboard connection
+                  </a>
+                </div>
+              : <ToolRow key={i} tool={tool} />;
+          }
           const user = author !== "agent";
           return (
             <article

@@ -102,6 +102,12 @@ test("an editor and monitor share an episode while a file-only agent and a revok
     assert.equal(result.sharedView, "team");
     assert.equal(result.results, id !== "writer");
   }
+  const monitor = installations[length + 1]!;
+  monitor.sharedWorkspace = undefined;
+  monitor.agent.definition.workspace = false;
+  const dataOnly = await (await workspaceRequest(request, "monitor")).json();
+  assert.deepEqual(dataOnly.views, []);
+  assert.equal(dataOnly.resources[0].id, "episodes");
   assert.equal(reads, 0);
   for (const id of ["editor", "monitor"]) {
     const response = await sharedResults(request, id);

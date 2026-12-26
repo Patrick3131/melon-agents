@@ -250,7 +250,9 @@ export async function inspectChannel(
           }
           result.messages.push({
             author: "agent", text: "",
-            tool: { name, label, state: call.state, summary: summary && String(redact(summary)).slice(0, 120) },
+            tool: { name, label, state: call.state,
+              serviceId: entry.installation.connections?.serviceForAction?.(call.name),
+              summary: summary && String(redact(summary)).slice(0, 120) },
           });
           continue;
         }

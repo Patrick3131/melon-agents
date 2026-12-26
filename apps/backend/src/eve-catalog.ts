@@ -61,6 +61,7 @@ export function catalogEntry(
   installed: readonly Installation[] = [entry],
 ): Definition {
   // Static scheduler adapters belong to dashboard channels, regardless of which agent registered them.
+  const resources = local ? workspaceResources(entry.resources) : undefined;
   const transports = new Set(installed.flatMap(i => [i.scheduleTool, i.workspaceSchedules?.adapter]));
   return {
     ...definition,
@@ -80,8 +81,8 @@ export function catalogEntry(
       : entry.workspaceSchedules ? { state: "ready" }
       : entry.scheduling?.state === "checks_only" ? (entry.status ? entry.scheduling : undefined)
       : entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
-    hasResults: local && !!(entry.results || entry.resources?.length),
-    ...(local && { resources: workspaceResources(entry.resources) }),
+    hasResults: local && !!(entry.results || resources?.length),
+    ...(resources?.length && { resources }),
     dashboardChat: local && !!entry.conversations?.dashboardChat,
   };
 }

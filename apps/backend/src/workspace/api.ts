@@ -56,6 +56,8 @@ export async function workspaceRequest(request: Request, agent: string) {
               document: shared.knowledge?.find(item => item.id === id)?.document }))],
         });
       }
+      if (entry?.agent.definition.workspace === false && entry.resources)
+        return json({ viewer: "Dashboard", writable: false, resources, results: !!resources?.length, views: [] });
       const runs = await sql(
         "SELECT r.id,r.created,t.subject,t.predecessor FROM melon_runs r LEFT JOIN melon_turns t ON t.run_id=r.id WHERE r.agent=$1 ORDER BY r.created DESC",
         [agent],

@@ -515,7 +515,7 @@ function Detail({ def, defs, role, hash, inChat = false }: {
         {active === "Workspace" && (def.workspace ? <Documents agent={def.id} fragment={hash}/> : <ChatResults agent={def.id} target={hash.split("/")[2]}/>)}
         {active === "How it works" && <AgentSystem key={target} target={target} def={def} role={role} prefix={prefix}
           behaviors={behaviors} position={position} remember={remember} />}
-        {active === "Connections" && <Connections def={def} discovery={discovery} prefix={prefix} />}
+        {active === "Connections" && <Connections def={def} defs={defs} discovery={discovery} prefix={prefix} target={target} />}
         {active === "Access" && <Access def={def} role={role} />}
         {active === "Schedules" && <ScheduledTasks agents={[def]} />}
         {active === "Entry points" && <EntryPoints def={def} />}

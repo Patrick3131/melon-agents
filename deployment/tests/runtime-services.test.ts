@@ -20,7 +20,12 @@ test("discovery separates missing, ambiguous and connected grants with no permit
     operations: ["books.find"], config: () => ({ file, resource }),
   });
   const worker = { id: "overnight", name: "Overnight", authenticator: "weekly-job", principalId: "job/reader" };
-  const catalog = () => service.catalog("reader", ["lead"], [worker])(new AbortController().signal);
+  const discover = service.catalog("reader", ["lead"], [worker]);
+  assert.equal(discover.serviceForAction("reader__books__books.find"), "books");
+  assert.equal(discover.serviceForAction("books__books.find"), "books");
+  assert.equal(discover.serviceForAction("other__books__books.find"), undefined);
+  assert.equal(discover.serviceForAction("reader__books__books.delete"), undefined);
+  const catalog = () => discover(new AbortController().signal);
   const request = t.mock.method(globalThis, "fetch", async () => {
     const event = JSON.stringify({ id: 1, result: { tools: [{ name: "books.delete", inputSchema: {} }] } });
     return new Response("data: " + event + "\n\n", { headers: { "content-type": "text/event-stream" } });

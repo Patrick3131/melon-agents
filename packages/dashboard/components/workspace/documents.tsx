@@ -206,9 +206,9 @@ function Workspace({ agent, run, scope, fragment }: DocumentProps) {
         {resources.map(resource => <a key={resource.id} href={"#workspace/data/" + encodeURIComponent(resource.id)}>
           <Table2 size={18}/><span><strong>{resource.name}</strong><small>{resource.audience}</small></span><ChevronRight size={16}/>
         </a>)}
-        <h3>Files</h3>
-        <a href="#workspace/documents"><FolderOpen size={18}/><span><strong>Documents</strong>
-          <small>{documents.find(d => d.id === view)?.label}</small></span><ChevronRight size={16}/></a>
+        {(documents.length > 0 || sources.length > 0) && <h3>Files</h3>}
+        {!!documents.length && <a href="#workspace/documents"><FolderOpen size={18}/><span><strong>Documents</strong>
+          <small>{documents.find(d => d.id === view)?.label}</small></span><ChevronRight size={16}/></a>}
         {!!sources.length && <a href="#workspace/sources"><Library size={18}/><span><strong>Shared folders</strong>
           {sources.map(source => <small key={source.id}>{source.label}{source.writable !== undefined && (" · " + (source.unavailable ? "Unavailable" : source.writable ? "Can edit" : "Read only"))} {source.audience && "· " + source.audience}</small>)}
         </span><ChevronRight size={16}/></a>}

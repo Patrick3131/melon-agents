@@ -48,19 +48,26 @@ export function connectionLabel(catalog?: ToolCatalog) {
   return catalog.tools.filter(tool => tool.service).length + " connected actions";
 }
 
-export function Connections({ def, discovery, prefix }: {
+export function Connections({ def, defs, discovery, prefix, target }: {
+  defs: Definition[]; target?: string;
   def: Definition; discovery: ReturnType<typeof useConnections>; prefix: string;
 }) {
   const { catalog, refresh } = discovery;
-  const actions = toolsForRole(catalog?.tools ?? []).filter(t => t.service);
   const local = def.workspace || def.hasResults;
+  const others = defs.filter(item => item.hasProviderTools && item.dashboardChat && item.id !== def.id);
+  const selected = catalog?.connections?.find(s => encodeURIComponent(s.id) === target);
+  const services = selected ? [selected] : catalog?.connections;
+  const actions = toolsForRole(catalog?.tools ?? []).filter(t => t.service && (!selected || t.service === selected.name));
   return (
     <div className={styles.reading}>
       <div className={styles.connections}>
         <div role="status">{catalog ? "Dashboard · " + def.name : "Checking dashboard access…"}</div>
         <button type="button" disabled={!catalog} onClick={refresh}>Refresh tools</button>
       </div>
-      {catalog?.connections?.map(service => (
+      {selected && (catalog?.connections?.length ?? 0) > 1 &&
+        <a href={prefix + "connections"}>All connections</a>}
+      {target && catalog && !selected && <p role="status">This service is no longer listed. Showing current connections.</p>}
+      {services?.map(service => (
         <section key={service.id}>
           <h3>{service.name} · {status(service)}</h3>
           {service.account && <p>Account · {service.account}</p>}
@@ -101,6 +108,14 @@ export function Connections({ def, discovery, prefix }: {
           {!!def.capabilities?.length && <a href={prefix + "tools"}>Browse registered tools</a>}
         </div>
       </section>
+      {!!others.length && <details className={styles.prompt}>
+        <summary>Check another agent</summary>
+        <div className={styles.agentLinks}>
+          {others.map(agent => <a key={agent.id} href={"/chat/" + encodeURIComponent(agent.id) + "#agent/connections"}>
+            {agent.name}
+          </a>)}
+        </div>
+      </details>}
     </div>
   );
 }

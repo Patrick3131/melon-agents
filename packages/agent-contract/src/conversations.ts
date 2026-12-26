@@ -17,7 +17,7 @@ export type InspectedConversation = ChannelConversation & {
     turnId?: string;
     author: "participant" | "operator" | "agent";
     text: string;
-    tool?: { name: string; label: string; state: string; summary?: string };
+    tool?: { name: string; label: string; state: string; summary?: string; serviceId?: string };
   }[];
   metrics: SessionMetrics;
   busy: boolean;

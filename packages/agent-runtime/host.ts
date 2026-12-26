@@ -56,7 +56,10 @@ export type Installation = {
   resources?: readonly ResourceReader[];
   skillBundles?: Agent["definition"]["skillBundles"];
   /** Live service tools available to the authenticated dashboard operator only. */
-  connections?: NonNullable<Agent["providerTools"]>;
+  connections?: NonNullable<Agent["providerTools"]> & {
+    /** Lookup only. No live discovery or credentials needed to explain a past failure. */
+    serviceForAction?: (name: string) => string | undefined;
+  };
   agent: Agent;
   scheduleTool?: string;
   workspaceSchedules?: { adapter: string; audience: string };
