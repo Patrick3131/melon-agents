@@ -54,10 +54,17 @@ export async function publicDefinition(agent: Agent): Promise<Definition> {
 }
 
 // Project only services the current workbench can use. Routes still authorize each request.
-export function catalogEntry(definition: Definition, entry: Installation, local: boolean): Definition {
+export function catalogEntry(
+  definition: Definition,
+  entry: Installation,
+  local: boolean,
+  installed: readonly Installation[] = [entry],
+): Definition {
+  // Static scheduler adapters belong to dashboard channels, regardless of which agent registered them.
+  const transports = new Set(installed.flatMap(i => [i.scheduleTool, i.workspaceSchedules?.adapter]));
   return {
     ...definition,
-    capabilities: definition.capabilities?.map(tool => {
+    capabilities: definition.capabilities?.filter(tool => !transports.has(tool.name)).map(tool => {
       const label = toolLabel(tool.name, entry.agent.eve?.mount, entry.conversations?.toolLabels);
       return label ? { ...tool, label } : tool;
     }),

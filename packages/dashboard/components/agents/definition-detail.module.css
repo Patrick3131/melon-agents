@@ -257,6 +257,30 @@
   align-items: start;
   gap: 18px;
 }
+.connections {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--control-radius);
+  background: var(--soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.connections [role="status"] { flex: 1 1 18rem; overflow-wrap: anywhere; }
+.connections p { margin: 0; }
+.connections button {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--accent);
+}
+.connections button:disabled { color: var(--muted); }
+.connections button:enabled:hover,
+.connections button[aria-pressed="true"] { border-color: currentColor; background: var(--tint); }
 .mobileTool {
   display: block;
   width: 100%;
@@ -545,6 +569,7 @@
     grid-template-rows: auto minmax(0, 1fr);
     align-items: stretch;
   }
+  .tools:has(.connections) { grid-template-rows: auto auto minmax(0, 1fr); }
   .toolPicker {
     display: flex;
     flex-direction: column;
@@ -565,6 +590,7 @@
       grid-template-rows: minmax(0, 1fr);
       gap: 22px;
     }
+    .tools:has(.connections) { grid-template-rows: auto minmax(0, 1fr); }
     .mobileTool { display: none; }
     .toolRows { display: block; }
     .search { display: flex; }
@@ -724,7 +750,9 @@
     min-height: 0;
   }
 }
+.compactPurpose { display: none; }
 @media (max-height: 640px), (max-width: 760px) {
+  .compactPurpose { display: block; margin: 0; }
   .detail .intro > p:not([role="status"]),
   .detail .meta > span:not(.modelInfo) { display: none; }
   .detail .content { padding-block: 10px; }

@@ -87,7 +87,8 @@ export function projectEve(
     });
   }
   for (const t of info.tools.static) {
-    if (t.owner.kind !== "application") continue;
+    // Shared root tools (e.g. workflow) also apply to mounted leads.
+    if (t.owner.kind !== "application" || (t.name.includes("__") && !t.name.startsWith(prefix))) continue;
     const schema = t.inputSchema;
     tools.set(t.name, {
       name: t.name,

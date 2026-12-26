@@ -115,6 +115,7 @@ function SkillFiles({ bundle, def, role }: {
 
 function Tools({ def, role, target, prefix }: { def: Definition; role?: AgentRole; target?: string; prefix: string }) {
   const [catalog, setCatalog] = useState<ToolCatalog>();
+  const [revision, refresh] = useState(0);
   useEffect(() => {
     if (!def.hasProviderTools) return;
     const controller = new AbortController();
@@ -128,34 +129,41 @@ function Tools({ def, role, target, prefix }: { def: Definition; role?: AgentRol
         if (!controller.signal.aborted)
           setCatalog({
             tools: def.capabilities ?? [],
-            notices: ["Could not load provider tool schemas."],
+            notices: ["Couldn’t load connected tools. Refresh to try again."],
           });
       });
     return () => controller.abort();
-  }, [def.id, def.hasProviderTools]);
+  }, [def.id, def.hasProviderTools, revision]);
   const tools = toolsForRole(catalog?.tools ?? def.capabilities ?? [], role?.id);
   const [query, setQuery] = useState("");
   const [name, setName] = useState(() => def.capabilities?.find(t => encodeURIComponent(t.name) === target)?.name ?? "");
-  const visible = tools.filter((tool) =>
-    ([tool.name, tool.label, tool.description, tool.service, tool.service && "MCP"].join(" ")).toLowerCase().includes(query.trim().toLowerCase()),
+  const needle = query.trim().toLowerCase();
+  const mcpOnly = !!def.hasProviderTools && needle === "mcp";
+  const visible = tools.filter((tool) => mcpOnly ? !!tool.service :
+    [tool.name, tool.label, tool.description, tool.service, tool.service && "MCP"].join(" ").toLowerCase().includes(needle),
   );
   const selected = visible.find(tool => !name && encodeURIComponent(tool.name) === target) ?? visible.find((tool) => tool.name === name) ?? visible[0];
   const related = selected ? behaviorsForTool(def, selected.name, role?.id) : [];
   return (
     <div className={styles.tools}>
+      {def.hasProviderTools && <div className={styles.connections}>
+        <div role="status">
+          {!catalog ? "Loading connected tools…" : catalog.notices.map(notice => <p key={notice}>{notice}</p>)}
+        </div>
+        {tools.some(tool => tool.service) && <button type="button" aria-pressed={mcpOnly}
+          onClick={() => setQuery(mcpOnly ? "" : "MCP")}>MCP only</button>}
+        <button type="button" disabled={!catalog} onClick={() => {
+          setCatalog(undefined);
+          refresh(n => n + 1);
+        }}>Refresh tools</button>
+      </div>}
       <div className={styles.toolPicker}>
-        {def.hasProviderTools && !catalog && <p role="status">Loading provider tools…</p>}
-        {catalog?.notices.map((notice) => (
-          <p key={notice} className={styles.note}>
-            {notice}
-          </p>
-        ))}
         <select
           className={styles.mobileTool}
           aria-label="Select tool"
           value={selected?.name ?? ""}
           onChange={(event) => {
-            setQuery("");
+            if (!mcpOnly) setQuery("");
             setName(event.target.value);
           }}
         >
@@ -164,7 +172,7 @@ function Tools({ def, role, target, prefix }: { def: Definition; role?: AgentRol
               Choose a tool
             </option>
           )}
-          {tools.map((tool) => (
+          {(mcpOnly ? visible : tools).map((tool) => (
             <option key={tool.name} value={tool.name}>
               {tool.label ?? toolLabel(tool.name, tools)}
             </option>
@@ -229,7 +237,7 @@ function Tools({ def, role, target, prefix }: { def: Definition; role?: AgentRol
       ) : (
         <div className={styles.noMatch}>
           <p role="status">
-            {query ? "No matching tools." : "No tools published for this selection."}
+            {mcpOnly ? "No MCP actions available for this selection." : query ? "No matching tools." : "No tools published for this selection."}
           </p>
           {query && (
             <button type="button" onClick={() => setQuery("")}>
@@ -536,6 +544,7 @@ function Detail({
         {active === "Tools" && <Tools key={target} prefix={prefix} target={target} def={def} role={role} />}
         {active === "Instructions" && role && (
           <div className={styles.reading}>
+            <p className={styles.compactPurpose}>{role.description}</p>
             {!!behaviors.length && <SystemLink behaviors={behaviors} open={() => openPanel("System")} />}
             <RoleInstructions role={role} />
             {role.kind === "delegate" && lead && !panels.includes("Tools") &&
@@ -546,11 +555,13 @@ function Detail({
         )}
         {(active === "Overview" || (active === "Instructions" && !role)) && (
           <div className={styles.reading}>
+            <p className={styles.compactPurpose}>{def.description}</p>
             {!!hasSystem && <SystemLink behaviors={behaviors} open={() => openPanel("System")} />}
             {overview && <div className={styles.roleLinks}>
               {def.dashboardChat && <a href={inChat ? "#conversation" : "/chat/" + encodeURIComponent(def.id)}>{inChat ? "Conversation" : "Start a chat"}</a>}
               {def.hasResults && <a href={inChat ? "#results" : "#workspace/results"}>{def.workspaceSchedules ? "Shared work" : "View results"}</a>}
               {def.scheduling && <a href="#schedules">View schedules</a>}
+              {def.hasProviderTools && <a href={prefix + "tools"}>Tools and connections</a>}
             </div>}
             {def.instructions ? (
               overview ? <details className={styles.prompt}>

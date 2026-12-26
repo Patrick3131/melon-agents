@@ -12,7 +12,7 @@
     "start": "next start -H 127.0.0.1 -p 3210"
   },
   "dependencies": {
-    "@melon/dashboard": "0.1.52",
+    "@melon/dashboard": "0.1.53",
     "@tailwindcss/postcss": "^4.3.5",
     "geist": "^1.10.0",
     "next": "16.5.1",

@@ -17,6 +17,10 @@ Follow [Eve’s tool discovery convention](https://eve.dev/docs/tools). Name eac
 
 Keep business logic and helpers in `lib/`. When multiple agents need the same tool, import its public package export from each role that needs it. The [boundary tests](tests/boundaries.test.ts) check registration locations and reject imports between agents.
 
+The dashboard shows shared root tools and the selected mount's own tools. Each installation registers its dashboard scheduler transports through `scheduleTool` and `workspaceSchedules.adapter`. The catalog omits those transports for every agent. Keep the agent-facing schedule tool in the role's tool list.
+
+When an installation provides connected tools, use **Tools → Refresh tools** to discover current grants. **MCP only** limits the list to service actions. An empty list describes this dashboard connection. Other callers can have different permissions.
+
 ## Shared chat views
 
 The Chats sidebar lists conversational catalog entries. Each agent group uses its existing authorized conversation summaries. The full catalog detail component also renders inside Chat with scoped fragments for panels and roles. Shared files and results open from the agent without a session. The workspace API resolves the audience and still checks every read and write.

@@ -116,6 +116,8 @@ export function AgentSystem({ def, role, prefix, behaviors, target }: {
                 <h4>{item.name}</h4>
                 <p className={styles.trigger}>{item.trigger}</p>
                 <p>{item.description}</p>
+                {item.kind === "integration" && def.hasProviderTools && !tools?.length &&
+                  <a href={prefix + tabHash("Tools", role).slice(1)}>View tools and connections</a>}
                 <details open={current || undefined}>
                   <summary>View details</summary>
                 <dl>

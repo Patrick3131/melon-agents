@@ -38,8 +38,8 @@ type ViewState = {
   sort: { column?: string; direction: number };
 };
 
-function ResultsTable({ table, children, agent, target }: {
-  table: ResultTable; children: ReactNode; agent: string; target?: string;
+function ResultsTable({ table, children, agent, target, inChat }: {
+  table: ResultTable; children: ReactNode; agent: string; target?: string; inChat?: boolean;
 }) {
   const key = ["result-view", agent, table.id].join(":");
   const [saved] = useState<ViewState | undefined>(() => {
@@ -135,7 +135,13 @@ function ResultsTable({ table, children, agent, target }: {
           </button></div>
         </div>}
       </div>
-      {!rows.length ? <p>{filter ? "No matches. Change the date filter or search." : needle ? "No matches. Try another search." : "No results saved yet."}</p> :
+      {!table.rows.length && table.items && table.recipients?.some(recipient => recipient.id === agent) ?
+        <p>No shared findings yet. Ask this agent to research a topic and save its findings here.{" "}
+          <a className="result-link" href={inChat ? "#conversation" : "/chat/" + encodeURIComponent(agent)}>
+            {inChat ? "Return to chat" : "Start a chat"}
+          </a>
+        </p> :
+      !rows.length ? <p>{filter ? "No matches. Change the date filter or search." : needle ? "No matches. Try another search." : "No results saved yet."}</p> :
         <div ref={scroll} className={styles.scroll}>
           {table.items ? rows.slice(start, end).map(row => {
             const item = items.get(row)!;
@@ -160,7 +166,7 @@ function ResultsTable({ table, children, agent, target }: {
   );
 }
 
-export function ChatResults({ agent, target }: { agent: string; target?: string }) {
+export function ChatResults({ agent, target, inChat }: { agent: string; target?: string; inChat?: boolean }) {
   const client = useQueryClient();
   const [selected, select] = useState(() => client.getQueryData<string>(["selected-results", agent]) ?? "");
   const { data: tables, error, refetch } = useChatRead<ResultTable[]>(
@@ -187,7 +193,7 @@ export function ChatResults({ agent, target }: { agent: string; target?: string 
   return (
     <section className={styles.results} aria-label="Results shared across conversations">
       {current ? (
-        <ResultsTable agent={agent} table={current} target={focus} key={agent + current.id + target}>{tools}</ResultsTable>
+        <ResultsTable agent={agent} table={current} target={focus} inChat={inChat} key={agent + current.id + target}>{tools}</ResultsTable>
       ) : (
         <>
           <div className={styles.controls}>{tools}</div>

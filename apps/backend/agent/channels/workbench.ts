@@ -74,7 +74,7 @@ export default defineChannel({
     }),
     GET("/api/catalog", async () =>
       json(await Promise.all(installations.map(async entry =>
-        catalogEntry(await publicDefinition(entry.agent), entry, workbenchMode() === "local")))),
+        catalogEntry(await publicDefinition(entry.agent), entry, workbenchMode() === "local", installations)))),
     ),
     GET("/api/catalog/:id/status", async (req, { params }) => {
       if (!["private", "local"].includes(workbenchMode() ?? "")) return missing();
@@ -97,7 +97,7 @@ export default defineChannel({
         agent.providerTools?.(signal),
         workbenchMode() === "local" ? entry.connections?.(signal) : undefined,
       ]);
-      const definition = catalogEntry(await publicDefinition(agent), entry, workbenchMode() === "local");
+      const definition = catalogEntry(await publicDefinition(agent), entry, workbenchMode() === "local", installations);
       return json({
         tools: [...(connections?.tools ?? []), ...(definition.capabilities ?? []), ...(providers?.tools ?? []).map(tool => ({
           ...tool, name: mountedName(agent.eve?.mount, tool.name),

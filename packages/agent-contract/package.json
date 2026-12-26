@@ -2,7 +2,7 @@
   "name": "@melon/agent-contract",
   "license": "Apache-2.0",
   "description": "Agent definitions, validation and shared data formats for agents, the backend and the dashboard",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "private": true,
   "files": ["src"],
   "type": "module",

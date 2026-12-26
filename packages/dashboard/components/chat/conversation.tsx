@@ -118,7 +118,7 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
   const shared = {
     agentOverview: <ChatAgentDetail def={agent} defs={definitions} />,
     schedules: agent.scheduling && <ScheduledTasks key={agent.id} agents={[agent]} inChat conversationId={id} />,
-    results: agent.hasResults && <ChatResults agent={agent.id} />,
+    results: agent.hasResults && <ChatResults agent={agent.id} inChat />,
     filesLabel: "Workspace",
     files: agent.workspace && (agent.sharedWorkspace || (id && !inspection)) && (
       <Documents agent={agent.id} run={agent.sharedWorkspace ? undefined : id}

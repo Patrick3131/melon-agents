@@ -71,7 +71,15 @@ test("a new Eve tool and specialist appear without a second catalog registration
   assert.doesNotMatch(JSON.stringify(def), /fixture-private|fixture-internal/);
 });
 test("supplements only decorate installed Eve roles and dynamic resolvers", () => {
-  const def = projectEve(agent.definition, agent.eve!, info(["partner__roster", "unknown"]));
+  const view = info(["partner__roster", "unknown"]);
+  const tool = view.tools.static[0];
+  const def = projectEve(agent.definition, agent.eve!, {
+    ...view,
+    tools: {
+      ...view.tools,
+      static: [...view.tools.static, { ...tool, name: "partner__local" }, { ...tool, name: "audit__other" }],
+    },
+  });
   assert.deepEqual(
     def.roles?.map((r) => r.id),
     ["coordinator", "brand"],
@@ -80,9 +88,9 @@ test("supplements only decorate installed Eve roles and dynamic resolvers", () =
   assert.equal(def.roles?.[1].description, "Actual brand description");
   assert.deepEqual(
     def.capabilities?.filter((t) => t.roleIds?.includes("coordinator")).map((t) => t.name),
-    ["new_tool", "partner__roster"],
+    ["new_tool", "partner__local", "partner__roster"],
   );
-  assert.ok(def.capabilities?.[1].schema?.properties);
+  assert.ok(def.capabilities?.find(t => t.name === "partner__roster")?.schema?.properties);
 });
 test("non-Eve workflows retain their catalog and inspection rejects unrelated requests", async () => {
   assert.equal(await publicDefinition({ ...agent, eve: undefined }), agent.definition);
@@ -243,7 +251,13 @@ test("a new agent uses the shared surfaces without a dashboard registration", as
     ...fixture,
     subagents: { ...fixture.subagents, local: fixture.subagents.local.map(child => ({ ...child, name: "inventory__reader" })).slice(0, 1) },
   });
-  const def = catalogEntry(projected, entry, true);
+  const transports = ["inventory_tasks", "other_clock"];
+  const def = catalogEntry({
+    ...projected,
+    capabilities: [...(projected.capabilities ?? []), ...transports.map(name => ({ name, description: "Private" }))],
+  }, entry, true, [entry, { agent: audit, workspaceSchedules: { adapter: "other_clock", audience: "team" } }]);
+  assert.ok(!def.capabilities?.some(tool => transports.includes(tool.name)));
+  assert.ok(def.capabilities?.some(tool => tool.name === "new_tool"));
   assert.equal(agentViews.has(def.id), false);
   assert.equal(makeCatalog([sample]).get(def.id), sample);
   assert.throws(() => makeCatalog([sample, { ...sample, definition: { ...def, id: "another" } }]), /mount/);
