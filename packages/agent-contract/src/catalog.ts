@@ -10,6 +10,8 @@ export interface Capability {
   /** Public attribution only. Missing means the caller was not published. */
   roleIds?: string[];
   conditional?: boolean;
+  /** Public description of the context needed to invoke this action. */
+  condition?: string;
   /** Only fields that differ for a caller, including Eve's mounted runtime ID. */
   byRole?: Record<string, { name?: string; description?: string; schema?: FieldSchema }>;
 }
@@ -34,6 +36,22 @@ export interface EntryPoint {
 export interface ToolCatalog {
   tools: Capability[];
   notices: string[];
+  /** Dashboard discovery only. No tokens, connection URLs or user identifiers. */
+  connections?: {
+    id: string;
+    name: string;
+    status: "not-configured" | "unavailable" | "connected";
+    actions: number;
+    account?: string;
+    description?: string;
+    setup?: string;
+    /** Configuration only. No action discovery or account details for another identity. */
+    contexts?: {
+      id: string;
+      name: string;
+      status: "configured" | "not-configured" | "unavailable";
+    }[];
+  }[];
 }
 
 /** Public documentation for product behavior outside the model's instructions.
@@ -52,13 +70,14 @@ export interface AgentBehavior {
   instructions?: string;
   /** Affected roles. Omit for whole-agent behavior. */
   roleIds?: string[];
-  /** Local tool names, before an Eve mount prefix is applied. */
+  /** Declare local names. The Eve projection publishes exact catalog keys for the matching roles. */
   tools?: string[];
   /** Related behavior IDs in this definition. These are links, not execution order. */
   related?: string[];
 }
 
 export interface Definition {
+  resources?: import("./results.ts").WorkspaceResource[];
   behaviors?: AgentBehavior[];
   schedules?: { name: string; cron: string; timezone?: string }[];
   hasStatus?: boolean;

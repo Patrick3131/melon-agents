@@ -411,3 +411,24 @@
 }
 .pinned small { margin-left: auto; font-weight: 400; color: var(--muted); }
 .pinned:hover, .pinned[aria-pressed="true"] { background: var(--soft); }
+
+.index {
+  overflow: auto;
+  padding: 18px max(16px, (100% - 46rem) / 2) 32px;
+}
+.index h3:not(:first-child) { margin-top: 24px; }
+.index p { margin: 4px 0 16px; }
+.index a, .returnLink {
+  display: flex;
+  gap: 12px;
+  min-height: 44px;
+  align-items: center;
+}
+.index a {
+  border-bottom: 1px solid var(--border);
+  padding: 14px 6px;
+}
+.index a:hover { background: var(--soft); }
+.index a span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.index small { margin-top: 3px; }
+.returnLink { color: var(--accent); font-weight: 550; padding-inline: 8px; }

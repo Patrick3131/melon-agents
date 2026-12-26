@@ -102,6 +102,7 @@ export default defineChannel({
         tools: [...(connections?.tools ?? []), ...(definition.capabilities ?? []), ...(providers?.tools ?? []).map(tool => ({
           ...tool, name: mountedName(agent.eve?.mount, tool.name),
         }))],
+        connections: [...(connections?.connections ?? []), ...(providers?.connections ?? [])],
         notices: [...(connections?.notices ?? []), ...(definition.catalogNotice ? [definition.catalogNotice] : []), ...(providers?.notices ?? [])],
       });
     }),

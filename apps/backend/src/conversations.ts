@@ -1,3 +1,4 @@
+import { workspaceResources } from "@melon/agent-runtime/host";
 import { eligibleAddress } from "./scheduled-wake";
 import { scheduledOutcome } from "./scheduled-outcome";
 import { activityContent } from "./activity-content";
@@ -118,7 +119,7 @@ export async function channelList(request: Request, agentId: string) {
 export async function sharedResults(request: Request, agentId: string) {
   if (operator(request) !== "local") return;
   const entry = installations.find(i => i.agent.definition.id === agentId);
-  if (!entry?.results) return;
+  if (!entry?.results && !entry?.resources) return;
   const headers = { "cache-control": "private, no-store" };
   try {
     const audience = entry.sharedWorkspace?.audience;
@@ -126,7 +127,7 @@ export async function sharedResults(request: Request, agentId: string) {
       ? { agent: agentId, audience, author: "dashboard", writable: false } : null);
     // Give a result provider a dashboard ID only for a currently accessible operator chat.
     const grants = new Map<string, Promise<string | undefined>>();
-    const tables = await entry.results(sql, audience ? { list: store.names } : undefined, (agent, session) => {
+    const resolveSource = (agent: string, session: string) => {
       const key = JSON.stringify([agent, session]);
       if (!grants.has(key)) grants.set(key, (async () => {
         const [row] = await sql(
@@ -137,7 +138,16 @@ export async function sharedResults(request: Request, agentId: string) {
         if (target && await admitted(target.channel, session, request.signal)) return String(row.id);
       })());
       return grants.get(key)!;
-    });
+    };
+    const index = workspaceResources(entry.resources);
+    const requested = new URL(request.url).searchParams.get("resource");
+    const id = requested ?? index?.[0]?.id;
+    if (index && !index.some(r => r.id === id)) return;
+    const reader = entry.resources?.find(r => r.id === id);
+    const tables = reader
+      ? [await reader.read(resolveSource)]
+      : await entry.results!(sql, audience ? { list: store.names } : undefined, resolveSource);
+    if (reader && (tables[0]?.id !== id || reader.available?.() === false)) return;
     return Response.json(validateResults(tables), { headers });
   } catch {
     return Response.json({ error: "Results unavailable" }, { status: 503, headers });
@@ -334,6 +344,17 @@ export async function controlChannel(request: Request, id: string, attach: (id: 
   }
   const snapshot = await readSession(row.session_id, request.signal);
   if (!snapshot) return missing();
+  if (url.searchParams.get("action") === "remove-chat") {
+    if (!entry.installation.allowChatRemoval) return missing();
+    const input = await request.json().catch(() => null);
+    if (input?.conversationId !== id || row.address !== "dashboard" || activeTurn(snapshot.view))
+      return Response.json({ error: "Conversation unavailable or active" }, { status: 409 });
+    const removed = await sql(
+      "DELETE FROM melon_channel_sessions WHERE id=$1 AND session_id=$2 AND updated=$3 AND address='dashboard' AND NOT EXISTS (SELECT 1 FROM melon_schedule_sessions WHERE conversation=$1) RETURNING id",
+      [id, row.session_id, String(row.updated)],
+    );
+    return Response.json({ removed: !!removed.length }, { status: removed.length ? 200 : 409 });
+  }
   const control = turnControl(snapshot.view);
   if (!control || url.searchParams.get("action") !== control.action ||
       url.searchParams.get("turn") !== control.turnId)

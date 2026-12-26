@@ -1,35 +1,39 @@
 import type { ResultItem, ResultTable } from "@melon/agent-contract";
 import { ChevronRight, MessageSquarePlus } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { resultUrl } from "../../lib/results-csv";
+import { findingDraftKey } from "../../lib/chat-navigation";
 import { ChatComposer } from "./chat-composer";
 import s from "./chat-results.module.css";
 
-export const resultsPath = (agent: string) => "conversations?agent=" + encodeURIComponent(agent) + "&results=1";
+export const resultsPath = (agent: string, resource?: string) =>
+  "conversations?agent=" + encodeURIComponent(agent) + "&results=1" +
+  (resource ? "&resource=" + encodeURIComponent(resource) : "");
 
 function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; item: ResultItem }) {
   const router = useRouter();
   const recipients = table.recipients ?? [];
-  const draftKey = ["result", agent, table.id, item.id].join(":");
-  const destinationKey = draftKey + ":destination";
+  const destinationKey = JSON.stringify(["result-destination", agent, table.id, item.id]);
   const [initial] = useState(() => {
     try {
       const value = JSON.parse(sessionStorage.getItem(destinationKey) ?? "null");
-      if (typeof value?.recipient === "string" && typeof value.resume === "string" && typeof value.attach === "boolean")
-        return { recipient: String(value.recipient), resume: String(value.resume), attach: Boolean(value.attach) };
+      if (typeof value?.recipient === "string" && typeof value.resume === "string")
+        return { recipient: String(value.recipient), resume: String(value.resume) };
     } catch { /* Start with an empty selection if storage is unavailable. */ }
     return { recipient: recipients.find(r => r.id === item.contributors.at(-1)?.agent)?.id ?? recipients[0]?.id,
-      resume: "", attach: true };
+      resume: "" };
   });
   const [recipient, choose] = useState(initial.recipient);
   const [resume, setResume] = useState(initial.resume);
-  const [attach, setAttach] = useState(initial.attach);
+  const draftKey = findingDraftKey(agent, table.id, item.id, recipient, resume);
+  const referenceKey = draftKey + ":reference";
+  const [detachments, remember] = useState<Record<string, boolean>>({});
+  const attach = !(detachments[referenceKey] ?? (sessionStorage.getItem(referenceKey) === "off"));
   useEffect(() => {
-    sessionStorage.setItem(destinationKey, JSON.stringify({ recipient, resume, attach }));
-  }, [destinationKey, recipient, resume, attach]);
+    sessionStorage.setItem(destinationKey, JSON.stringify({ recipient, resume }));
+  }, [destinationKey, recipient, resume]);
   const [pending, setPending] = useState(false);
   const retry = useRef<{ request: string; key: string } | null>(null);
   const to = recipients.find(r => r.id === recipient);
@@ -52,22 +56,25 @@ function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; i
             <option key={id} value={id}>Continue · {new Date(date).toLocaleString()} · {id.slice(-6)}</option>)}
         </select>
       </label>
-      <label><input type="checkbox" checked={attach} onChange={e => setAttach(e.target.checked)} /> Include reference to “{item.title}”</label>
+      <label><input type="checkbox" checked={attach} onChange={e => {
+        sessionStorage.setItem(referenceKey, e.target.checked ? "on" : "off");
+        remember({ ...detachments, [referenceKey]: !e.target.checked });
+      }} /> Include reference to “{item.title}”</label>
     </fieldset>
     {!available && <p role="alert">This destination is unavailable. Choose a different agent or chat.</p>}
-    <ChatComposer name={to?.name ?? "agent"} status={available ? "idle" : "unavailable"} hint={!available ? "Choose an available destination" : undefined}
+    {available && <ChatComposer key={draftKey} name={to.name} status="idle"
       draftKey={draftKey}
       placeholder={attach ? "Ask a question or suggest a next step…" : "Write a message…"}
       send={async text => {
         setPending(true);
         try {
-          const tables = await api<ResultTable[]>(resultsPath(agent));
+          const tables = await api<ResultTable[]>(resultsPath(agent, table.id));
           const latest = tables.find(t => t.id === table.id);
           const current = latest?.items?.find(i => i.id === item.id);
           if (!current || !latest?.recipients?.some(r => r.id === recipient) ||
               (resume && !current.contributors.some(c => c.agent === recipient && c.conversationId === resume)))
             throw new Error("The finding or destination is no longer available. Refresh results and try again.");
-          const message = attach ? text + "\n\n" + table.name + " ID: " + current.id : text;
+          const message = attach ? text + "\n\n" + latest.name + " ID: " + current.id : text;
           const path = resume ? "/" + encodeURIComponent(resume) + "?action=send" : "?agent=" + encodeURIComponent(recipient);
           const request = JSON.stringify([path, message]);
           if (retry.current?.request !== request) retry.current = { request, key: crypto.randomUUID() };
@@ -80,10 +87,13 @@ function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; i
           const chat = resume || result.id;
           if (!chat) throw new Error("Chat unavailable. Retry with this draft.");
           retry.current = null;
-          if (sessionStorage.getItem(draftKey)?.trim() === text) sessionStorage.removeItem(destinationKey);
+          if (sessionStorage.getItem(draftKey)?.trim() === text) {
+            sessionStorage.removeItem(destinationKey);
+            sessionStorage.removeItem(referenceKey);
+          }
           router.push("/s/" + encodeURIComponent(chat));
         } finally { setPending(false); }
-      }} />
+      }} />}
   </section>;
 }
 
@@ -92,7 +102,22 @@ export function Finding({ item, table, agent, open, toggle }: {
 }) {
   const latest = item.contributors.at(-1);
   const [asking, ask] = useState(false);
-  return <article className={s.finding}>
+  const card = useRef<HTMLElement>(null);
+  const returnKey = JSON.stringify(["result-return", agent, table.id, item.id]);
+  useEffect(() => {
+    if (!open) return;
+    const saved = sessionStorage.getItem(returnKey);
+    if (!saved) return;
+    sessionStorage.removeItem(returnKey);
+    const links = card.current?.querySelectorAll<HTMLAnchorElement>("a[data-source]") ?? [];
+    for (const link of links) {
+      if (saved !== link.href && saved !== "ask:" + link.href) continue;
+      if (saved.startsWith("ask:")) ask(true);
+      link.focus({ preventScroll: true });
+      break;
+    }
+  }, [open, returnKey]);
+  return <article ref={card} className={s.finding}>
     <button className={s.title} type="button" onClick={toggle} aria-expanded={open}>
       <ChevronRight size={16} aria-hidden />
       <span>{item.title}</span>
@@ -101,7 +126,10 @@ export function Finding({ item, table, agent, open, toggle }: {
     {open && <div className={s.body}>
       {item.contributors.map((c, i) => <div key={i} className={s.contribution}>
         <strong>{c.name}</strong> · <time dateTime={c.date}>{new Date(c.date).toLocaleString()}</time>
-        {c.conversationId && <> · <Link href={"/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "")}>Open conversation</Link></>}
+        {c.conversationId && <> · <a data-source="" onClick={event => {
+          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+            sessionStorage.setItem(returnKey, (asking ? "ask:" : "") + event.currentTarget.href);
+        }} href={"/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "")}>Open conversation</a></>}
         {c.note && <p>{c.note}</p>}
       </div>)}
       {!!item.details?.length && <dl>{item.details.map(({ label, value }, i) => {
@@ -112,9 +140,9 @@ export function Finding({ item, table, agent, open, toggle }: {
         {!!table.recipients?.length && <button type="button" aria-expanded={asking} onClick={() => ask(!asking)}>
           <MessageSquarePlus size={15} aria-hidden/> {asking ? "Close question" : "Ask about this"}
         </button>}
-        <code>ID {item.id}</code>
+        <details><summary>Reference</summary><code>{item.id}</code></details>
       </div>
-      {asking && <FollowUp agent={agent} item={item} table={table} />}
+      {asking && !!table.recipients?.length && <FollowUp agent={agent} item={item} table={table} />}
     </div>}
   </article>;
 }

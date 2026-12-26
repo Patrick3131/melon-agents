@@ -120,3 +120,8 @@
   .pagination { flex: 1 1 100%; }
   .pagination [role=status] { margin-right: auto; }
 }
+
+.access { max-width: 100%; color: var(--ink); overflow-wrap: anywhere; }
+.access summary { cursor: pointer; color: var(--accent); font-weight: 550; padding: 8px 0; }
+.access[open] { background: var(--soft); padding: 4px 12px 12px; border-radius: 8px; }
+.access small { color: var(--muted); }

@@ -31,8 +31,9 @@ type Viewer = {
   hint?: string;
   maxLength?: number;
   results?: boolean;
+  resources?: import("@melon/agent-contract").WorkspaceResource[];
   views: {
-    id: string; label: string; alias?: boolean; writable?: boolean;
+    id: string; label: string; audience?: string; alias?: boolean; writable?: boolean;
     document?: { file: string; maxLength: number };
     syncedAt?: string; revision?: string; stale?: boolean; unavailable?: boolean;
   }[];
@@ -86,9 +87,15 @@ function Workspace({ agent, run, scope, fragment }: DocumentProps) {
   const [drafts, setDrafts] = useState<Record<string, boolean>>({});
   const dirty = Object.values(drafts).some(Boolean);
   const [current, switchTo] = useState("documents");
-  const section = fragment === undefined ? current : fragment.startsWith("#workspace/results") ? "data" :
+  const section = fragment === undefined ? current : /^#workspace\/(results|data)(\/|$)/.test(fragment) ? "data" :
     fragment === "#workspace/sources" ? "knowledge" : "documents";
   const [visited, show] = useState(section === "knowledge");
+  const [opened, open] = useState(false);
+  useEffect(() => {
+    if (section === "knowledge") show(true);
+    if (section === "documents" && fragment !== "#workspace") open(true);
+  }, [fragment, section]);
+  const indexOnly = !!fragment && !visited && section !== "knowledge";
   useEffect(() => {
     if (!dirty) return;
     function warn(event: BeforeUnloadEvent) {
@@ -121,7 +128,7 @@ function Workspace({ agent, run, scope, fragment }: DocumentProps) {
   }, [dirty]);
   useEffect(() => {
     let stale = false;
-    request<Viewer>({ agent }, {})
+    request<Viewer>({ agent }, indexOnly ? { index: "1" } : {})
       .then((user) => {
         if (stale) return;
         const target = user.sharedView ?? run;
@@ -145,7 +152,7 @@ function Workspace({ agent, run, scope, fragment }: DocumentProps) {
     return () => {
       stale = true;
     };
-  }, [agent, run, retry]);
+  }, [agent, run, retry, indexOnly]);
   if (!session)
     return (
       <div className={s.browser}>
@@ -170,17 +177,22 @@ function Workspace({ agent, run, scope, fragment }: DocumentProps) {
   const documents = session.views.filter(item => !item.alias && !item.id.startsWith("knowledge/"));
   const knowledge = section === "knowledge" && sources.length > 0;
   const data = section === "data" && !!session.results;
-  // Chat already has a full-width Results tab beside Workspace.
-  const results = session.results && scope !== "conversation" && !run;
+  const resources = session.resources ?? [];
+  const indexed = resources.length > 0 && !!fragment;
+  const landing = indexed && fragment === "#workspace";
+  const selected = fragment?.startsWith("#workspace/data/")
+    ? resources.find(r => encodeURIComponent(r.id) === fragment.split("/")[2])
+    : resources.find(r => r.highlights) ?? resources[0];
+  const results = session.results && !run;
   function change(next: string) {
     if (fragment !== undefined) {
-      location.hash = next === "data" ? "workspace/results" : next === "knowledge" ? "workspace/sources" : "workspace";
+      location.hash = next === "data" ? "workspace/results" : next === "knowledge" ? "workspace/sources" : indexed ? "workspace/documents" : "workspace";
     } else switchTo(next);
     if (next === "knowledge") show(true);
   }
   function panel(key: string, folders?: Viewer["views"]) {
     if (!session) return null;
-    return <div key={key} className={s.collection} hidden={data || knowledge !== !!folders}>
+    return <div key={key} className={s.collection} hidden={landing || data || knowledge !== !!folders}>
       <Collection session={session} view={key} folders={folders} refreshSources={() => refresh(n => n + 1)}
         protect={value => setDrafts(previous => ({ ...previous, [key]: value }))}
         proceed={() => !drafts[key] || confirm("Discard unsaved changes?")}/>
@@ -188,8 +200,21 @@ function Workspace({ agent, run, scope, fragment }: DocumentProps) {
   }
   return (
     <section className={s.browser} aria-label="Workspace documents">
-      <div className={s.toolbar}>
-      {(sources.length > 0 || results) && (
+      {landing && <div className={s.index}>
+        <h3>Workspace</h3>
+        <p>Open a collection to see its contents and access.</p>
+        {resources.map(resource => <a key={resource.id} href={"#workspace/data/" + encodeURIComponent(resource.id)}>
+          <Table2 size={18}/><span><strong>{resource.name}</strong><small>{resource.audience}</small></span><ChevronRight size={16}/>
+        </a>)}
+        <h3>Files</h3>
+        <a href="#workspace/documents"><FolderOpen size={18}/><span><strong>Documents</strong>
+          <small>{documents.find(d => d.id === view)?.label}</small></span><ChevronRight size={16}/></a>
+        {!!sources.length && <a href="#workspace/sources"><Library size={18}/><span><strong>Shared folders</strong>
+          {sources.map(source => <small key={source.id}>{source.label}{source.writable !== undefined && (" · " + (source.unavailable ? "Unavailable" : source.writable ? "Can edit" : "Read only"))} {source.audience && "· " + source.audience}</small>)}
+        </span><ChevronRight size={16}/></a>}
+      </div>}
+      {!landing && <div className={s.toolbar}>
+      {indexed ? <a className={s.returnLink} href="#workspace"><ArrowLeft size={15}/> Workspace</a> : (sources.length > 0 || results) && (
         <nav className={s.sections} aria-label="Workspace sections">
           <button aria-pressed={section === "documents"} onClick={() => change("documents")}>
             <FolderOpen size={15}/> Documents
@@ -218,10 +243,12 @@ function Workspace({ agent, run, scope, fragment }: DocumentProps) {
           )}
           <span className={s.permission}>{session.writable ? "Can edit" : "Read only"}</span>
       </div>}
-      </div>
-      {data && <div className={s.data}><ChatResults agent={agent} target={fragment?.split("/")[2]}/></div>}
-      {!data && !knowledge && !view && <p>No collections available. Start a run or chat to create one.</p>}
-      {view && panel(view)}
+      </div>}
+      {data && <div className={s.data}>{indexed && !selected ? <p role="status">Collection unavailable.</p> :
+        <ChatResults agent={agent} resource={selected} inChat={scope === "conversation"}
+          target={fragment?.startsWith("#workspace/results/") ? fragment.split("/")[2] : fragment?.split("/")[3]}/>}</div>}
+      {!landing && !data && !knowledge && !view && <p>No collections available. Start a run or chat to create one.</p>}
+      {view && (opened || (!landing && !knowledge && !data)) && panel(view)}
       {visited && sources.length > 0 && panel("knowledge", sources)}
     </section>
   );

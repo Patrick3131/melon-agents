@@ -2,7 +2,7 @@ import { ChatLoading } from "./chat-loading";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, PanelLeftClose, PanelLeftOpen, Plus, Search, X, Menu, MessagesSquare, Monitor, LoaderCircle } from "lucide-react";
+import { ChevronRight, PanelLeftClose, PanelLeftOpen, Plus, Search, X, Menu, Plug, MessagesSquare, Monitor, LoaderCircle } from "lucide-react";
 import type { Definition } from "@melon/agent-contract";
 import { useChatRead } from "./chat-queries";
 import { chatPath, chatTitle, recentTime } from "../../lib/chat-navigation";
@@ -114,16 +114,16 @@ export function ChatWorkspace({ agents, active, id, busy, restore, title, schedu
   }, []);
   const agentId = active?.id;
   useEffect(() => {
-    if (!agentId) return;
     if (restore) {
       const previous = sessionStorage.getItem("melon:last-agent");
       if (previous && agents.some(a => a.id === previous)) {
         const path = chatPath(sessionStorage.getItem("melon:view:" + previous), [previous]);
         if (path) { router.replace(path); return; }
       }
-      router.replace("/chat/" + agentId);
+      if (agentId) router.replace("/chat/" + agentId);
       return;
     }
+    if (!agentId) return;
     const remember = () => {
       sessionStorage.setItem("melon:last-agent", agentId);
       sessionStorage.setItem("melon:view:" + agentId, location.pathname + location.hash);
@@ -169,7 +169,7 @@ export function ChatWorkspace({ agents, active, id, busy, restore, title, schedu
         if (event.target instanceof Element && event.target.closest("a")) drawer.current?.close();
       }}>
       <div className={s.heading}>
-        {!rail && <><h2>Chats</h2>
+        {!rail && <><h2>Agents and chats</h2>
           <button aria-label="Search chats" ref={searchButton} aria-expanded={searchOpen}
             title="Search chats (⌘K / Ctrl+K)" onClick={searchOpen ? closeSearch : focusSearch}>
             <Search size={15} />
@@ -189,9 +189,12 @@ export function ChatWorkspace({ agents, active, id, busy, restore, title, schedu
         </label>}
       <nav className={s.groups} aria-label="Agents and chats">
         {agents.map(agent => <AgentGroup key={agent.id} agent={agent} active={active} id={id} busy={busy}
-          defaultOpen={agents.length <= 4} query={rail ? "" : needle} rail={rail} />)}
+          defaultOpen={false} query={rail ? "" : needle} rail={rail} />)}
         {needle && <p className={s.empty}>No matching chats</p>}
       </nav>
+      {active?.hasProviderTools && <a className={s.connections} href="#agent/connections" aria-label="Connections">
+        <Plug size={16} aria-hidden />{!rail && "Connections"}
+      </a>}
     </aside>
   );
   return <main className="chat-shell">

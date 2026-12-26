@@ -125,7 +125,10 @@ export function projectEve(
     for (const [name, tool] of Object.entries(options.specialistTools ?? {})) {
       const roleIds = roles.slice(1).map(role => role.id)
         .filter(id => !tool.roleIds || tool.roleIds.includes(id));
-      if (roleIds.length) add({ name, description: tool.description, schema: toolSchema(tool.inputSchema), roleIds });
+      if (roleIds.length) add({
+        name, description: tool.description, schema: toolSchema(tool.inputSchema), roleIds,
+        ...(tool.condition && { condition: tool.condition, conditional: true }),
+      });
     }
   }
   // Never run an authorization-dependent resolver on behalf of a catalog visitor.
@@ -157,6 +160,7 @@ export function projectEve(
       add({
         conditional: true,
         name: name === local ? slug : prefix + name,
+        ...(tool.condition && { condition: tool.condition }),
         description: tool.description,
         schema: toolSchema(tool.inputSchema),
         roleIds: [lead.id],
@@ -181,6 +185,19 @@ export function projectEve(
       info.tools.dynamic.some(({ slug }) => slug === "files"),
     delegation: roles.length > 1,
     capabilities: [...tools.values()],
+    // Resolve local declarations while the installation mount is known. A lead
+    // and a specialist may publish separate actions with the same local name.
+    ...(def.behaviors && { behaviors: def.behaviors.map(item => {
+      if (!item.tools) return item;
+      const keys = item.tools.flatMap(name => {
+        const matches = [name, prefix + name].filter(key => {
+          const tool = tools.get(key);
+          return tool && (!item.roleIds || item.roleIds.some(id => tool.roleIds?.includes(id)));
+        });
+        return matches.length || tools.has(name) ? matches : [name];
+      });
+      return { ...item, tools: [...new Set(keys)] };
+    }) }),
     model: options.models?.lead ?? info.agent.model.id ?? def.model,
     skills: info.skills.static.map((s) => s.name),
   };

@@ -1,5 +1,5 @@
 import type { HookContext } from "eve/hooks";
-import type { Agent, AgentStatus, ResultTable, Assignment, ChannelConversation, ToolInspection } from "@melon/agent-contract";
+import type { Agent, AgentStatus, WorkspaceResource, ResultTable, Assignment, ChannelConversation, ToolInspection } from "@melon/agent-contract";
 import type { AuthFn } from "eve/channels/auth";
 
 export type Query = (statement: string, args?: (string | number)[]) => Promise<Record<string, unknown>[]>;
@@ -24,6 +24,7 @@ export type KnowledgeSource = {
   document?: { file: string; maxLength: number };
   id: string;
   label: string;
+  audience?: string;
   access(caller: KnowledgeCaller): "read" | "write" | null;
   // Resolve only after authorization. Snapshots can never accept local edits.
   open(): KnowledgeStorage | Promise<KnowledgeStorage>;
@@ -34,7 +35,26 @@ type KnowledgeStorage =
 
 export type ResolveConversation = (agent: string, session: string) => Promise<string | undefined>;
 
+export type ResourceReader = WorkspaceResource & {
+  available?: () => boolean;
+  read: (resolve?: ResolveConversation) => Promise<ResultTable>;
+};
+
+export function workspaceResources(entries?: readonly ResourceReader[]): WorkspaceResource[] | undefined {
+  const seen = new Set<string>();
+  return entries?.flatMap(({ id, name, audience, actions, storage, highlights, available }) => {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || seen.has(id)) throw Error("Invalid workspace resource");
+    seen.add(id);
+    return available && !available() ? [] : [{ id, name, audience, actions, storage, highlights }];
+  });
+}
+
 export type Installation = {
+  /** Build options affect the composed Eve host. Chat removal stays mount-specific. */
+  build?: { workflow?: boolean; externalDependencies?: string[] };
+  allowChatRemoval?: boolean;
+  resources?: readonly ResourceReader[];
+  skillBundles?: Agent["definition"]["skillBundles"];
   /** Live service tools available to the authenticated dashboard operator only. */
   connections?: NonNullable<Agent["providerTools"]>;
   agent: Agent;

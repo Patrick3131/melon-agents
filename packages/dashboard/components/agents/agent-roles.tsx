@@ -1,17 +1,34 @@
 import type { AgentRole, Capability, Definition, FieldSchema } from "@melon/agent-contract";
 import { Markdown } from "../markdown";
 
-export function toolLabel(name: string, tools: readonly { name: string }[]) {
-  const local = name.split("__").at(-1)!;
-  // A combined catalog may contain the same tool from multiple mounts.
-  return tools.some(tool => tool.name !== name && tool.name.split("__").at(-1) === local)
-    ? name : local;
+// A display name may be reused by separately mounted lead and specialist
+// actions. Qualify those titles with a caller, keeping the key for navigation.
+export function actionLabels(tools: RoleTool[], roles: AgentRole[] = []) {
+  const title = (tool: RoleTool) => {
+    const label = tool.label ?? tool.name.split("__").at(-1)!.replace(/[-_]/g, " ");
+    return label.replace(/^./, c => c.toUpperCase());
+  };
+  const labels = new Map<string, number>();
+  for (const tool of tools) labels.set(title(tool), (labels.get(title(tool)) ?? 0) + 1);
+  const scope = (tool: RoleTool) => roles.filter(r => tool.roleIds?.includes(r.id))
+    .map(r => r.kind === "lead" ? "Lead" : r.name).join(", ");
+  return (tool: RoleTool) => {
+    const label = title(tool);
+    if (labels.get(label) === 1) return label;
+    const actors = scope(tool);
+    const ambiguous = tools.some(t => t !== tool && title(t) === label && scope(t) === actors);
+    return label + " · " + (actors && !ambiguous ? actors : toolKey(tool));
+  };
 }
 
-export function toolsForRole(tools: Capability[], id?: string) {
+// Keep the public catalog key when a role has a different runtime name.
+export type RoleTool = Capability & { catalogKey?: string };
+export function toolKey(tool: RoleTool) { return tool.catalogKey ?? tool.name; }
+
+export function toolsForRole(tools: Capability[], id?: string): RoleTool[] {
   if (id === undefined) return tools;
   return tools.filter((t) => t.roleIds?.includes(id)).map((tool) =>
-    tool.byRole?.[id] ? { ...tool, ...tool.byRole[id] } : tool,
+    tool.byRole?.[id] ? { ...tool, ...tool.byRole[id], catalogKey: tool.name } : tool,
   );
 }
 
@@ -42,17 +59,28 @@ export function behaviorsForRole(def: Definition, id?: string) {
 }
 
 export function behaviorsForTool(def: Definition, name: string, id?: string) {
-  const local = name.split("__").at(-1)!;
-  // A local reference cannot distinguish two installations with the same tool.
-  if ((def.capabilities ?? []).filter(t => t.name.split("__").at(-1) === local).length > 1) return [];
-  return behaviorsForRole(def, id).filter(row => row.tools?.includes(local));
+  return behaviorsForRole(def, id).filter(row => row.tools?.includes(name));
+}
+
+export function registeredCounts(def: Definition, id?: string) {
+  if (def.catalogNotice) return;
+  const keys = new Set(toolsForRole(def.capabilities ?? [], id).filter(tool => !tool.service).map(toolKey));
+  const names = new Set(skillsForRole(def, id).map(bundle => bundle.name));
+  if (id === undefined) for (const name of def.skills ?? []) names.add(name);
+  return { tools: keys.size, skills: names.size };
+}
+
+export function countLabel(def: Definition, id?: string) {
+  const count = registeredCounts(def, id);
+  return count ? count.tools + (count.tools === 1 ? " tool" : " tools") + " · " +
+    count.skills + (count.skills === 1 ? " skill" : " skills") : "Catalog unavailable";
 }
 
 export function rolePanels(def: Definition, role: AgentRole) {
   const tools = toolsForRole(def.capabilities ?? [], role.id);
   return [
     "Instructions",
-    ...(behaviorsForRole(def, role.id).length ? ["System"] : []),
+    ...(behaviorsForRole(def, role.id).length ? ["How it works"] : []),
     ...(accessForRole(def, role.id).length ? ["Access"] : []),
     ...(def.hasProviderTools || tools.length ? ["Tools"] : []),
     ...(skillsForRole(def, role.id).length ? ["Skills"] : []),

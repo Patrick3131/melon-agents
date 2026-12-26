@@ -1,26 +1,8 @@
-.link, .heading, .heading label, .system dd {
+.heading, .heading label, .system dd {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.link {
-  padding: 10px 12px;
-  min-width: 0;
-  background: var(--soft);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  text-align: left;
-  font-size: 13px;
-  font-weight: 550;
-}
-.link svg { flex: none; color: var(--accent); }
-.link small {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-.link:hover { background: var(--tint); }
 .system {
   font-size: 14px;
   line-height: 1.55;
@@ -110,8 +92,6 @@
 .filters button[aria-pressed="true"] { color: var(--accent); background: var(--tint); border-color: var(--accent); }
 .filters button:hover { text-decoration: none; background: var(--soft); }
 @container (max-width: 32rem) {
-  .link small { display: none; }
-  .link svg:last-child { margin-left: auto; }
   .system article { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .heading label, .heading input { width: 100%; }
   .system dl.execution > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -126,3 +106,8 @@
   border-radius: 6px;
 }
 .system pre code { color: var(--ink); }
+
+@media (pointer: coarse) {
+  .system :is(summary, button, a) { min-height: 44px; display: inline-flex; align-items: center; }
+  .system summary { display: list-item; padding-block: 10px; }
+}

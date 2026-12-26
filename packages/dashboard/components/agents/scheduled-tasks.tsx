@@ -14,7 +14,11 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } 
 import styles from "./scheduled-tasks.module.css";
 
 function RunFindings({ agent, run }: { agent: Definition; run: ScheduleRun }) {
-  const { data } = useChatRead<ResultTable[]>(["results", agent.id], resultsPath(agent.id), { staleTime: 30000 });
+  const resource = agent.resources?.find(r => r.highlights);
+  const { data } = useChatRead<ResultTable[]>(
+    resource ? ["results", agent.id, resource.id] : ["results", agent.id], resultsPath(agent.id, resource?.id),
+    { staleTime: 30000, enabled: !agent.resources || !!resource },
+  );
   const items = data?.flatMap(table => table.items?.filter(item =>
     item.contributors.some(c => c.conversationId === run.conversationId && (!run.turnId || c.turnId === run.turnId))
   ) ?? []);

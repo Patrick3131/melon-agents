@@ -150,6 +150,14 @@ npm run verify:agent -- ad-destination-audit
 
 Use the native Eve schedule handler for the installation clock and `to(slack).send` with a stable occurrence key for digest delivery. The host checks for due work and commits deterministic observations before requesting a model turn. Quiet checks start no conversation. Keep the pending record until Eve accepts the handoff so restart recovery can reuse saved evidence. Eve owns the resulting session, thread and reply. A separate dynamic prompt schedule would bypass the collection and quiet-check decision. See the [clock tests](../agents/competitor-ad-monitor/tests/monitor.test.ts).
 
+## Shared services and independent work
+
+Use [mcpService](../packages/agent-runtime/sessions/mcp-service.ts) for stateless Streamable HTTP services. The installation supplies the resource URL, an external grant file, the operation list, operator setup instructions and a session-to-caller mapping. The runtime binds one unexpired grant to the resource, mount, authenticator and principal. A job, review or consultation needs its own identity. The runtime rechecks the grant when Eve requests a token. Dashboard discovery only lists permitted actions under the dashboard grant. Optionally register named caller contexts for grant status. A configured job or consultation has a matching local grant. No remote check or account disclosure occurs for those contexts. A missing grant, failed discovery and a successful connection with no permitted actions are separate states.
+
+For independent jobs, [workspaceJobs](../packages/agent-runtime/tools/workspace-jobs.ts) publishes the scheduling action. [registerWorkspaceJobs](../apps/backend/src/scheduled-tools.ts) binds the schedule, clock and dashboard adapter to one mount. Register its definition, clock and tool as the three static Eve entry points. The installation supplies session access, task guidance and timezone. Jobs can start a fresh session or resume a dashboard chat for the same agent.
+
+For a peer conversation, the caller authorizes the operation and projects the question into the context it can share. [callPeer](../packages/agent-runtime/sessions/peer-client.ts) routes the message to a local Eve A2A endpoint. A returned result reference binds to the destination and calling session. Follow-ups with that reference retain the task context even when another question has occupied the same lane. New questions start independently.
+
 ## Delegated conversations
 
 Opt in per installation with `delegation: { authenticate, scheduleDescription }`. Return null for credentials this installation does not accept. Use a stable principal and authorize it in the agent's resolvers. The optional schedule description appears only with a ready scheduler and registered schedule tool. Discovery filters installations per request and binds Eve identity to the installation so agents can share a verifier.

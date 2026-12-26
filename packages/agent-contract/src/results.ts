@@ -1,3 +1,13 @@
+/** Safe dashboard metadata. Readers and storage paths stay in the host. */
+export interface WorkspaceResource {
+  id: string;
+  name: string;
+  audience: string;
+  actions: string;
+  storage: string;
+  highlights?: boolean;
+}
+
 export type ResultCell = string | number | boolean | null | { label: string; href: string };
 export interface ResultColumn {
   id: string;

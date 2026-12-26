@@ -18,6 +18,7 @@ export type Collection = {
 export async function collections(
   sources: readonly KnowledgeSource[] = [],
   caller: KnowledgeCaller,
+  indexOnly = false,
 ): Promise<Collection[]> {
   const ids = new Set<string>();
   const visible: Collection[] = [];
@@ -28,6 +29,11 @@ export async function collections(
     ids.add(id);
     const access = source.access(caller);
     if (access !== "read" && access !== "write") continue;
+    if (indexOnly) {
+      // The grant is known. Effective editability also requires an open local mount.
+      visible.push({ id, label, writable: false });
+      continue;
+    }
     try {
       const storage = await source.open();
       if (!isAbsolute(storage.root)) throw Error("Absolute directory required");

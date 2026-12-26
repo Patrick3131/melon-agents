@@ -2,14 +2,15 @@
 
 import { ChatLoading } from "./chat-loading";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useTranscript, type Transcript } from "./chat-queries";
+import { useChatRead, useTranscript, type Transcript } from "./chat-queries";
 import { useConversationEvents } from "./use-conversation-events";
 import { ToolRow } from "../../compact/tool-activity";
 import { Markdown } from "../markdown";
 import { ChannelActivity, UsageHint } from "./activity-inspector";
-import type { Definition } from "@melon/agent-contract";
+import type { Definition, ResultTable } from "@melon/agent-contract";
 import {
   ChevronRight,
   ExternalLink,
@@ -20,14 +21,15 @@ import { Button } from "../ui/button";
 import styles from "./conversation-footer.module.css";
 import { Documents } from "../workspace/documents";
 import { api } from "../../lib/api";
-import { stamp, turnText } from "../../lib/history";
+import { stamp, turnText, type RunSummary } from "../../lib/history";
 import type { AgentView } from "../../views";
 import { ScheduleChat } from "./schedule-chat";
 import { ScheduledTasks } from "../agents/scheduled-tasks";
 import { ChatAgentDetail } from "../agents/definition-detail";
 import { ChatWorkspace } from "./chat-workspace";
-import { chatTitle } from "../../lib/chat-navigation";
+import { chatTitle, recentTime } from "../../lib/chat-navigation";
 import { ChatResults } from "./chat-results";
+import { resultsPath } from "./result-item";
 import { ChatSurface } from "./chat";
 import { ChatComposer } from "./chat-composer";
 import { RunResults } from "../runs/run-results";
@@ -49,7 +51,7 @@ export function Conversation(props: Props & { query: ReturnType<typeof useTransc
   const data = query.data;
   const runs = Array.isArray(data) ? data : undefined;
   const channel = !Array.isArray(data) ? data : undefined;
-  const agentId = id ? channel?.agentId ?? runs?.[0]?.agentId : initial ?? choices[0]?.id;
+  const agentId = id ? channel?.agentId ?? runs?.[0]?.agentId : initial ?? (choices.length === 1 ? choices[0].id : undefined);
   const agent = choices.find(d => d.id === agentId);
   const busy = channel?.busy ?? !!runs?.some(t => t.status === "running" || t.status === "queued");
   const status = (query.error as { status?: number } | null)?.status;
@@ -59,7 +61,17 @@ export function Conversation(props: Props & { query: ReturnType<typeof useTransc
     : "Chat unavailable. Check access and reopen.";
   return (
     <ChatWorkspace schedulesHref={props.definitions.some(d => d.scheduling) ? "/schedules" : undefined} title={title} agents={choices} active={agent} id={id} restore={!id && !initial} busy={busy}>
-      {id && !data && !query.error ? (
+      {!id && !initial && !agent ? (
+        <section className="chat-choose">
+          <h1>{choices.length ? "Choose an agent" : "No conversations available"}</h1>
+          {choices.map(choice => <Link key={choice.id} href={"/chat/" + encodeURIComponent(choice.id)}>
+            <span><strong>{choice.name}</strong>
+              {choice.channelOnly && !choice.dashboardChat ? choice.description : starter(choice)}
+            </span>
+            <ChevronRight size={17} aria-hidden />
+          </Link>)}
+        </section>
+      ) : id && !data && !query.error ? (
         <ChatLoading>{query.isPaused ? "Waiting for connection…" : query.failureCount ? "Reconnecting…" : "Opening chat…"}</ChatLoading>
       ) : !agent || (id && !data) ? (
         <p role="status">
@@ -71,6 +83,52 @@ export function Conversation(props: Props & { query: ReturnType<typeof useTransc
       )}
     </ChatWorkspace>
   );
+}
+
+// Highlight only an explicitly advertised local collection. Never fetch unrelated reports on login.
+function RecentWork({ agent }: { agent: Definition }) {
+  const resource = agent.resources?.find(r => r.highlights);
+  const { data } = useChatRead<ResultTable[]>(
+    ["results", agent.id, resource?.id], resultsPath(agent.id, resource?.id),
+    { enabled: !!resource },
+  );
+  const item = data?.find(t => t.id === resource?.id)?.items?.[0];
+  return <>
+    {resource && item && <section className="chat-highlight">
+      <div><strong>{resource.name}</strong><a className="result-link" href="#workspace">Open workspace</a></div>
+      <a href={"#workspace/results/" + encodeURIComponent(item.id)}>
+        <span>{item.title}<small>{resource.audience}</small></span><ChevronRight size={16} aria-hidden />
+      </a>
+    </section>}
+    <div className="chat-mobile-history"><RecentRuns agent={agent} compact /></div>
+  </>;
+}
+
+function RecentRuns({ agent, compact }: { agent: Definition; compact?: boolean }) {
+  const { data, error, refetch } = useChatRead<RunSummary[]>(
+    ["chats", agent.id], "conversations?agent=" + encodeURIComponent(agent.id),
+  );
+  if (error) return <button className="result-link" onClick={() => void refetch()}>Retry loading chats</button>;
+  if (!data) return <ChatLoading inline>Loading chats…</ChatLoading>;
+  const rows = data.filter(row => row.agentId === agent.id);
+  if (!rows.length) return compact ? null : <p className="chat-intro">No recent activity yet.</p>;
+  return <section className="chat-recents">
+    <h3>{compact ? "Recent chats" : "Recent activity"}</h3>
+    {rows.slice(0, compact ? 3 : 20).map(row =>
+      <a key={row.id} href={"/s/" + encodeURIComponent(row.conversationId ?? row.id) + (compact ? "" : "#activity")}>
+        <span>{chatTitle(row.subject || row.label || agent.name)}</span>
+        <small>{row.scheduled ? "Scheduled · " : ""}{row.status || recentTime(row.createdAt, Date.now())}</small>
+        <ChevronRight size={15} aria-hidden />
+      </a>
+    )}
+  </section>;
+}
+
+function starter(agent: Definition) {
+  const example = agent.example;
+  const field = agent.conversation?.field;
+  const input = field && example && typeof example === "object" && !Array.isArray(example) ? example[field] : null;
+  return agent.channelOnly?.examples[0] || (typeof input === "string" && input.trim()) || "What can you help me with? Give me one example.";
 }
 
 function ConversationPane({ id, title, definitions, views, agent, data, busy, delayed }: Props & {
@@ -118,12 +176,12 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
   const shared = {
     agentOverview: <ChatAgentDetail def={agent} defs={definitions} />,
     schedules: agent.scheduling && <ScheduledTasks key={agent.id} agents={[agent]} inChat conversationId={id} />,
-    results: agent.hasResults && <ChatResults agent={agent.id} inChat />,
-    filesLabel: "Workspace",
-    files: agent.workspace && (agent.sharedWorkspace || (id && !inspection)) && (
-      <Documents agent={agent.id} run={agent.sharedWorkspace ? undefined : id}
-        scope="conversation" />
-    ),
+    recentWork: !id && <RecentWork agent={agent} />,
+    activity: !id && <RecentRuns agent={agent} />,
+    workspace: agent.workspace && (agent.sharedWorkspace || (id && !inspection))
+      ? (fragment: string) => <Documents agent={agent.id} run={agent.sharedWorkspace ? undefined : id}
+          scope="conversation" fragment={fragment} />
+      : agent.hasResults ? (fragment: string) => <ChatResults agent={agent.id} inChat target={fragment.split("/")[2]} /> : undefined,
   };
   async function sendMessage(text: string, scheduleMode?: "continue" | "new", steer=false, key?:string) {
     if (key || retry.current?.text !== text) retry.current = { text, id: key ?? crypto.randomUUID() };
@@ -242,7 +300,7 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         status="idle"
         composer={agent.dashboardChat ? (
           <ChatComposer acceptRecord name={agent.name} status="idle" draftKey={"melon:draft:" + agent.id + ":new"}
-            placeholder={agent.channelOnly?.examples[0] ?? "Send a message"} send={text => sendMessage(text)} />
+            starter={starter(agent)} send={text => sendMessage(text)} />
         ) : <p className="chat-intro">Start or continue a thread in {agent.channelOnly?.channel}. Select a conversation to review its messages and activity.</p>}
       >{null}</ChatSurface>
     );
@@ -264,7 +322,7 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
       status={busy ? "busy" : "idle"}
       {...shared}
       activity={
-        last && (
+        !id ? shared.activity : last && (
           <>
             {id && last.conversationId && (
               <ChannelActivity id={id} optional />
@@ -295,6 +353,7 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
           <ChatComposer
             draftKey={"melon:draft:" + agent.id + ":" + (id ?? "new")}
             name={agent.name}
+            starter={id ? undefined : starter(agent)}
             placeholder={id ? undefined : placeholder}
             error={failure}
             status={busy ? "busy" : "idle"}

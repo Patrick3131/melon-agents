@@ -67,3 +67,11 @@
   padding: 8px 10px; margin-top: 4px; border-top: 1px solid var(--border);
 }
 .chats summary:hover { color: var(--accent); }
+
+.connections { display:flex; align-items:center; gap:9px; color:var(--muted); padding:12px 8px; border-top:1px solid var(--border); }
+.connections:hover { color:var(--accent); }
+@media (max-width:900px) {
+  .agent, .agent a:first-of-type, .new, .sidebar button, .menu { min-height:44px; }
+  .menu { top:3px; min-width:44px; left:2px; }
+  .search input { font-size:16px; }
+}

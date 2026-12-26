@@ -13,6 +13,9 @@ export function stageApp(root: string, app: string, entries: Installation[]) {
   }
   for (const file of ["package.json", "tsconfig.json", "agent", "evals", "src"])
     cpSync(join(root, file), join(app, file), { recursive: true });
+  if (entries.some(entry => entry.build?.workflow)) {
+    stage(join(root, "scripts/workflow-tool.template"), "agent/tools/workflow.ts");
+  }
   for (const { agent } of entries) {
     // Both workspace links and installed packages expose their root definition.
     const definition = import.meta.resolve("@melon/" + agent.definition.id + "/definition");

@@ -1,9 +1,10 @@
+import { documentRoot } from "@melon/agent-runtime/document-root";
 import type { Collection } from "./knowledge";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import type { ReadWriteFs } from "just-bash";
 import { storage } from "../config";
 
@@ -58,15 +59,7 @@ export function directoryFor({
   agent,
   audience,
 }: Pick<DocumentGrant, "agent" | "audience">) {
-  const key = createHash("sha256")
-    .update(JSON.stringify([agent, audience]))
-    .digest("hex");
-  return resolve(
-    storage.directory,
-    "documents",
-    storage.postgres ? "postgres" : "local",
-    key,
-  );
+  return documentRoot(storage.directory, storage.postgres ? "postgres" : "local", agent, audience);
 }
 
 function parse<T>(schema: z.ZodType<T>, value: unknown) {

@@ -299,3 +299,23 @@ test("model overrides use local Eve names even when the dashboard role ID differ
   assert.equal(def.roles?.find(role => role.id === "brand")?.model, "brand-model");
   assert.equal(projectEve(agent.definition, { ...agent.eve, models: { subagents: {} } }, info()).roles?.[1].model, undefined);
 });
+
+test("behavior links bind the current installation and role even if lead and specialist actions share a local name", () => {
+  const behavior = { kind: "script" as const, trigger: "On request", source: "fixture.ts", name: "Write",
+    description: "", tools: ["publish"] };
+  const input = { "~standard": { jsonSchema: { input: () => ({}) } } };
+  const tool = { description: "Publish", inputSchema: input, condition: "Requires an assignment." };
+  const projected = projectEve({
+    ...agent.definition,
+    behaviors: [
+      { ...behavior, id: "a", roleIds: ["coordinator"] },
+      { ...behavior, id: "b", roleIds: ["brand_research"] },
+      { ...behavior, id: "c", roleIds: ["coordinator", "brand_research"] },
+      { ...behavior, id: "d", roleIds: ["unknown"] },
+    ],
+  }, {
+    mount: "partner", specialistTools: { publish: tool }, dynamicTools: { publish: { publish: tool } },
+  }, info(["partner__publish"]));
+  assert.deepEqual(projected.behaviors?.map(b => b.tools), [["partner__publish"], ["publish"], ["publish", "partner__publish"], []]);
+  assert.equal(projected.capabilities?.find(t => t.name === "publish")?.condition, tool.condition);
+});

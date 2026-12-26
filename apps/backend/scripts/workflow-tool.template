@@ -1,0 +1,10 @@
+import { workflow } from "eve/tools/workflow";
+import { mountedName } from "@melon/agent-contract/eve";
+import { installations } from "../../src/installation";
+
+// Leave mounted tasks directly resumable by the calling agent.
+const exclude = installations.flatMap(({ agent }) => {
+  const mount = agent.eve?.mount;
+  return mount ? Object.keys(agent.eve?.subagents ?? {}).map(name => mountedName(mount, name)) : [];
+});
+export default workflow({ mode: "execute", tools: true, exclude });

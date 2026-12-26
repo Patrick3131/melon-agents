@@ -69,8 +69,8 @@ export interface Agent {
     models?: AgentModels;
     lead?: Partial<Omit<AgentRole, "kind">>;
     /** Public descriptions keyed by Eve resolver slug, then by tool name. */
-    dynamicTools?: Record<string, Record<string, { description: string; inputSchema: unknown }>>;
-    specialistTools?: Record<string, { description: string; inputSchema: unknown; roleIds?: string[] }>;
+    dynamicTools?: Record<string, Record<string, { description: string; condition?: string; inputSchema: unknown }>>;
+    specialistTools?: Record<string, { description: string; condition?: string; inputSchema: unknown; roleIds?: string[] }>;
     subagents?: Record<string, Partial<Omit<AgentRole, "kind">>>;
   };
   previousVersion?(version: string): Agent | undefined;

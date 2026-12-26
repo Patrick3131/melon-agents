@@ -45,11 +45,11 @@ export const behaviors: AgentBehavior[] = [{
 }];
 ```
 
-- Import the list into `definition.ts` and pass it as `meta: { behaviors, ... }`. Keep IDs stable for links like `/agents/<id>#system/export`.
+- Import the list into `definition.ts` and pass it as `meta: { behaviors, ... }`. Keep IDs stable for links like `/agents/<id>#how-it-works/export`.
 - Use `script`, `check`, `hook`, `automation`, `integration`, `storage` or `handoff`. Describe the trigger, input, consequence and any limits or exceptions. Skip generic runtime primitives.
 - Link local tool names before the mount prefix, affected role IDs and other behavior IDs via `related`. The dashboard shows links in both directions. Omit roles for a system-wide action. Relationships do not prescribe an execution order.
 - Use package-relative source labels. To show a script's contents, set `skill` to an existing public bundle name and `source` to its file key. Use `instructions` for reviewed static guidance. Never publish credentials, session data or private workspace files.
-- Keep this list current when behavior changes. New scripts and checks require registration. The System tab also reads declared run phases, concurrency and runtime schedules. The Schedules tab shows configured tasks.
+- Keep this list current when behavior changes. New scripts and checks require registration. In a chat, **Agent → How it works** also shows declared run phases, concurrency and runtime schedules. Open **Activity → Schedules** for configured tasks.
 
 ## Chats
 
@@ -95,6 +95,8 @@ A result provider can publish an optional audience and one item per row in the s
 
 With recipients configured, **Ask about this** opens a draft for the last contributor. The operator can change agents, start a new linked chat, continue an accessible conversation or remove the reference. The question and selection stay together in tab storage. The dashboard re-reads the collection before sending. Only the typed message and optional collection name and item ID go to the recipient. The receiving agent needs read access to that collection.
 
-An installation can register a workspace schedule adapter and audience alongside an owner reminder adapter. Scope them separately. Dashboard mutations use the selected collection, name and immutable schedule ID. A run can link a contributing turn to its exact result. Runtime clocks stay in **System → Runtime settings**.
+An installation can register a workspace schedule adapter and audience alongside an owner reminder adapter. Scope them separately. Dashboard mutations use the selected collection, name and immutable schedule ID. A run can link a contributing turn to its exact result. Runtime clocks stay in **Agent → How it works → Runtime settings**.
+
+In a chat, **Agent** shows counts of registered tools and published skills, with a breakdown by role. Connected actions appear separately under **Connections**, since access can vary by session.
 
 Use the installation’s connections callback for operator-only live discovery. Supply display-safe service names, operation descriptions, inputs and role IDs. The workbench keeps these out of the public catalog. The connection authenticates again at execution.

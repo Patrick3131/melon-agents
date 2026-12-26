@@ -1,5 +1,10 @@
 export function chatTitle(text: string) {
-  return text.replace(/\s+Record ID: [a-f0-9-]{36}(?:\s+Section: [a-z-]+)?$/i, "").replace(/\[([^\]]+)\]\([^)]*(?:\)|$)/g, "$1")
+  // Linked messages end in a collection reference. Rail subjects may have already
+  // collapsed the line break or truncated the UUID. Never change the message.
+  return text
+    .replace(/\n\n[^\n]{1,120} ID: [a-fA-F0-9]{8}-[a-fA-F0-9-]{1,27}(?:\nSection: [a-z-]+)?$/, "")
+    .replace(/\s+\p{Lu}[\p{L}\d-]*(?: [\p{Ll}\d-]+){0,3} ID: [a-fA-F0-9]{8}-[a-fA-F0-9-]{1,27}(?: Section: [a-z-]+)?$/u, "")
+    .replace(/\[([^\]]+)\]\([^)]*(?:\)|$)/g, "$1")
     .replace(/<https?:\/\/[^|>]+\|([^>]+)>/g, "$1")
     .replace(/\*\*|__|`/g, "").replace(/@@+/g, "@").replace(/\s+/g, " ").trim();
 }
@@ -24,4 +29,9 @@ export function chatPath(path: string | null, agents: string[]) {
 // Record links may select an opaque UUID, never supply message text or send a turn.
 export function recordFromHash(hash: string) {
   return /^#conversation\/record\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(hash)?.[1];
+}
+
+// Two questions on the same finding may have different audiences and source threads.
+export function findingDraftKey(agent: string, table: string, item: string, recipient: string, conversation: string) {
+  return JSON.stringify(["result-draft", agent, table, item, recipient, conversation]);
 }

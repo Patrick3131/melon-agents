@@ -1,7 +1,10 @@
-import { defineSchedule, type ScheduleHandlerArgs, type ScheduleClient } from "eve/schedules";
-import type { sqlSchedules } from "@melon/agent-runtime/schedule-provider";
+import { defineSchedule, schedules, type ScheduleHandlerArgs, type ScheduleClient } from "eve/schedules";
+import { sqlSchedules } from "@melon/agent-runtime/schedule-provider";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { localEve } from "./config";
+import { workspaceSchedules } from "@melon/agent-runtime/workspace-schedules";
+import { scheduleAdapter } from "@melon/agent-runtime/schedule-adapter";
+import { localEve, workbenchMode } from "./config";
+import { sendWorkspaceWake } from "./scheduled-wake";
 import { sql } from "./store";
 
 // Eve's fixed cron context lacks the compiled session agent needed by
@@ -64,4 +67,38 @@ export async function linkWake(agent: string, conversation: string, occurrence: 
   );
   if (inserted.length && !delivery.startsWith("skipped:"))
     await sql("UPDATE melon_channel_sessions SET updated=$1 WHERE id=$2 AND agent=$3", [new Date().toISOString(), conversation, agent]);
+}
+
+// Eve still needs separate static schedule, clock and tool entrypoints. One
+// registration binds all three to the same agent, provider and access resolver.
+export function registerWorkspaceJobs(options: {
+  agent: string;
+  mount: string;
+  allow: Parameters<typeof workspaceSchedules>[0]["allow"];
+  instructions?: string;
+}) {
+  const { agent, mount, allow, instructions } = options;
+  const jobs = sqlSchedules(sql);
+  const id = mount + "-jobs";
+  const adapter = mount + "_jobs";
+  const definition = workspaceSchedules({
+    id, mount, clock: id + "-clock", adapter, provider: jobs.provider, allow,
+    async conversation(session) {
+      const [row] = await sql("SELECT id FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2 AND address='dashboard'", [agent, session.id]);
+      return typeof row?.id === "string" ? row.id : undefined;
+    },
+    deliver: input => sendWorkspaceWake({
+      ...input, agent,
+      task: instructions ? instructions + "\n" + input.task : input.task,
+    }),
+  });
+  const connect = () => schedules(definition);
+  return {
+    definition,
+    clock: scheduleClock({
+      agentId: agent, workspace: true, provider: jobs, connect,
+      enabled: () => workbenchMode() === "local",
+    }),
+    tool: scheduleAdapter(adapter, connect, jobs),
+  };
 }

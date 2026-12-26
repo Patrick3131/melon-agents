@@ -1,7 +1,7 @@
 import { Finding, resultsPath } from "./result-item";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChatLoading } from "./chat-loading";
-import type { ResultCell, ResultColumn, ResultTable } from "@melon/agent-contract";
+import type { ResultCell, ResultColumn, ResultTable, WorkspaceResource } from "@melon/agent-contract";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Table2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useChatRead } from "./chat-queries";
@@ -47,7 +47,7 @@ function ResultsTable({ table, children, agent, target, inChat }: {
     try { return JSON.parse(sessionStorage.getItem(key) ?? "null"); } catch { return; }
   });
   const [expanded, expand] = useState(target ?? saved?.expanded ?? "");
-  const [query, search] = useState(target ?? saved?.query ?? "");
+  const [query, search] = useState(saved?.query ?? "");
   const [page, go] = useState(saved?.page ?? 0);
   const [filter, setFilter] = useState(saved?.filter ?? "");
   const [sort, order] = useState(saved?.sort ?? { column: table.defaultSort?.column, direction: table.defaultSort?.direction === "asc" ? 1 : -1 });
@@ -81,6 +81,7 @@ function ResultsTable({ table, children, agent, target, inChat }: {
   const items = new Map(table.rows.map((row, i) => [row, table.items?.[i]]));
   const needle = query.trim().toLowerCase();
   const rows = table.rows.filter(row => {
+    if (target) return items.get(row)?.id === target;
     if (index >= 0) {
       const time = timestamp(label(row[index]));
       if (!(time >= from && time < until)) return false;
@@ -108,7 +109,7 @@ function ResultsTable({ table, children, agent, target, inChat }: {
     <>
       <div className={styles.controls}>
         {children}
-        {table.rows.length > 0 && <div className={styles.actions}>
+        {!target && table.rows.length > 0 && <div className={styles.actions}>
           <input type="search" aria-label={"Search " + table.name} placeholder="Search"
             value={query} onChange={event => { search(event.target.value); go(0); }} />
           {table.columns.some(isDate) && (
@@ -175,11 +176,11 @@ function ResultsTable({ table, children, agent, target, inChat }: {
   );
 }
 
-export function ChatResults({ agent, target, inChat }: { agent: string; target?: string; inChat?: boolean }) {
+export function ChatResults({ agent, target, inChat, resource }: { agent: string; resource?: WorkspaceResource; target?: string; inChat?: boolean }) {
   const client = useQueryClient();
   const [selected, select] = useState(() => client.getQueryData<string>(["selected-results", agent]) ?? "");
   const { data: tables, error, refetch } = useChatRead<ResultTable[]>(
-    ["results", agent], resultsPath(agent),
+    resource ? ["results", agent, resource.id] : ["results", agent], resultsPath(agent, resource?.id),
     { refetchInterval: 30000 },
   );
   const pointed = target && tables?.find(t => t.items?.some(i => encodeURIComponent(i.id) === target));
@@ -187,10 +188,15 @@ export function ChatResults({ agent, target, inChat }: { agent: string; target?:
   const focus = target && current?.items?.find(i => encodeURIComponent(i.id) === target)?.id;
   const tools = (
     <div className={styles.datasets}>
-      <span className={styles.scope} title="Shared across conversations">
+      {resource ? <details className={styles.access}>
+        <summary>{resource.name} · Who has access?</summary>
+        <strong>{resource.audience}</strong><p>{resource.actions}</p><small>{resource.storage}</small>
+      </details> : <span className={styles.scope} title="Shared across conversations">
         <Table2 size={15} aria-hidden /> {tables?.length === 1 && <strong>{current?.name}</strong>} {current?.audience ?? "Across conversations"}
-      </span>
-      {target && <a className="result-link" href="#workspace/results">{focus ? "Show all results" : "Result unavailable · View all"}</a>}
+      </span>}
+      {target && tables && <a className="result-link" href={resource ? "#workspace/data/" + resource.id : "#workspace/results"}>
+        {focus ? "View all" : "Item unavailable · View all"}
+      </a>}
       {!target && tables && tables.length > 1 && tables.map(table => (
         <button key={table.id} aria-pressed={table === current} onClick={() => { select(table.id); client.setQueryData(["selected-results", agent], table.id); }}>
           {table.name} · {table.rows.length}
@@ -200,14 +206,14 @@ export function ChatResults({ agent, target, inChat }: { agent: string; target?:
     </div>
   );
   return (
-    <section className={styles.results} aria-label="Results shared across conversations">
-      {current ? (
+    <section className={styles.results} aria-label={resource?.name ?? "Results shared across conversations"}>
+      {current && (!target || focus) ? (
         <ResultsTable agent={agent} table={current} target={focus} inChat={inChat} key={agent + current.id + target}>{tools}</ResultsTable>
       ) : (
         <>
           <div className={styles.controls}>{tools}</div>
-          {!tables && !error ? <ChatLoading>Loading results…</ChatLoading> :
-            <p role="status">{error ? "Couldn’t load results." : "No results saved yet."}</p>}
+          {target && tables ? null : !tables && !error ? <ChatLoading>Opening collection…</ChatLoading> :
+            <p role="status">{error ? "This collection is unavailable. Try again or open another collection." : "No results saved yet."}</p>}
         </>
       )}
     </section>

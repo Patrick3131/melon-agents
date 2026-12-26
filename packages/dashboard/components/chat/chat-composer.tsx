@@ -1,7 +1,7 @@
 "use client";
 import { FollowUps, followUp, type FollowUp } from "../../compact/follow-ups";
 import { ChatLoading } from "./chat-loading";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { recordFromHash } from "../../lib/chat-navigation";
 import { ArrowUp } from "lucide-react";
 
@@ -17,7 +17,9 @@ export function ChatComposer({
   draftKey: baseKey,
   acceptRecord,
   hint,
+  starter,
 }: {
+  starter?: string;
   name: string;
   status: string;
   error?: string;
@@ -44,7 +46,12 @@ export function ChatComposer({
   useEffect(() => { if (context) keepDraft(context); }, [context]);
   const thread = context ?? draftRecord;
   const draftKey = thread && baseKey ? baseKey + ":" + thread : baseKey;
+  const field = useRef<HTMLTextAreaElement>(null);
   const [message, setMessage] = useState("");
+  function edit(value: string) {
+    setMessage(value);
+    if (draftKey) sessionStorage.setItem(draftKey, value);
+  }
   useEffect(() => {
     if (draftKey) setMessage(sessionStorage.getItem(draftKey) ?? "");
   }, [draftKey]);
@@ -54,6 +61,7 @@ export function ChatComposer({
   const canSend =
     !pending && (status === "idle" || (queue && status === "busy"));
   return (
+    <>
     <form
       className="chat-composer"
       onSubmit={async (event) => {
@@ -105,6 +113,7 @@ export function ChatComposer({
         />
       )}
       <textarea
+        ref={field}
         aria-label={"Message " + name}
         placeholder={
           context
@@ -112,10 +121,7 @@ export function ChatComposer({
             : (placeholder ?? "Message " + name + "…")
         }
         value={message}
-        onChange={(event) => {
-          setMessage(event.target.value);
-          if (draftKey) sessionStorage.setItem(draftKey, event.target.value);
-        }}
+        onChange={event => edit(event.target.value)}
         onKeyDown={(event) => {
           if (
             event.key === "Enter" &&
@@ -159,5 +165,14 @@ export function ChatComposer({
       </div>
       {(failure || error) && <p role="alert">{failure || error}</p>}
     </form>
+    {starter && !thread && !message.trim() && !pending &&
+      <button className="chat-starter" type="button" onClick={() => {
+        edit(starter);
+        field.current?.focus();
+      }}>
+        <strong>Try an example</strong>
+        <span>{starter}</span>
+      </button>}
+    </>
   );
 }

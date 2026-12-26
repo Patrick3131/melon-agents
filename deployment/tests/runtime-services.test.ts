@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { mcpService } from "@melon/agent-runtime/mcp-service";
+import { callPeer } from "@melon/agent-runtime/peer-client";
+import type { Query } from "@melon/agent-runtime/host";
+
+test("discovery separates missing, ambiguous and connected grants with no permitted actions", async t => {
+  const temp = mkdtempSync(join(tmpdir(), "service-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const file = join(temp, "grants.json");
+  const resource = "https://library.invalid/mcp";
+  const caller = { mount: "reader", authenticator: "workbench-operator", principalId: "local-operator" };
+  const binding = { ...caller, resource, expiresAt: Date.now() + 60000, account: "Library", token: "fixture-token" };
+  const service = mcpService({
+    id: "books", name: "Books", description: "Search the catalog.", setup: "Connect a library.",
+    operations: ["books.find"], config: () => ({ file, resource }),
+  });
+  const worker = { id: "overnight", name: "Overnight", authenticator: "weekly-job", principalId: "job/reader" };
+  const catalog = () => service.catalog("reader", ["lead"], [worker])(new AbortController().signal);
+  const request = t.mock.method(globalThis, "fetch", async () => {
+    const event = JSON.stringify({ id: 1, result: { tools: [{ name: "books.delete", inputSchema: {} }] } });
+    return new Response("data: " + event + "\n\n", { headers: { "content-type": "text/event-stream" } });
+  });
+  writeFileSync(file, JSON.stringify([{ ...binding, expiresAt: 1 }]));
+  assert.equal((await catalog()).connections?.[0].status, "not-configured");
+  writeFileSync(file, JSON.stringify([binding, { ...binding, account: "Other" }]));
+  assert.equal(await service.connect(caller), null);
+  assert.equal((await catalog()).connections?.[0].status, "unavailable");
+  assert.equal(request.mock.callCount(), 0);
+  const job = { ...binding, authenticator: worker.authenticator, principalId: worker.principalId, account: "Job account" };
+  writeFileSync(file, JSON.stringify([binding, job, { ...job, token: "duplicate" }]));
+  const result = await catalog();
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(result.connections?.[0].contexts, [{ id: "overnight", name: "Overnight", status: "unavailable" }]);
+  assert.equal(result.connections?.[0].status, "connected");
+  assert.equal(result.connections?.[0].actions, 0);
+  assert.deepEqual(result.tools, []);
+  assert.doesNotMatch(JSON.stringify(result), /fixture-token|local-operator|library\.invalid|grants\.json|Job account|weekly-job|duplicate/);
+});
+
+test("peer references isolate destinations and an interrupted status subscription cancels only its task", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const sql: Query = async (statement, args) =>
+    db.prepare(statement.replace(/\$\d+/g, "?")).all(...(args ?? []));
+  const stop = new AbortController();
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(new URL(url).pathname, "/eve/v1/studio/a2a/editor");
+    const { method, params } = JSON.parse(String(init.body));
+    calls.push(method);
+    if (method === "SubscribeToTask") {
+      stop.abort();
+      throw stop.signal.reason;
+    }
+    if (method === "CancelTask") {
+      assert.equal(init.signal?.aborted, false);
+      assert.equal(params.id, "task-a");
+    }
+    return Response.json({ result: { id: "task-a", contextId: "editor-thread", status: { state: "TASK_STATE_WORKING" } } });
+  });
+  const client = {
+    sql, session: "chat", authorization: "Bearer fixture", endpoint: "editor", signal: stop.signal,
+  };
+  const first = await callPeer({
+    ...client, call: "first", messageId: "1", request: { kind: "ask", text: "Take a look?" },
+  });
+  if (!("resultId" in first)) assert.fail();
+  const follow = {
+    ...client, call: "follow", messageId: "2", request: { kind: "status" as const, resultId: first.resultId },
+  };
+  assert.equal((await callPeer({ ...follow, endpoint: "translator" })).status, "unknown result");
+  await assert.rejects(callPeer(follow), { name: "AbortError" });
+  assert.deepEqual(calls, ["SendMessage", "GetTask", "SubscribeToTask", "CancelTask"]);
+});

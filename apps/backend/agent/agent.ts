@@ -18,7 +18,10 @@ export default defineAgent({
   // Expose file tools only through the authenticated workspace resolver.
   defaultTools: false,
   // Local Eve evals otherwise try to parse the native zstd binary as JavaScript.
-  build: { externalDependencies: ["@mongodb-js/zstd"] },
+  build: { externalDependencies: [...new Set([
+    "@mongodb-js/zstd",
+    ...installations.flatMap(entry => entry.build?.externalDependencies ?? []),
+  ])] },
   experimental: {
     workflow: {
       world: storage.postgres ? "@workflow/world-postgres" : "local",

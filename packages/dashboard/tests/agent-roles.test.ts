@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { accessForRole, behaviorsForRole, behaviorsForTool, ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
+import { accessForRole, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -83,10 +83,15 @@ test("a role only shows its own scope and instructions, even if a sibling publis
 });
 
 test("tool labels keep colliding runtime names distinguishable", () => {
-  const tools = [{ name: "first__search" }, { name: "second__search" }, { name: "grep" }];
-  assert.equal(toolLabel("first__search", tools), "first__search");
-  assert.equal(toolLabel("first__search", tools.slice(0, 1)), "search");
-  assert.equal(toolLabel("grep", tools), "grep");
+  const tools = [
+    { name: "first__search", description: "", roleIds: ["editor"] },
+    { name: "search", label: "search", description: "", roleIds: ["translator"] },
+  ];
+  const label = actionLabels(tools, def.roles);
+  assert.equal(label(tools[0]), "Search · Editor");
+  assert.equal(label(tools[1]), "Search · Translator");
+  assert.equal(actionLabels(tools)(tools[0]), "Search · first__search");
+  assert.equal(actionLabels(tools.slice(0, 1))(tools[0]), "Search");
 });
 
 test("one workspace entry retains the correct Eve ID in each role", () => {
@@ -99,7 +104,7 @@ test("one workspace entry retains the correct Eve ID in each role", () => {
   const child = toolsForRole(tools, "translator");
   assert.equal(child[0].name, "example__read_file");
   assert.equal(child[0].description, "Read a file");
-  assert.equal(toolLabel(child[0].name, child), "read_file");
+  assert.equal(actionLabels(child)(child[0]), "Read file");
 });
 
 test("tool inputs explain required fields, choices and alternative identifiers", () => {
@@ -154,19 +159,41 @@ test("Access follows declared actor IDs independently of tools and role labels",
   assert.equal(tabHash("Access", editor), "#role/editor/access");
 });
 
-test("System links follow explicit behavior roles and unambiguous mounted tool names", () => {
-  const shared = { kind: "script" as const, id: "export", name: "Export", trigger: "On request",
-    description: "Exports the notes.", source: "export.ts", tools: ["publish"] };
-  const editor = { ...shared, id: "save", roleIds: ["editor"] };
-  const agent = { ...def, behaviors: [shared, editor], capabilities: [
-    { name: "notes__publish", description: "", roleIds: ["editor"] },
-  ] };
-  assert.deepEqual(behaviorsForRole(agent), [shared, editor]);
-  assert.deepEqual(behaviorsForRole(agent, "editor"), [editor]);
-  assert.ok(rolePanels(agent, def.roles![0]).includes("System"));
-  assert.ok(!rolePanels(agent, def.roles![1]).includes("System"));
-  assert.equal(tabHash("System", def.roles![0]), "#role/editor/system");
-  assert.deepEqual(behaviorsForTool(agent, "notes__publish", "editor"), [editor]);
-  agent.capabilities.push({ name: "archive__publish", description: "", roleIds: ["editor"] });
-  assert.deepEqual(behaviorsForTool(agent, "notes__publish"), []);
+test("behavior links use catalog keys for role variants and never infer identity by suffix", () => {
+  const agent: Definition = {
+    ...def,
+    behaviors: [{
+      kind: "script", id: "save", name: "Save", trigger: "On request", roleIds: ["editor"],
+      description: "Exports the notes.", source: "export.ts", tools: ["notes__publish"],
+    }],
+    capabilities: [
+      { name: "notes__publish", description: "", roleIds: ["editor"], byRole: { editor: { name: "alias" } } },
+      { name: "archive__publish", description: "", roleIds: ["editor"] },
+    ],
+  };
+  assert.deepEqual(behaviorsForRole(agent, "editor"), agent.behaviors);
+  assert.ok(rolePanels(agent, def.roles![0]).includes("How it works"));
+  assert.ok(!rolePanels(agent, def.roles![1]).includes("How it works"));
+  const [alias, other] = toolsForRole(agent.capabilities!, "editor");
+  assert.equal(alias.name, "alias");
+  assert.deepEqual(behaviorsForTool(agent, toolKey(alias), "editor"), agent.behaviors);
+  assert.deepEqual(behaviorsForTool(agent, toolKey(other)), []);
+  assert.deepEqual(behaviorsForTool(agent, "publish"), []);
+  assert.deepEqual(behaviorsForTool(agent, toolKey(alias), "translator"), []);
+});
+
+test("registered counts stay separate from live discovery and include specialist guidance once", () => {
+  const agent: Definition = {
+    ...def,
+    capabilities: [
+      ...def.capabilities!, { name: "service__check", description: "", service: "Live" },
+    ],
+    hasProviderTools: true, skills: ["archive", "translate"],
+    skillBundles: [{ name: "translate", description: "", files: {}, guides: { translator: "Guide" } }],
+  };
+  assert.deepEqual(registeredCounts(agent), { tools: 3, skills: 2 });
+  assert.deepEqual(registeredCounts(agent, "translator"), { tools: 1, skills: 1 });
+  assert.deepEqual(registeredCounts(agent, "editor"), { tools: 2, skills: 0 });
+  assert.deepEqual(registeredCounts({ ...def, capabilities: [] }), { tools: 0, skills: 0 });
+  assert.equal(registeredCounts({ ...agent, catalogNotice: "Catalog unavailable" }), undefined);
 });

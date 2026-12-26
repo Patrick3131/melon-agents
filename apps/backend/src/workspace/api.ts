@@ -1,3 +1,4 @@
+import { workspaceResources } from "@melon/agent-runtime/host";
 import { collections } from "./knowledge";
 import { workspaceGuides } from "./guides";
 import { z } from "zod";
@@ -35,18 +36,23 @@ export async function workspaceRequest(request: Request, agent: string) {
     const restricted = shared?.knowledge?.find(item => item.id === source)?.document;
     const doc = source === undefined ? shared?.document : undefined;
     if (!id && !write) {
+      const resources = mode === "local" ? workspaceResources(entry?.resources) : undefined;
       if (shared) {
         const { id, label } = shared;
-        const sources = await knowledge();
+        const indexOnly = !!resources?.length && params.get("index") === "1";
+        const sources = indexOnly
+          ? await collections(shared.knowledge, { kind: "dashboard", mode }, true)
+          : await knowledge();
         return json({
           viewer: "Dashboard",
           writable: true,
           sharedView: id,
           defaultFile: doc?.file, maxLength: doc?.maxLength,
           label: doc?.label, hint: doc?.hint,
-          results: mode === "local" && Boolean(entry?.results),
+          resources, results: mode === "local" && Boolean(entry?.results || resources?.length),
           views: [{ id, label }, ...sources.map(({ id, label, writable, revision, syncedAt, stale, unavailable }) =>
-            ({ id: "knowledge/" + id, label, writable, revision, syncedAt, stale, unavailable,
+            ({ id: "knowledge/" + id, label, writable: indexOnly ? undefined : writable, revision, syncedAt, stale, unavailable,
+              audience: shared.knowledge?.find(item => item.id === id)?.audience,
               document: shared.knowledge?.find(item => item.id === id)?.document }))],
         });
       }
@@ -57,7 +63,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       return json({
         viewer: "Dashboard",
         writable: true,
-        results: mode === "local" && Boolean(entry?.results),
+        resources, results: mode === "local" && Boolean(entry?.results || resources?.length),
         views: [
           ...runs.map((r) => ({
             id: r.id,

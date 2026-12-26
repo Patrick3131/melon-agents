@@ -1,5 +1,5 @@
 import { toolLabel } from "@melon/agent-runtime/inspection";
-import type { Installation } from "@melon/agent-runtime/host";
+import { workspaceResources, type Installation } from "@melon/agent-runtime/host";
 import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent, Definition } from "@melon/agent-contract";
@@ -68,6 +68,7 @@ export function catalogEntry(
       const label = toolLabel(tool.name, entry.agent.eve?.mount, entry.conversations?.toolLabels);
       return label ? { ...tool, label } : tool;
     }),
+    ...(entry.skillBundles && { skillBundles: entry.skillBundles }),
     ...(local && entry.connections && { hasProviderTools: true }),
     ...(entry.sharedWorkspace && { workspace: true, sharedWorkspace: true }),
     hasStatus: !!entry.status,
@@ -79,7 +80,8 @@ export function catalogEntry(
       : entry.workspaceSchedules ? { state: "ready" }
       : entry.scheduling?.state === "checks_only" ? (entry.status ? entry.scheduling : undefined)
       : entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
-    hasResults: local && !!entry.results,
+    hasResults: local && !!(entry.results || entry.resources?.length),
+    ...(local && { resources: workspaceResources(entry.resources) }),
     dashboardChat: local && !!entry.conversations?.dashboardChat,
   };
 }

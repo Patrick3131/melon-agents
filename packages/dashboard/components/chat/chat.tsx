@@ -17,6 +17,11 @@ import { useEveAgent } from "eve/react";
 import {
   ArrowDown,
   FolderOpen,
+  Activity,
+  Bot,
+  CalendarClock,
+  ChevronLeft,
+  FileDiff,
   Layers2,
   MessageSquare,
   Plus,
@@ -263,8 +268,8 @@ export function ChatSurface({
   composer,
   children,
   files,
-  filesLabel = "Files",
-  results,
+  workspace,
+  recentWork,
   schedules,
   agentOverview,
   changes,
@@ -278,8 +283,8 @@ export function ChatSurface({
   composer: ReactNode;
   children: ReactNode;
   files?: ReactNode;
-  filesLabel?: string;
-  results?: ReactNode;
+  workspace?: (fragment: string) => ReactNode;
+  recentWork?: ReactNode;
   schedules?: ReactNode;
   agentOverview?: ReactNode;
   changes?: ReactNode;
@@ -292,15 +297,20 @@ export function ChatSurface({
   const [historyFailed, setHistoryFailed] = useState(false);
   const [historyAttempt, retryHistory] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const [tab, setTab] = useState("conversation");
+  const [fragment, navigate] = useState("");
+  const [view, detail] = fragment.slice(1).split("/");
+  const hasActivity = !!(activity || changes || schedules);
+  const tab = (view === "workspace" && (workspace || files)) || (view === "activity" && hasActivity) ||
+    (view === "agent" && agentOverview) ? view : "conversation";
+  const currentWorkspace = useRef("#workspace");
   const [jump, setJump] = useState(false);
   const [openedFiles, showFiles] = useState(false);
   const transcript = useRef<HTMLDivElement>(null);
   const id = sessionId;
   const started = !!id;
   useEffect(() => {
-    if (tab === "files") showFiles(true);
-  }, [tab]);
+    if (tab === "workspace") { currentWorkspace.current = fragment; showFiles(true); }
+  }, [tab, fragment]);
   useEffect(() => {
     if (started || baseUrl || agentId) return;
     const controller = new AbortController();
@@ -331,33 +341,15 @@ export function ChatSurface({
     return () => controller.abort();
   }, [started, baseUrl, agentId, historyAttempt]);
   useLayoutEffect(() => {
-    function readTab() {
-      const hash = location.hash.slice(1).split("/")[0];
-      setTab(
-        (hash === "files" && files) ||
-          (hash === "results" && results) ||
-          (hash === "schedules" && schedules) ||
-          (hash === "agent" && agentOverview) ||
-          (hash === "activity" && activity) ||
-          (hash === "changes" && changes)
-          ? hash
-          : "conversation",
-      );
-    }
+    function readTab() { navigate(location.hash); }
     readTab();
     window.addEventListener("hashchange", readTab);
     return () => window.removeEventListener("hashchange", readTab);
-  }, [id, !!files, !!activity, !!changes, !!results, !!schedules, !!agentOverview]);
+  }, []);
   function selectTab(next: string) {
-    history.pushState(
-      history.state,
-      "",
-      location.pathname +
-        location.search +
-        (next === "conversation" ? "" : "#" + next),
-    );
-    setTab(next);
-    if (agentId) sessionStorage.setItem("melon:view:" + agentId, location.pathname + location.hash);
+    // Native fragments let the browser, sidebar and nested inspectors observe the same transition.
+    const dest = next === "workspace" && tab !== next ? currentWorkspace.current : "#" + next;
+    if (location.hash !== dest) location.hash = dest;
   }
   useLayoutEffect(() => {
     const panel = transcript.current;
@@ -457,52 +449,27 @@ export function ChatSurface({
               aria-pressed={tab === "conversation"}
               onClick={() => selectTab("conversation")}
             >
-              <MessageSquare size={15} />
+              <MessageSquare size={15} aria-hidden />
               Chat
             </button>
 
-            {results && (
-              <button aria-pressed={tab === "results"} onClick={() => selectTab("results")}>
-                Results
+            {(files || workspace) && (
+              <button aria-pressed={tab === "workspace"} onClick={() => selectTab("workspace")}>
+                <FolderOpen size={15} aria-hidden /> Workspace
               </button>
             )}
-            {changes && (
-              <button
-                aria-pressed={tab === "changes"}
-                onClick={() => selectTab("changes")}
-              >
-                Changes
-              </button>
-            )}
-            {files && (
-              <button
-                aria-pressed={tab === "files"}
-                onClick={() => selectTab("files")}
-              >
-                <FolderOpen size={15} />
-                {filesLabel}
-              </button>
-            )}
-            {activity && (
-              <button
-                aria-pressed={tab === "activity"}
-                onClick={() => selectTab("activity")}
-              >
-                Activity {activityLabel}
-              </button>
-            )}
-            {schedules && (
-              <button aria-pressed={tab === "schedules"} onClick={() => selectTab("schedules")}>
-                Schedules
+            {hasActivity && (
+              <button aria-pressed={tab === "activity"} onClick={() => selectTab("activity")}>
+                <Activity size={15} aria-hidden /> Activity {activityLabel}
               </button>
             )}
             {agentOverview && (
               <button aria-pressed={tab === "agent"} onClick={() => selectTab("agent")}>
-                Agent
+                <Bot size={15} aria-hidden /> Agent
               </button>
             )}
           </nav>
-          <div className="chat-content" data-view={tab}>
+          <div className="chat-content" data-view={tab === "workspace" && files ? "files" : tab}>
             {!started ? (
               <div className="chat-thread">
                 <div className="chat-start">
@@ -512,6 +479,7 @@ export function ChatSurface({
                     <p className="chat-intro">{recipient.description}</p>
                   </div>
                   {composer}
+                  {tab === "conversation" && recentWork}
                 </div>
               </div>
             ) : <div className="chat-thread">
@@ -547,24 +515,29 @@ export function ChatSurface({
                 {composer}
               </div>
             </div>}
-            {files && openedFiles && (
-              <div className="chat-scroll chat-files" hidden={tab !== "files"}>
-                {files}
+            {(workspace || files) && openedFiles && (
+              <div className="chat-scroll chat-files" hidden={tab !== "workspace"}>
+                {workspace?.(tab === "workspace" ? fragment : currentWorkspace.current) ?? files}
               </div>
             )}
-            {tab === "schedules" && <div className="chat-scroll">{schedules}</div>}
-            {tab === "results" && <div className="chat-scroll">{results}</div>}
             {tab === "agent" && (
               <div className="chat-scroll chat-agent-detail">{agentOverview}</div>
             )}
-            {tab === "changes" && (
-              <div className="chat-scroll">
-                <div className="chat-column">{changes}</div>
-              </div>
-            )}
             {tab === "activity" && (
-              <div className="chat-scroll">
-                <div className="chat-column">{activity}</div>
+              <div className="chat-scroll" key={detail}>
+                {detail === "schedules" && schedules ? <>
+                  <a className="chat-activity-back" href="#activity"><ChevronLeft size={16}/> Activity</a>
+                  {schedules}
+                </> : detail === "changes" && changes ? <>
+                  <a className="chat-activity-back" href="#activity"><ChevronLeft size={16}/> Activity</a>
+                  <div className="chat-column">{changes}</div>
+                </> : <div className="chat-column">
+                  {(schedules || changes) && <div className="chat-activity-links">
+                    {schedules && <a href="#activity/schedules"><CalendarClock size={16}/> Schedules</a>}
+                    {changes && <a href="#activity/changes"><FileDiff size={16}/> Changes</a>}
+                  </div>}
+                  {activity}
+                </div>}
               </div>
             )}
           </div>
