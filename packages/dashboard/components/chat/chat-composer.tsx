@@ -39,7 +39,11 @@ export function ChatComposer({
     return () => window.removeEventListener("hashchange", sync);
   }, [acceptRecord]);
   const context = acceptRecord ? record : undefined;
-  const draftKey = context && baseKey ? baseKey + ":" + context : baseKey;
+  // Removing a record from a draft must leave the ordinary chat draft untouched.
+  const [draftRecord, keepDraft] = useState<string>();
+  useEffect(() => { if (context) keepDraft(context); }, [context]);
+  const thread = context ?? draftRecord;
+  const draftKey = thread && baseKey ? baseKey + ":" + thread : baseKey;
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (draftKey) setMessage(sessionStorage.getItem(draftKey) ?? "");
@@ -65,6 +69,7 @@ export function ChatComposer({
           else await send(body);
           if (draftKey && sessionStorage.getItem(draftKey)?.trim() === text)
             sessionStorage.removeItem(draftKey);
+          if (!context) keepDraft(undefined);
           setMessage((current) => (current.trim() === text ? "" : current));
         } catch (reason) {
           setFailure(

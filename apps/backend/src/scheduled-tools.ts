@@ -1,37 +1,8 @@
 import { defineSchedule, type ScheduleHandlerArgs, type ScheduleClient } from "eve/schedules";
 import type { sqlSchedules } from "@melon/agent-runtime/schedule-provider";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { localEve, workbenchMode } from "./config";
-import { registerConversation, sql } from "./store";
-
-// Index the accepted delivery independently of collection and transport retries.
-export async function registerScheduledChat(
-  agent: string, occurrence: string, title: string, address: string,
-  receipt: { sessionId: string; deliveryId: string },
-) {
-  if (workbenchMode() !== "local") return;
-  for (let attempt = 0; attempt < 2; attempt++) try {
-    const [existing] = await sql(
-      `SELECT s.delivery,c.session_id FROM melon_schedule_sessions s
-       JOIN melon_channel_sessions c ON c.agent=s.agent AND c.id=s.conversation
-       WHERE s.agent=$1 AND s.occurrence=$2`, [agent, occurrence]);
-    if (existing) {
-      if (existing.delivery !== receipt.deliveryId || existing.session_id !== receipt.sessionId)
-        console.warn("Conflicting schedule receipt", agent, occurrence);
-      return;
-    }
-    const conversation = await registerConversation(agent, receipt.sessionId, address);
-    const subject = title.replace(/--[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i, "");
-    await sql(
-      `INSERT INTO melon_schedule_sessions(agent, occurrence, conversation, delivery, title)
-       VALUES ($1,$2,$3,$4,$5) ON CONFLICT(agent, occurrence) DO NOTHING`,
-      [agent, occurrence, conversation, receipt.deliveryId, subject],
-    );
-    return;
-  } catch {
-    if (attempt) console.warn("Could not index scheduled conversation", agent, occurrence);
-  }
-}
+import { localEve } from "./config";
+import { sql } from "./store";
 
 // Eve's fixed cron context lacks the compiled session agent needed by
 // target.deliver. Invoke a registered tool in Eve's compiled context on loopback.
@@ -48,10 +19,10 @@ export function clockRequest(request: Request, id: string) {
   return !!token && timingSafeEqual(Buffer.from(token), Buffer.from(signature(id)));
 }
 
-async function dispatchDue(id: string) {
-  const response = await fetch(localEve().origin + "/api/schedules/" + encodeURIComponent(id), {
+async function dispatchDue(id: string, workspace = false) {
+  const response = await fetch(localEve().origin + "/api/schedules/" + encodeURIComponent(id) + (workspace ? "?workspace=1" : ""), {
     method: "POST",
-    headers: { authorization: "Bearer clock." + signature(id) },
+    headers: { authorization: "Bearer clock." + signature(workspace ? id + "/workspace" : id) },
     redirect: "error",
     signal: AbortSignal.timeout(60000),
   });
@@ -61,6 +32,7 @@ async function dispatchDue(id: string) {
 // Each installation registers this fixed Eve clock in its schedules directory.
 export function scheduleClock<T>(options: {
   agentId: string;
+  workspace?: boolean;
   provider: ReturnType<typeof sqlSchedules>;
   connect: () => Promise<ScheduleClient<T>>;
   enabled: () => boolean;
@@ -74,14 +46,14 @@ export function scheduleClock<T>(options: {
       ctx.waitUntil(
         options.provider
           .hasDue(async () => (await options.connect()).list({ limit: 1 }))
-          .then((due) => (due ? dispatchDue(options.agentId) : undefined)),
+          .then((due) => (due ? dispatchDue(options.agentId, options.workspace) : undefined)),
       );
       if (options.run) ctx.waitUntil(options.run(ctx));
     },
   });
 }
 
-export { eligibleAddress, sendWake } from "./scheduled-wake";
+export { registerScheduledChat, eligibleAddress, sendWake, sendWorkspaceWake } from "./scheduled-wake";
 
 // An existing conversation retains its own address, permissions and title.
 export async function linkWake(agent: string, conversation: string, occurrence: string, delivery: string, title: string) {

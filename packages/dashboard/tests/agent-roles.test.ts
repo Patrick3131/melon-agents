@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { accessForRole, ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
+import { accessForRole, behaviorsForRole, behaviorsForTool, ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, toolLabel, toolsForRole } from "../components/agents/agent-roles";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -152,4 +152,21 @@ test("Access follows declared actor IDs independently of tools and role labels",
   assert.ok(!rolePanels(agent, translator).includes("Access"));
   assert.ok(!rolePanels(def, editor).includes("Access"));
   assert.equal(tabHash("Access", editor), "#role/editor/access");
+});
+
+test("System links follow explicit behavior roles and unambiguous mounted tool names", () => {
+  const shared = { kind: "script" as const, id: "export", name: "Export", trigger: "On request",
+    description: "Exports the notes.", source: "export.ts", tools: ["publish"] };
+  const editor = { ...shared, id: "save", roleIds: ["editor"] };
+  const agent = { ...def, behaviors: [shared, editor], capabilities: [
+    { name: "notes__publish", description: "", roleIds: ["editor"] },
+  ] };
+  assert.deepEqual(behaviorsForRole(agent), [shared, editor]);
+  assert.deepEqual(behaviorsForRole(agent, "editor"), [editor]);
+  assert.ok(rolePanels(agent, def.roles![0]).includes("System"));
+  assert.ok(!rolePanels(agent, def.roles![1]).includes("System"));
+  assert.equal(tabHash("System", def.roles![0]), "#role/editor/system");
+  assert.deepEqual(behaviorsForTool(agent, "notes__publish", "editor"), [editor]);
+  agent.capabilities.push({ name: "archive__publish", description: "", roleIds: ["editor"] });
+  assert.deepEqual(behaviorsForTool(agent, "notes__publish"), []);
 });

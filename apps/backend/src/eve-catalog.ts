@@ -61,9 +61,15 @@ export function catalogEntry(definition: Definition, entry: Installation, local:
       const label = toolLabel(tool.name, entry.agent.eve?.mount, entry.conversations?.toolLabels);
       return label ? { ...tool, label } : tool;
     }),
+    ...(local && entry.connections && { hasProviderTools: true }),
     ...(entry.sharedWorkspace && { workspace: true, sharedWorkspace: true }),
     hasStatus: !!entry.status,
+    ...(local && entry.workspaceSchedules && { workspaceSchedules: {
+      audience: entry.workspaceSchedules.audience,
+      ownerReminders: !!entry.scheduleTool && entry.scheduling?.state === "ready",
+    } }),
     scheduling: !local ? undefined
+      : entry.workspaceSchedules ? { state: "ready" }
       : entry.scheduling?.state === "checks_only" ? (entry.status ? entry.scheduling : undefined)
       : entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
     hasResults: local && !!entry.results,

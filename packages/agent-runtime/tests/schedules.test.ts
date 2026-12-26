@@ -232,3 +232,17 @@ test("owner reports only resolve for the configured team and sole DM owner", () 
   config.dms = false;
   assert.equal(chats.describe(report), undefined);
 });
+
+test("dashboard actions never follow a reused job name into a different schedule", async () => {
+  const { boot, context } = fixture();
+  const { provider, editById } = boot();
+  const owner = await provider.create(context("owner"), task);
+  const workspace = await provider.create(context("workspace"), task);
+  const remove = () => Promise.resolve(provider.delete(context("workspace"), task.name));
+  await assert.rejects(editById(owner.scheduleId, remove), /changed/);
+  assert.ok(await editById(workspace.scheduleId, remove));
+  const replacement = await provider.create(context("workspace"), task);
+  await assert.rejects(editById(workspace.scheduleId, remove), /changed/);
+  assert.deepEqual(await provider.get(context("workspace"), task.name), replacement);
+  assert.deepEqual(await provider.get(context("owner"), task.name), owner);
+});

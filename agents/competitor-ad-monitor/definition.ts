@@ -1,3 +1,4 @@
+import { behaviors } from "./system";
 import { analysisBundle } from "./agent/lib/analysis";
 import { defineAgent } from "@melon/agent-contract";
 import { selectedModelId } from "@melon/agent-runtime";
@@ -12,6 +13,7 @@ import example from "./examples/input.json" with { type: "json" };
 const message = z.object({ message: z.string().min(1) });
 export default defineAgent({
   meta: {
+    behaviors,
     skillBundles: [analysisBundle],
     id: "competitor-ad-monitor",
     name: "Competitor Ad Monitor",

@@ -211,13 +211,13 @@
   display: grid;
   gap: 12px;
 }
-.browser textarea,
+.layout textarea,
 .layout pre {
   font: 13px/1.65 var(--ui-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.browser textarea {
+.layout textarea {
   resize: vertical;
   min-height: 320px;
   width: 100%;

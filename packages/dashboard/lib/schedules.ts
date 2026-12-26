@@ -21,7 +21,7 @@ export function scheduleLabel(cron: string) {
   return preset ? preset.label + " at " + preset.time : cron;
 }
 
-export type Task = ScheduleRecord & { next?: number | null };
+export type Task = ScheduleRecord & { next?: number | null; workspace?: boolean; managedBy?: string; destination?: string };
 export type ScheduleRow = {
   key: string;
   agent: Pick<Definition, "id" | "name">;
@@ -49,7 +49,7 @@ export function scheduleRows(
   }));
   for (const task of tasks) {
     rows.push({
-      key: JSON.stringify([agent.id, "task", task.scheduleId]),
+      key: JSON.stringify([agent.id, "task", task.workspace, task.scheduleId]),
       agent,
       title: task.displayName || task.name,
       expression: task.expression,
@@ -68,6 +68,7 @@ export function scheduleHistory(tasks: Task[], history: ScheduleRun[] = []): Sch
     task.state !== "completed" || known.has(task.scheduleId) ? [] : [{
       id: task.scheduleId,
       scheduleId: task.scheduleId,
+      workspace: task.workspace, managedBy: task.managedBy, destination: task.destination,
       name: task.displayName || task.name,
       timezone: task.expression.timezone ?? "UTC",
       ranAt: task.updatedAt,

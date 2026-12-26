@@ -16,10 +16,11 @@ export function scheduleAdapter<T>(
     inputSchema: z.discriminatedUnion("action", [
       z.object({ action: z.literal("tick") }),
       z.object({ action: z.literal("list"), cursor: z.string().optional() }),
-      z.object({ action: z.enum(["disable", "enable", "delete"]), name: z.string() }),
+      z.object({ action: z.enum(["disable", "enable", "delete"]), name: z.string(), scheduleId: z.string().min(1) }),
       z.object({
         action: z.literal("update"),
         name: z.string(),
+        scheduleId: z.string().min(1),
         expression: scheduleExpression,
       }),
     ]),
@@ -37,8 +38,10 @@ export function scheduleAdapter<T>(
         return { dispatched: true };
       }
       if (input.action === "list") return provider.dashboardList(() => client.list({ cursor: input.cursor }));
-      if (input.action === "update") return client.update(input.name, { expression: input.expression });
-      return client[input.action](input.name);
+      return provider.editById<unknown>(input.scheduleId, async () => {
+        if (input.action === "update") return client.update(input.name, { expression: input.expression });
+        return client[input.action](input.name);
+      });
     },
   });
 }

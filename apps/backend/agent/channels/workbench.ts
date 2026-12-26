@@ -47,16 +47,20 @@ async function launch(run: Run) {
 
 export default defineChannel({
   routes: [
-    post("/api/scheduled-wake", (req, { attachSession }) => acceptWake(req, attachSession, installations)),
+    post("/api/scheduled-wake", (req, { attachSession, from }) => acceptWake(req, attachSession, installations, from)),
     GET("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     POST("/api/workspaces/:id", (req,{params})=>catalog.has(params.id!)?workspaceRequest(req,params.id!):Promise.resolve(missing())),
     post("/api/schedules/:id", async (req, { params, invokeTool }) => {
-      const tool = installations.find(i => i.agent.definition.id === params.id)?.scheduleTool;
-      if (!tool) return missing();
-      const clock = clockRequest(req, params.id!);
+      const entry = installations.find(i => i.agent.definition.id === params.id);
+      if (!entry) return missing();
+      const scheduledWorkspace = new URL(req.url).searchParams.get("workspace") === "1";
+      const clock = clockRequest(req, params.id! + (scheduledWorkspace ? "/workspace" : ""));
       if (!clock && operator(req) !== "local") return missing();
-      const input = clock ? { action: "tick" } : await req.json().catch(() => null);
-      if (!input || (!clock && input.action === "tick")) return missing();
+      const body = clock ? { action: "tick", workspace: scheduledWorkspace } : await req.json().catch(() => null);
+      if (!body || (!clock && body.action === "tick")) return missing();
+      const { workspace, ...input } = body;
+      const tool = workspace ? entry.workspaceSchedules?.adapter : entry.scheduleTool;
+      if (!tool) return missing();
       const result = await invokeTool(tool, input, { auth: {
         authenticator: "schedule-adapter", principalId: tool, principalType: "service",
         attributes: { clock: String(clock) },
@@ -88,13 +92,17 @@ export default defineChannel({
       const entry = installations.find(i => i.agent.definition.id === params.id);
       if (!entry) return json({ error: "Definition unavailable" }, 404);
       const { agent } = entry;
-      const providers = await agent.providerTools?.(AbortSignal.any([req.signal, AbortSignal.timeout(15000)]));
+      const signal = AbortSignal.any([req.signal, AbortSignal.timeout(15000)]);
+      const [providers, connections] = await Promise.all([
+        agent.providerTools?.(signal),
+        workbenchMode() === "local" ? entry.connections?.(signal) : undefined,
+      ]);
       const definition = catalogEntry(await publicDefinition(agent), entry, workbenchMode() === "local");
       return json({
-        tools: [...(definition.capabilities ?? []), ...(providers?.tools ?? []).map(tool => ({
+        tools: [...(connections?.tools ?? []), ...(definition.capabilities ?? []), ...(providers?.tools ?? []).map(tool => ({
           ...tool, name: mountedName(agent.eve?.mount, tool.name),
         }))],
-        notices: [...(definition.catalogNotice ? [definition.catalogNotice] : []), ...(providers?.notices ?? [])],
+        notices: [...(connections?.notices ?? []), ...(definition.catalogNotice ? [definition.catalogNotice] : []), ...(providers?.notices ?? [])],
       });
     }),
     GET("/api/runs", async req => {

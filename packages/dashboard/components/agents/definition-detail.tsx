@@ -23,7 +23,8 @@ import { ScheduledTasks } from "./scheduled-tasks";
 import { ChatResults } from "../chat/chat-results";
 import { Documents } from "../workspace/documents";
 import { Markdown } from "../markdown";
-import { accessForRole, ToolInputs, RoleInstructions, RoleModel, rolePanels, skillsForRole, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
+import { AgentSystem, SystemLink } from "./agent-system";
+import { accessForRole, behaviorsForRole, behaviorsForTool, ToolInputs, RoleInstructions, RoleModel, rolePanels, skillsForRole, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -112,7 +113,7 @@ function SkillFiles({ bundle, def, role }: {
   </section>;
 }
 
-function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
+function Tools({ def, role, target, prefix }: { def: Definition; role?: AgentRole; target?: string; prefix: string }) {
   const [catalog, setCatalog] = useState<ToolCatalog>();
   useEffect(() => {
     if (!def.hasProviderTools) return;
@@ -134,11 +135,12 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
   }, [def.id, def.hasProviderTools]);
   const tools = toolsForRole(catalog?.tools ?? def.capabilities ?? [], role?.id);
   const [query, setQuery] = useState("");
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => def.capabilities?.find(t => encodeURIComponent(t.name) === target)?.name ?? "");
   const visible = tools.filter((tool) =>
-    ([tool.name, tool.label, tool.description].join(" ")).toLowerCase().includes(query.trim().toLowerCase()),
+    ([tool.name, tool.label, tool.description, tool.service, tool.service && "MCP"].join(" ")).toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const selected = visible.find((tool) => tool.name === name) ?? visible[0];
+  const selected = visible.find(tool => !name && encodeURIComponent(tool.name) === target) ?? visible.find((tool) => tool.name === name) ?? visible[0];
+  const related = selected ? behaviorsForTool(def, selected.name, role?.id) : [];
   return (
     <div className={styles.tools}>
       <div className={styles.toolPicker}>
@@ -198,11 +200,20 @@ function Tools({ def, role }: { def: Definition; role?: AgentRole }) {
         <section key={selected.name} className={styles.toolDetail} aria-label="Tool details" tabIndex={0}>
           <h3>{selected.label ?? toolLabel(selected.name, tools)}</h3>
           <div className={styles.toolMeta}>
+            {selected.service && <span>{selected.service} · MCP</span>}
             {(selected.label || selected.name.includes("__")) && <code>{selected.name}</code>}
             {selected.conditional && <span title="Availability depends on the session and caller">Conditional</span>}
           </div>
           <h4>Tool description</h4>
           <p>{selected.description}</p>
+          {!!related.length && <>
+            <h4>Related behavior</h4>
+            <ul>
+              {related.map(item => (
+                <li key={item.id}><a href={prefix + "system/" + encodeURIComponent(item.id)}>{item.name}</a></li>
+              ))}
+            </ul>
+          </>}
           {selected.schema ? (
             <>
               <ToolInputs schema={selected.schema} />
@@ -399,12 +410,15 @@ function Detail({
   const linkedAgents = defs.filter((item) => def.agentIds?.includes(item.id));
   const lead = def.roles?.find(item => item.kind === "lead");
   const overview = !!def.channelOnly || !!def.roles?.length || (!workflow && !!linkedAgents.length);
+  const behaviors = behaviorsForRole(def, role?.id);
+  const hasSystem = behaviors.length || def.schedules?.length || def.concurrency || Object.values(def.phases ?? {}).some(Boolean);
   const tabId = (panel: string) => id + "-" + panel.replaceAll(" ", "-");
   const panels = role
     ? rolePanels(def, role)
     : [
         ...(workflow && def.steps?.length ? ["Steps"] : []),
         ...(overview ? ["Overview"] : []),
+        ...(hasSystem ? ["System"] : []),
         ...(def.scheduling && !inChat ? ["Schedules"] : []),
         ...((def.workspace || def.hasResults) && !inChat ? ["Workspace"] : []),
         ...(!overview || def.access?.length ? ["Access"] : []),
@@ -414,7 +428,25 @@ function Detail({
         ...(!overview ? ["Instructions"] : []),
         ...(!def.channelOnly ? ["Schemas"] : []),
       ];
-  const active = panels.find((panel) => tabHash(panel, role) === hash) ?? panels[0];
+  const link = !role && /^#(system|tools)\/([^/]+)$/.exec(hash);
+  const panelHash = /^#workspace\/(results|sources)(\/|$)/.test(hash) ? "#workspace" : link ? "#" + link[1] : hash;
+  const target = link ? link[2] : undefined;
+  const active = panels.find((panel) => tabHash(panel, role) === panelHash) ?? panels[0];
+  useEffect(() => {
+    const tab = document.getElementById(tabId(active));
+    const list = tab?.parentElement;
+    if (!tab || !list) return;
+    const reveal = () => {
+      const rect = tab.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      if (rect.left < bounds.left || rect.right > bounds.right)
+        list.scrollLeft += rect.left - bounds.left - (bounds.width - rect.width) / 2;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [active, id]);
   function openPanel(panel: string) {
     const next = prefix + tabHash(panel, role).slice(1);
     // Keep tab changes and role links on the same native fragment navigation path.
@@ -424,6 +456,7 @@ function Detail({
   const counts: Record<string, number | undefined> = {
     Tools: def.hasProviderTools ? undefined : toolsForRole(def.capabilities ?? [], role?.id).length,
     Steps: def.steps?.length,
+    System: behaviors.length || undefined,
   };
   return (
     <section
@@ -492,14 +525,18 @@ function Detail({
         aria-labelledby={tabId(active)}
         tabIndex={0}
       >
-        {active === "Workspace" && (def.workspace ? <Documents agent={def.id}/> : <ChatResults agent={def.id}/>)}
+        {active === "Workspace" && (def.workspace ? <Documents agent={def.id} fragment={hash}/> : <ChatResults agent={def.id} target={hash.split("/")[2]}/>)}
+        {active === "System" && (
+          <AgentSystem key={target} target={target} def={def} role={role} prefix={prefix} behaviors={behaviors} />
+        )}
         {active === "Access" && <Access def={def} role={role} />}
         {active === "Schedules" && <ScheduledTasks agents={[def]} />}
         {active === "Entry points" && <EntryPoints def={def} />}
         {active === "Skills" && <Skills def={def} role={role} />}
-        {active === "Tools" && <Tools def={def} role={role} />}
+        {active === "Tools" && <Tools key={target} prefix={prefix} target={target} def={def} role={role} />}
         {active === "Instructions" && role && (
           <div className={styles.reading}>
+            {!!behaviors.length && <SystemLink behaviors={behaviors} open={() => openPanel("System")} />}
             <RoleInstructions role={role} />
             {role.kind === "delegate" && lead && !panels.includes("Tools") &&
               toolsForRole(def.capabilities ?? [], lead.id).length > 0 && (
@@ -509,9 +546,18 @@ function Detail({
         )}
         {(active === "Overview" || (active === "Instructions" && !role)) && (
           <div className={styles.reading}>
+            {!!hasSystem && <SystemLink behaviors={behaviors} open={() => openPanel("System")} />}
+            {overview && <div className={styles.roleLinks}>
+              {def.dashboardChat && <a href={inChat ? "#conversation" : "/chat/" + encodeURIComponent(def.id)}>{inChat ? "Conversation" : "Start a chat"}</a>}
+              {def.hasResults && <a href={inChat ? "#results" : "#workspace/results"}>{def.workspaceSchedules ? "Shared work" : "View results"}</a>}
+              {def.scheduling && <a href="#schedules">View schedules</a>}
+            </div>}
             {def.instructions ? (
-              <section>
-                <h3>{def.channelOnly && !def.dashboardChat ? "Start in " + def.channelOnly.channel : overview ? "How to use" : "Instructions"}</h3>
+              overview ? <details className={styles.prompt}>
+                <summary>Agent instructions</summary>
+                <Markdown text={def.instructions} />
+              </details> : <section>
+                <h3>Instructions</h3>
                 <Markdown text={def.instructions} />
               </section>
             ) : (

@@ -44,7 +44,7 @@
 }
 .table [data-state="active"] { color: var(--accent); background: var(--tint); }
 .table [data-state="blocked"] { color: var(--warning); }
-@container (max-width: 640px) {
+@container (max-width: 840px) {
   .table, .table tbody { display: block; }
   .table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .table tbody tr {

@@ -40,6 +40,12 @@ function record({ name, expression, scheduleId, state, createdAt, updatedAt, due
 export function sqlSchedules(sql: Query, now = Date.now) {
   type Binding = { history?: ScheduleRun[]; snapshot?: { ctx: Context; jobs: Job[] } };
   const binding = new AsyncLocalStorage<Binding>();
+  const editing = new AsyncLocalStorage<string>();
+  // Check inside every CAS attempt. A replaced task may reuse the same name.
+  function matches(job: Job, name: string) {
+    const expected = editing.getStore();
+    return job.name === name && (!expected || job.scheduleId === expected);
+  }
   let initialized: Promise<unknown> | undefined;
   async function read(ctx: Context) {
     ctx.abortSignal.throwIfAborted();
@@ -84,7 +90,7 @@ export function sqlSchedules(sql: Query, now = Date.now) {
   }
 
   function find(jobs: Job[], name: string) {
-    const job = jobs.find((j) => j.name === name);
+    const job = jobs.find((j) => matches(j, name));
     if (!job) throw Error("Unknown schedule");
     return job;
   }
@@ -180,7 +186,8 @@ export function sqlSchedules(sql: Query, now = Date.now) {
     disable: (ctx, name) => toggle(ctx, name, false),
     delete(ctx, name) {
       return write(ctx, (jobs) => {
-        const index = jobs.findIndex((j) => j.name === name);
+        const index = jobs.findIndex((j) => matches(j, name));
+        if (index < 0 && editing.getStore()) throw Error("Schedule changed");
         return index >= 0 && !!jobs.splice(index, 1).length;
       });
     },
@@ -255,5 +262,8 @@ export function sqlSchedules(sql: Query, now = Date.now) {
     const page = await binding.run(scope, list);
     return { ...page, history: scope.history ?? [] };
   }
-  return { provider, tick, hasDue, dashboardList };
+  function editById<T>(id: string, operation: () => Promise<T>) {
+    return editing.run(id, operation);
+  }
+  return { provider, tick, hasDue, dashboardList, editById };
 }

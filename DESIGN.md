@@ -19,6 +19,16 @@ Dashboard hosts share [components](packages/dashboard/components), [theme tokens
 - **Files** — Show the audience before editing. Preview Markdown beside chat or full-screen on phones. Preserve both drafts on conflict.
 - **Feedback** — Show progress and Stop during work. On failure, retain verified results and offer a next step. Keep private details out of errors.
 
+## Shared work across agents (proposed)
+
+Use the existing surfaces when the installation offers shared work. Keep single-agent views unchanged.
+
+- **Connected services** — Prefer MCP discovery for internal service actions. In agent details, show the service, connected workspace and available actions for the current caller. In Activity, identify the service and operation once. Distinguish an unavailable connection from an empty result. Never expose credentials or private scopes.
+- **Workspace and Results** — Show the audience by name. Use the same results view from both entry points. Lead with the finding. Show the contributor and date when available. Put related notes, links and earlier contributions in the expanded row. A short note can stand alone. Leave judgments about relevance and age to the reader and agent.
+- **Follow-up** — Offer “Ask about this” next to the finding. Open an editable composer with the recipient, a removable reference and the destination visible. Distinguish continuing a conversation from starting a linked chat. Preserve the existing draft and return position. Opening a result never sends a message.
+- **Activity** — Link to the exact contributing turn when the viewer can open it. Keep a shared finding readable without revealing a private conversation or its title.
+- **Schedules** — Distinguish the agent doing the work from who manages the schedule. Show where results go. Reuse existing timing, pause and history controls. Allow a quiet workspace destination independently of chat delivery.
+
 ## Review
 
 Check both themes at 390, 768 and 1440px. Verify keyboard focus, contrast, reduced motion and empty, streaming, structured, failed and denied states. Wrap titles and contain overflow within tables and code.

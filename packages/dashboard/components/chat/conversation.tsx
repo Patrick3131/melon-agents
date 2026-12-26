@@ -171,8 +171,8 @@ function ConversationPane({ id, title, definitions, views, agent, data, busy, de
         status={busy ? "busy" : "idle"}
         turnControl={
           <div className={styles.turn}>
-            {inspection.scheduleDestination && !inspection.readOnly && !inspection.scheduled &&
-              <ScheduleChat destination={inspection.scheduleDestination} send={sendMessage} busy={busy} />}
+            {(agent.workspaceSchedules || inspection.scheduleDestination) && !inspection.readOnly && !inspection.scheduled &&
+              <ScheduleChat workspace={agent.workspaceSchedules?.audience} destination={inspection.scheduleDestination} send={sendMessage} busy={busy} />}
             {controlError && <span role="alert">{controlError}</span>}
             {control && (
               <Button disabled={pending} onClick={changeTurn}

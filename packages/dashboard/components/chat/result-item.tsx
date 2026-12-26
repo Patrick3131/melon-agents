@@ -1,0 +1,120 @@
+import type { ResultItem, ResultTable } from "@melon/agent-contract";
+import { ChevronRight, MessageSquarePlus } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../lib/api";
+import { resultUrl } from "../../lib/results-csv";
+import { ChatComposer } from "./chat-composer";
+import s from "./chat-results.module.css";
+
+export const resultsPath = (agent: string) => "conversations?agent=" + encodeURIComponent(agent) + "&results=1";
+
+function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; item: ResultItem }) {
+  const router = useRouter();
+  const recipients = table.recipients ?? [];
+  const draftKey = ["result", agent, table.id, item.id].join(":");
+  const destinationKey = draftKey + ":destination";
+  const [initial] = useState(() => {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(destinationKey) ?? "null");
+      if (typeof value?.recipient === "string" && typeof value.resume === "string" && typeof value.attach === "boolean")
+        return { recipient: String(value.recipient), resume: String(value.resume), attach: Boolean(value.attach) };
+    } catch { /* Start with an empty selection if storage is unavailable. */ }
+    return { recipient: recipients.find(r => r.id === item.contributors.at(-1)?.agent)?.id ?? recipients[0]?.id,
+      resume: "", attach: true };
+  });
+  const [recipient, choose] = useState(initial.recipient);
+  const [resume, setResume] = useState(initial.resume);
+  const [attach, setAttach] = useState(initial.attach);
+  useEffect(() => {
+    sessionStorage.setItem(destinationKey, JSON.stringify({ recipient, resume, attach }));
+  }, [destinationKey, recipient, resume, attach]);
+  const [pending, setPending] = useState(false);
+  const retry = useRef<{ request: string; key: string } | null>(null);
+  const to = recipients.find(r => r.id === recipient);
+  const chats = new Map(item.contributors.flatMap(c =>
+    c.agent === recipient && c.conversationId ? [[c.conversationId, c.date] as const] : []));
+  const available = !!to && (!resume || chats.has(resume));
+  return <section className={s.question} aria-label={"Ask about " + item.title}>
+    <fieldset disabled={pending}>
+      <label>Ask
+        <select value={recipient} onChange={event => { choose(event.target.value); setResume(""); }}>
+          {!to && <option value={recipient}>Unavailable</option>}
+          {recipients.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+      </label>
+      <label>Conversation
+        <select value={resume} onChange={event => setResume(event.target.value)}>
+          <option value="">{attach ? "New linked chat" : "New chat"}</option>
+          {resume && !chats.has(resume) && <option value={resume}>Chat unavailable</option>}
+          {[...chats].map(([id, date]) =>
+            <option key={id} value={id}>Continue · {new Date(date).toLocaleString()} · {id.slice(-6)}</option>)}
+        </select>
+      </label>
+      <label><input type="checkbox" checked={attach} onChange={e => setAttach(e.target.checked)} /> Include reference to “{item.title}”</label>
+    </fieldset>
+    {!available && <p role="alert">This destination is unavailable. Choose a different agent or chat.</p>}
+    <ChatComposer name={to?.name ?? "agent"} status={available ? "idle" : "unavailable"} hint={!available ? "Choose an available destination" : undefined}
+      draftKey={draftKey}
+      placeholder={attach ? "Ask a question or suggest a next step…" : "Write a message…"}
+      send={async text => {
+        setPending(true);
+        try {
+          const tables = await api<ResultTable[]>(resultsPath(agent));
+          const latest = tables.find(t => t.id === table.id);
+          const current = latest?.items?.find(i => i.id === item.id);
+          if (!current || !latest?.recipients?.some(r => r.id === recipient) ||
+              (resume && !current.contributors.some(c => c.agent === recipient && c.conversationId === resume)))
+            throw new Error("The finding or destination is no longer available. Refresh results and try again.");
+          const message = attach ? text + "\n\n" + table.name + " ID: " + current.id : text;
+          const path = resume ? "/" + encodeURIComponent(resume) + "?action=send" : "?agent=" + encodeURIComponent(recipient);
+          const request = JSON.stringify([path, message]);
+          if (retry.current?.request !== request) retry.current = { request, key: crypto.randomUUID() };
+          const result = await api<{ id?: string }>("conversations" + path, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-melon-workbench": "dashboard" },
+            body: JSON.stringify({ text: message, key: retry.current.key, turnPolicy: "queue" }),
+          });
+          // Follow-ups return an acknowledgement. Only a fresh chat returns its ID.
+          const chat = resume || result.id;
+          if (!chat) throw new Error("Chat unavailable. Retry with this draft.");
+          retry.current = null;
+          if (sessionStorage.getItem(draftKey)?.trim() === text) sessionStorage.removeItem(destinationKey);
+          router.push("/s/" + encodeURIComponent(chat));
+        } finally { setPending(false); }
+      }} />
+  </section>;
+}
+
+export function Finding({ item, table, agent, open, toggle }: {
+  item: ResultItem; table: ResultTable; agent: string; open: boolean; toggle: () => void;
+}) {
+  const latest = item.contributors.at(-1);
+  const [asking, ask] = useState(false);
+  return <article className={s.finding}>
+    <button className={s.title} type="button" onClick={toggle} aria-expanded={open}>
+      <ChevronRight size={16} aria-hidden />
+      <span>{item.title}</span>
+      {latest && <small>{latest.name} · <time dateTime={latest.date}>{new Date(latest.date).toLocaleDateString()}</time></small>}
+    </button>
+    {open && <div className={s.body}>
+      {item.contributors.map((c, i) => <div key={i} className={s.contribution}>
+        <strong>{c.name}</strong> · <time dateTime={c.date}>{new Date(c.date).toLocaleString()}</time>
+        {c.conversationId && <> · <Link href={"/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "")}>Open conversation</Link></>}
+        {c.note && <p>{c.note}</p>}
+      </div>)}
+      {!!item.details?.length && <dl>{item.details.map(({ label, value }, i) => {
+        const url = resultUrl({ label, href: value });
+        return <div key={i}><dt>{label}</dt><dd>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{value}</a> : value}</dd></div>;
+      })}</dl>}
+      <div className={s.footer}>
+        {!!table.recipients?.length && <button type="button" aria-expanded={asking} onClick={() => ask(!asking)}>
+          <MessageSquarePlus size={15} aria-hidden/> {asking ? "Close question" : "Ask about this"}
+        </button>}
+        <code>ID {item.id}</code>
+      </div>
+      {asking && <FollowUp agent={agent} item={item} table={table} />}
+    </div>}
+  </article>;
+}

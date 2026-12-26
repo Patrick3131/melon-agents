@@ -581,6 +581,8 @@
   font-size: 12px;
 }
 .toolMeta code { font-family: var(--ui-mono); }
+.toolDetail li a { color: var(--accent); }
+.toolDetail li a:hover { text-decoration: underline; }
 .toolDetail h4 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
 .toolDetail > p { margin: 0; color: var(--ink); }
 .rawSchema summary { color: var(--accent); font-size: 13px; }
@@ -844,3 +846,5 @@
   }
   .detail > .content[data-workspace] { padding: 8px; }
 }
+.prompt summary { color: var(--accent); cursor: pointer; font-size: 14px; }
+.prompt[open] summary { margin-bottom: 12px; }

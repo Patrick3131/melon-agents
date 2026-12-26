@@ -1,3 +1,4 @@
+import { behaviors } from "./system";
 import workflow from "@melon/agent-runtime/workflow";
 import { sandboxTools } from "@melon/agent-runtime/sandbox-tools";
 import { analystDescription, audience, readPost, remember } from "./agent/lib/capabilities";
@@ -11,6 +12,7 @@ import { instructions, analyst } from "./agent/lib/prompt";
 
 export default defineAgent({
   meta: {
+    behaviors,
     id: "linkedin-competitor-tracker",
     capabilities: webCapabilities(),
     version: "0.1.0",

@@ -1,3 +1,4 @@
+import { behaviors } from "./system";
 import workflow from "@melon/agent-runtime/workflow";
 import example from "./examples/input.json" with { type: "json" };
 import { partnerInstructions, specialistPrompt } from "./agent/lib/prompt";
@@ -18,6 +19,7 @@ import { selectedModelId } from "@melon/agent-runtime";
 export function brandPartner(execute: (request: Launch, context: RunContext) => Promise<Result>) {
   return defineAgent({
     meta: {
+      behaviors,
       id: "brand-partner",
       capabilities,
       conversation: { field: "question", placeholder: "Paste a creator’s profile link or describe an offer to review…" },

@@ -69,3 +69,54 @@
   .actions:has(select) select { width: 58%; }
   .actions:has(select) [role=status] { margin-right: auto; }
 }
+
+.scope strong { color: var(--ink); font-size: 14px; }
+.finding { background: var(--card); overflow-wrap: anywhere; }
+.finding + .finding { border-top: 1px solid var(--border); }
+.title {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 6px 10px;
+  padding: 14px;
+  font-weight: 550;
+  text-align: left;
+}
+.title[aria-expanded=true], .title:hover { background: var(--soft); }
+.title[aria-expanded=true] svg { transform: rotate(90deg); }
+.title small, .contribution, .body dt, .footer code { font-size: 12px; font-weight: 400; color: var(--muted); }
+.body { padding: 16px 18px 16px 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.contribution strong { color: var(--ink); }
+.contribution p { font-size: 14px; color: var(--ink); line-height: 1.55; margin: 4px 0 0; white-space: pre-wrap; }
+.body dl > div { display: grid; grid-template-columns: minmax(5rem, 24%) 1fr; gap: 8px; padding-block: 4px; }
+.footer, .question fieldset, .question label, .footer button { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.footer { justify-content: space-between; }
+.footer button, .question select { border: 1px solid var(--border); border-radius: var(--control-radius); padding: 7px 10px; }
+.footer button { color: var(--accent); background: var(--tint); font-weight: 550; }
+.footer button:hover { border-color: currentColor; }
+.question fieldset { gap: 12px; margin-bottom: 12px; }
+.question label { min-width: 0; }
+.question select { max-width: 100%; background: var(--card); color: var(--ink); font-size: inherit; }
+.question label:last-child { display: block; width: 100%; }
+.question input { accent-color: var(--accent); }
+@container (max-width: 680px) {
+  .title { grid-template-columns: auto minmax(0, 1fr); }
+  .title small { grid-column: 2; }
+  .body { padding: 14px; }
+  .question label { flex-basis: 100%; }
+  .question select { width: 100%; }
+  .actions:has(select + select) select { width: 40%; }
+  .actions:has(select + select) input { flex-basis: 100%; }
+}
+.pagination { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.actions { flex-wrap: wrap; flex: 1 1 100%; }
+.actions input { min-width: min(100%, 12rem); }
+.actions select:has(option:checked:not([value=""])) { width: 10rem; }
+.pagination button { flex-shrink: 0; }
+@container (max-width: 760px) {
+  .actions:has(select + select) input { flex-basis: 100%; max-width: none; }
+  .actions:has(select + select) select { flex: 1 1 0; min-width: 0; }
+  .pagination { flex: 1 1 100%; }
+  .pagination [role=status] { margin-right: auto; }
+}

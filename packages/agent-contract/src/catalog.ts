@@ -1,6 +1,8 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type FieldSchema = Record<string, unknown>;
 export interface Capability {
+  /** Service name shown next to operations discovered for this caller. */
+  service?: string;
   label?: string;
   name: string;
   description: string;
@@ -34,9 +36,33 @@ export interface ToolCatalog {
   notices: string[];
 }
 
+/** Public documentation for product behavior outside the model's instructions.
+ * Descriptors are never executed. Source paths are labels relative to the agent package.
+ */
+export interface AgentBehavior {
+  id: string;
+  kind: "script" | "check" | "hook" | "automation" | "integration" | "storage" | "handoff";
+  name: string;
+  trigger: string;
+  description: string;
+  source: string;
+  /** If this source is already published by a skill, show its read-only content. */
+  skill?: string;
+  /** Reviewed, static agent guidance, e.g. the suggested workspace layout. */
+  instructions?: string;
+  /** Affected roles. Omit for whole-agent behavior. */
+  roleIds?: string[];
+  /** Local tool names, before an Eve mount prefix is applied. */
+  tools?: string[];
+  /** Related behavior IDs in this definition. These are links, not execution order. */
+  related?: string[];
+}
+
 export interface Definition {
+  behaviors?: AgentBehavior[];
   schedules?: { name: string; cron: string; timezone?: string }[];
   hasStatus?: boolean;
+  workspaceSchedules?: { audience: string; ownerReminders: boolean };
   scheduling?: { state: "ready" } | { state: "checks_only" } | { state: "setup_required"; message?: string };
   hasResults?: boolean;
   dashboardChat?: boolean;

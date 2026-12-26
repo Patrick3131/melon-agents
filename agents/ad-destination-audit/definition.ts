@@ -1,3 +1,4 @@
+import { behaviors } from "./system";
 import workflow from "@melon/agent-runtime/workflow";
 import { withWorkspace } from "@melon/agent-runtime/workspace";
 import { models } from "./config";
@@ -50,6 +51,7 @@ const audit = defineAgent({
   eve: { models, mount: "audit", specialistTools: { workflow }, lead, subagents: { investigator } },
   selectedModel: selectedModelId,
   meta: {
+    behaviors,
     id: "ad-destination-audit",
     name: "Ad destination audit",
     version: "3.0.0",
@@ -166,6 +168,7 @@ audit.previousVersion = (version) =>
           version,
           delegation: false,
           roles: undefined,
+          behaviors: undefined,
           entryPoints: undefined,
           capabilities: undefined,
         },

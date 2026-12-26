@@ -124,7 +124,20 @@ export async function sharedResults(request: Request, agentId: string) {
     const audience = entry.sharedWorkspace?.audience;
     const store = documents(async () => audience && operator(request) === "local"
       ? { agent: agentId, audience, author: "dashboard", writable: false } : null);
-    const tables = await entry.results(sql, audience ? { list: store.names } : undefined);
+    // Give a result provider a dashboard ID only for a currently accessible operator chat.
+    const grants = new Map<string, Promise<string | undefined>>();
+    const tables = await entry.results(sql, audience ? { list: store.names } : undefined, (agent, session) => {
+      const key = JSON.stringify([agent, session]);
+      if (!grants.has(key)) grants.set(key, (async () => {
+        const [row] = await sql(
+          "SELECT * FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2 AND address='dashboard'",
+          [agent, session],
+        );
+        const target = row && resolve(row);
+        if (target && await admitted(target.channel, session, request.signal)) return String(row.id);
+      })());
+      return grants.get(key)!;
+    });
     return Response.json(validateResults(tables), { headers });
   } catch {
     return Response.json({ error: "Results unavailable" }, { status: 503, headers });

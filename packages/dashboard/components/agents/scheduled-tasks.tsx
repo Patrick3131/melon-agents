@@ -3,7 +3,9 @@ import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { ScheduleRecord } from "eve/schedules";
 import { api } from "../../lib/api";
 import { Button } from "../ui/button";
-import type { AgentStatus, Definition, ScheduleRun } from "@melon/agent-contract";
+import { useChatRead } from "../chat/chat-queries";
+import { resultsPath } from "../chat/result-item";
+import type { ResultTable, AgentStatus, Definition, ScheduleRun } from "@melon/agent-contract";
 import Link from "next/link";
 import { Ellipsis, MessageSquare } from "lucide-react";
 import { repeatOptions, simpleCron, scheduleLabel, scheduleHistory, scheduleRows, type Task, type ScheduleRow } from "../../lib/schedules";
@@ -11,14 +13,25 @@ import { definitionHref } from "../../lib/utils";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from "../ui/dialog";
 import styles from "./scheduled-tasks.module.css";
 
+function RunFindings({ agent, run }: { agent: Definition; run: ScheduleRun }) {
+  const { data } = useChatRead<ResultTable[]>(["results", agent.id], resultsPath(agent.id), { staleTime: 30000 });
+  const items = data?.flatMap(table => table.items?.filter(item =>
+    item.contributors.some(c => c.conversationId === run.conversationId && (!run.turnId || c.turnId === run.turnId))
+  ) ?? []);
+  return items?.map(item => <Link className="result-link" key={item.id}
+    href={definitionHref(agent.id) + "#workspace/results/" + encodeURIComponent(item.id)}>View finding · {item.title}</Link>);
+}
+
 type Page = { data: Task[]; history?: ScheduleRun[]; cursor: string | null };
 type Action = {
   action: "disable" | "enable" | "delete" | "update";
   name: string;
+  scheduleId: string;
+  workspace?: boolean;
   expression?: ScheduleRecord["expression"];
 };
 
-function request<T>(id: string, input: Action | { action: "list"; cursor?: string }, signal?: AbortSignal) {
+function request<T>(id: string, input: Action | { action: "list"; cursor?: string; workspace?: boolean }, signal?: AbortSignal) {
   return api<T>("schedules/" + encodeURIComponent(id), {
     method: "POST",
     headers: { "content-type": "application/json", "x-melon-workbench": "dashboard" },
@@ -103,16 +116,22 @@ function Timing({
   );
 }
 
-async function listTasks(id: string, signal: AbortSignal) {
+async function listTasks(agent: Definition, signal: AbortSignal) {
   const tasks: Task[] = [];
   const history: ScheduleRun[] = [];
-  let cursor: string | undefined;
-  do {
-    const page: Page = await request<Page>(id, { action: "list", cursor }, signal);
-    tasks.push(...page.data);
-    history.push(...(page.history ?? []));
-    cursor = page.cursor ?? undefined;
-  } while (cursor);
+  const jobs = agent.workspaceSchedules;
+  const collections = jobs ? (jobs.ownerReminders ? [true, false] : [true]) : [false];
+  for (const workspace of collections) {
+    const info = workspace ? { workspace, managedBy: agent.name, destination: jobs?.audience } :
+      jobs ? { managedBy: "Owner", destination: "Private reminder" } : {};
+    let cursor: string | undefined;
+    do {
+      const page: Page = await request<Page>(agent.id, { action: "list", cursor, workspace }, signal);
+      tasks.push(...page.data.map(task => ({ ...task, ...info })));
+      history.push(...(page.history ?? []).map(run => ({ ...run, ...info })));
+      cursor = page.cursor ?? undefined;
+    } while (cursor);
+  }
   return { tasks, history: scheduleHistory(tasks, history) };
 }
 
@@ -121,7 +140,7 @@ function Actions({ task, title, agent }: Pick<ScheduleRow, "title" | "agent"> & 
   const [open, show] = useState(false);
   const [editing, edit] = useState(false);
   const change = useMutation({
-    mutationFn: (action: Omit<Action, "name">) => request(agent.id, { ...action, name: task.name }),
+    mutationFn: (action: Omit<Action, "name" | "scheduleId">) => request(agent.id, { ...action, name: task.name, scheduleId: task.scheduleId, workspace: task.workspace }),
     onSuccess: async () => {
       show(false);
       await client.invalidateQueries({ queryKey: ["schedules", agent.id] });
@@ -138,13 +157,14 @@ function Actions({ task, title, agent }: Pick<ScheduleRow, "title" | "agent"> & 
         }
       }}
     >
-      <DialogTrigger className="icon" disabled={change.isPending} aria-label={"Manage " + title}>
+      <DialogTrigger className="icon" disabled={change.isPending} aria-label={["Manage " + title, task.managedBy, task.destination].filter(Boolean).join(" · ")}>
         <Ellipsis size={18} />
       </DialogTrigger>
       <DialogContent>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
           {agent.name} · {timing(task.expression)} · {task.expression.timezone ?? "UTC"}
+          {task.managedBy && <> · Managed by {task.managedBy} · {task.destination}</>}
         </DialogDescription>
         {editing ? (
           <Timing
@@ -258,11 +278,11 @@ export function ScheduledTasks({
   const visible = selected ? [selected] : agents;
   const options = { staleTime: 0, refetchInterval: 60000 };
   const tasks = useQueries({
-    queries: visible.map(({ id, scheduling }) => ({
-      enabled: scheduling?.state === "ready",
+    queries: visible.map(agent => ({
+      enabled: agent.scheduling?.state === "ready",
       ...options,
-      queryKey: ["schedules", id],
-      queryFn: ({ signal }: { signal: AbortSignal }) => listTasks(id, signal),
+      queryKey: ["schedules", agent.id],
+      queryFn: ({ signal }: { signal: AbortSignal }) => listTasks(agent, signal),
     })),
   });
   const checks = useQueries({
@@ -341,6 +361,8 @@ export function ScheduledTasks({
                 <tr key={JSON.stringify([agent.id, run.id])}>
                   <th scope="row">
                     {run.name}<small>{run.timezone}</small>
+                    {run.managedBy && <small>Managed by {run.managedBy} · {run.destination}</small>}
+                    {run.workspace && run.conversationId && agent.hasResults && <RunFindings agent={agent} run={run} />}
                     {run.conversationId && <a className="result-link" href={
                       (run.conversationId === conversationId ? "" : "/s/" + encodeURIComponent(run.conversationId)) +
                       (run.turnId ? "#turn-" + encodeURIComponent(run.turnId) : "#conversation")
@@ -397,7 +419,9 @@ export function ScheduledTasks({
               const zone = row.expression.timezone ?? "UTC";
               return (
                 <tr key={row.key}>
-                  <th scope="row">{row.title}</th>
+                  <th scope="row">{row.title}
+                    {row.task?.managedBy && <small>Managed by {row.task.managedBy} · {row.task.destination}</small>}
+                  </th>
                   {global && (
                     <td>
                       <Link className="result-link" href={definitionHref(row.agent.id) + "#schedules"}>

@@ -68,6 +68,7 @@ function request<T>(
   });
 }
 type DocumentProps = {
+  fragment?: string;
   agent: string;
   run?: string;
   scope?: "conversation";
@@ -77,15 +78,17 @@ export function Documents(props: DocumentProps) {
   return <Workspace key={props.agent + "/" + (props.run ?? "")} {...props} />;
 }
 
-function Workspace({ agent, run, scope }: DocumentProps) {
+function Workspace({ agent, run, scope, fragment }: DocumentProps) {
   const [session, connect] = useState<Viewer & Access>();
   const [view, choose] = useState("");
   const [error, fail] = useState("");
   const [retry, refresh] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, boolean>>({});
   const dirty = Object.values(drafts).some(Boolean);
-  const [section, switchTo] = useState("documents");
-  const [visited, show] = useState(false);
+  const [current, switchTo] = useState("documents");
+  const section = fragment === undefined ? current : fragment.startsWith("#workspace/results") ? "data" :
+    fragment === "#workspace/sources" ? "knowledge" : "documents";
+  const [visited, show] = useState(section === "knowledge");
   useEffect(() => {
     if (!dirty) return;
     function warn(event: BeforeUnloadEvent) {
@@ -166,11 +169,13 @@ function Workspace({ agent, run, scope }: DocumentProps) {
   const sources = session.views.filter(item => item.id.startsWith("knowledge/") && !item.document);
   const documents = session.views.filter(item => !item.alias && !item.id.startsWith("knowledge/"));
   const knowledge = section === "knowledge" && sources.length > 0;
-  const data = section === "data";
+  const data = section === "data" && !!session.results;
   // Chat already has a full-width Results tab beside Workspace.
   const results = session.results && scope !== "conversation" && !run;
   function change(next: string) {
-    switchTo(next);
+    if (fragment !== undefined) {
+      location.hash = next === "data" ? "workspace/results" : next === "knowledge" ? "workspace/sources" : "workspace";
+    } else switchTo(next);
     if (next === "knowledge") show(true);
   }
   function panel(key: string, folders?: Viewer["views"]) {
@@ -193,7 +198,7 @@ function Workspace({ agent, run, scope }: DocumentProps) {
             <Library size={15}/> Sources
           </button>}
           {results && <button aria-pressed={data} onClick={() => change("data")}>
-            <Table2 size={15}/> Data
+            <Table2 size={15}/> Results
           </button>}
         </nav>
       )}
@@ -214,7 +219,7 @@ function Workspace({ agent, run, scope }: DocumentProps) {
           <span className={s.permission}>{session.writable ? "Can edit" : "Read only"}</span>
       </div>}
       </div>
-      {data && <div className={s.data}><ChatResults agent={agent}/></div>}
+      {data && <div className={s.data}><ChatResults agent={agent} target={fragment?.split("/")[2]}/></div>}
       {!data && !knowledge && !view && <p>No collections available. Start a run or chat to create one.</p>}
       {view && panel(view)}
       {visited && sources.length > 0 && panel("knowledge", sources)}

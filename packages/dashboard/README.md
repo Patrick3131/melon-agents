@@ -29,6 +29,28 @@ Use `projectEve` from `@melon/agent-contract/eve` for registered products and `s
 
 The runtime enforces permissions. Role selection only changes the catalog view. Encode IDs in links such as `/agents/<id>#role/<role>/tools`.
 
+## Publish scripts and checks
+
+Use `meta.behaviors` in the agent definition for product logic that affects what an agent can do, what changes or where results go. See the [monitor registry](../../agents/competitor-ad-monitor/system.ts). This is read-only documentation. The dashboard never executes a descriptor or reads a source path.
+
+```ts
+import type { AgentBehavior } from "@melon/agent-contract";
+
+export const behaviors: AgentBehavior[] = [{
+  id: "export", kind: "script", name: "Build an analysis dataset",
+  trigger: "When an analyst exports saved results",
+  description: "Groups ads by platform and ID and writes a private JSON Lines file.",
+  source: "agent/lib/dataset.ts",
+  roleIds: ["coordinator", "ad_analyst"], tools: ["results"],
+}];
+```
+
+- Import the list into `definition.ts` and pass it as `meta: { behaviors, ... }`. Keep IDs stable for links like `/agents/<id>#system/export`.
+- Use `script`, `check`, `hook`, `automation`, `integration`, `storage` or `handoff`. Describe the trigger, input, consequence and any limits or exceptions. Skip generic runtime primitives.
+- Link local tool names before the mount prefix, affected role IDs and other behavior IDs via `related`. The dashboard shows links in both directions. Omit roles for a system-wide action. Relationships do not prescribe an execution order.
+- Use package-relative source labels. To show a script's contents, set `skill` to an existing public bundle name and `source` to its file key. Use `instructions` for reviewed static guidance. Never publish credentials, session data or private workspace files.
+- Keep this list current when behavior changes. New scripts and checks require registration. The System tab also reads declared run phases, concurrency and runtime schedules. The Schedules tab shows configured tasks.
+
 ## Chats
 
 Set `meta.conversation` with a text input `field` and `placeholder` for a conversational product. Mount Workbench at `/chat/<agent>` and `/s/<conversation>`. The host must bind each follow-up to the same authorized Eve session. `ChatSurface` shares layout, history and composer placement with native `SessionChat`. Restricted hosts provide validated content and keep the raw stream server-side.
@@ -66,3 +88,13 @@ Use the `@melon/dashboard/compact-chat` export or pack `packages/dashboard/compa
 The host keeps pending turns and drafts in memory. A 202 with a valid conversation ID confirms acceptance. Return a JSON error of denied on definitive access loss or not_dispatched only with positive proof the provider never received the turn. Unknown outcomes require manual history review. Dashboard and compact threads share inline tool rows with a status and optional display summary. Raw tool payloads stay out of chat. The compact renderer supports Markdown tables, bare links, host-supplied link labels and copying replies.
 
 While a turn runs, follow-ups wait locally in the open conversation. Select an item to steer now or remove it before dispatch. Idle dispatch uses Eve queue mode. Keep the chat open until delivery. A compact draft pauses while its panel is closed. No pending message is stored on the server before dispatch. Supported chat bridges must forward the optional turnPolicy and preserve the original idempotency key.
+
+## Shared results and workspace schedules
+
+A result provider can publish an optional audience and one item per row in the same order. Give each item a stable ID, title and chronological contributions. Resolve source conversations through the supplied dashboard resolver. Leave restricted conversation and turn IDs out. CSV contains the display columns only.
+
+With recipients configured, **Ask about this** opens a draft for the last contributor. The operator can change agents, start a new linked chat, continue an accessible conversation or remove the reference. The question and selection stay together in tab storage. The dashboard re-reads the collection before sending. Only the typed message and optional collection name and item ID go to the recipient. The receiving agent needs read access to that collection.
+
+An installation can register a workspace schedule adapter and audience alongside an owner reminder adapter. Scope them separately. Dashboard mutations use the selected collection, name and immutable schedule ID. A run can link a contributing turn to its exact result. Runtime clocks stay in **System → Runtime settings**.
+
+Use the installation’s connections callback for operator-only live discovery. Supply display-safe service names, operation descriptions, inputs and role IDs. The workbench keeps these out of the public catalog. The connection authenticates again at execution.

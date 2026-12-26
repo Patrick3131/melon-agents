@@ -5,7 +5,25 @@ export interface ResultColumn {
   type: "text" | "number" | "boolean" | "date" | "datetime" | "link";
   help?: string;
 }
+export interface ResultContributor {
+  agent: string;
+  name: string;
+  date: string;
+  note?: string;
+  conversationId?: string;
+  turnId?: string;
+}
+export interface ResultItem {
+  id: string;
+  title: string;
+  contributors: ResultContributor[];
+  details?: { label: string; value: string }[];
+}
 export interface ResultTable {
+  /** Optional context follows the original row, outside the sortable and exportable cells. */
+  items?: ResultItem[];
+  audience?: string;
+  recipients?: { id: string; name: string }[];
   id: string;
   name: string;
   columns: ResultColumn[];
@@ -17,6 +35,9 @@ export function validateResults(tables: ResultTable[]) {
   const ids = new Set<string>();
   for (const table of tables) {
     const columns = new Set(table.columns.map(c => c.id));
+    if (table.items && (table.items.length !== table.rows.length ||
+        table.items.some(item => !item.id) || new Set(table.items.map(item => item.id)).size !== table.items.length))
+      throw new Error("Result item IDs must identify one row each");
     if (!table.id || ids.has(table.id) || !columns.size || columns.has("") ||
         columns.size !== table.columns.length ||
         (table.defaultSort && !columns.has(table.defaultSort.column)) ||
@@ -34,6 +55,9 @@ export interface ScheduleIssue {
 }
 
 export interface ScheduleRun {
+  managedBy?: string;
+  destination?: string;
+  workspace?: boolean;
   conversationId?: string;
   scheduleId?: string;
   id: string;

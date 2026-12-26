@@ -32,13 +32,18 @@ type KnowledgeStorage =
   | { kind: "local"; root: string }
   | { kind: "snapshot"; root: string; revision: string; syncedAt: string; stale?: boolean };
 
+export type ResolveConversation = (agent: string, session: string) => Promise<string | undefined>;
+
 export type Installation = {
+  /** Live service tools available to the authenticated dashboard operator only. */
+  connections?: NonNullable<Agent["providerTools"]>;
   agent: Agent;
   scheduleTool?: string;
+  workspaceSchedules?: { adapter: string; audience: string };
   scheduling?: Agent["definition"]["scheduling"];
   results?: (sql: Query, files?: {
     list(directory: string): Promise<string[]>;
-  }) => Promise<ResultTable[]>;
+  }, resolveConversation?: ResolveConversation) => Promise<ResultTable[]>;
   status?: (sql: Query) => Promise<AgentStatus>;
   slack?: () => {
     team?: string;

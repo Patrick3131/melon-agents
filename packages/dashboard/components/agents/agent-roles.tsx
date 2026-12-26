@@ -36,10 +36,23 @@ export function accessForRole(def: Definition, id?: string) {
   return id === undefined ? rows : rows.filter(row => row.actor === id);
 }
 
+export function behaviorsForRole(def: Definition, id?: string) {
+  const rows = def.behaviors ?? [];
+  return id === undefined ? rows : rows.filter(row => row.roleIds?.includes(id));
+}
+
+export function behaviorsForTool(def: Definition, name: string, id?: string) {
+  const local = name.split("__").at(-1)!;
+  // A local reference cannot distinguish two installations with the same tool.
+  if ((def.capabilities ?? []).filter(t => t.name.split("__").at(-1) === local).length > 1) return [];
+  return behaviorsForRole(def, id).filter(row => row.tools?.includes(local));
+}
+
 export function rolePanels(def: Definition, role: AgentRole) {
   const tools = toolsForRole(def.capabilities ?? [], role.id);
   return [
     "Instructions",
+    ...(behaviorsForRole(def, role.id).length ? ["System"] : []),
     ...(accessForRole(def, role.id).length ? ["Access"] : []),
     ...(def.hasProviderTools || tools.length ? ["Tools"] : []),
     ...(skillsForRole(def, role.id).length ? ["Skills"] : []),

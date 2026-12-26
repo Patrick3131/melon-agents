@@ -3,7 +3,7 @@ import { z } from "zod";
 import { activeTurn, openInteractions, queue, session, type SessionView } from "eve/events";
 import { SessionNotActiveError, type Session } from "eve/sessions";
 import { localEve, workbenchMode } from "./config";
-import { sql } from "./store";
+import { registerConversation, sql } from "./store";
 import { readSession } from "./inspection";
 import type { Installation } from "@melon/agent-runtime/host";
 
@@ -14,6 +14,11 @@ const wake = z.strictObject({
   task: z.string().min(1).max(4000), team: z.string(), user: z.string(), dm: z.string(),
   at: z.number(),
 });
+const workspace = z.strictObject({
+  workspace: z.literal(true), agent: z.string(), occurrence: z.string().min(1),
+  task: z.string().trim().min(1).max(4000), title: z.string(), at: z.number(),
+  conversation: z.uuid().optional(),
+});
 type Wake = z.infer<typeof wake>;
 function signature(body: string) {
   const { key } = localEve();
@@ -21,7 +26,11 @@ function signature(body: string) {
   return createHmac("sha256", key).update("scheduled-wake/").update(body).digest("hex");
 }
 
-export async function sendWake(input: Omit<Wake,"at">) {
+export function sendWorkspaceWake(input: Omit<z.infer<typeof workspace>, "at" | "workspace">) {
+  return sendWake({ ...input, workspace: true });
+}
+
+export async function sendWake(input: Omit<Wake,"at"> | Omit<z.infer<typeof workspace>, "at">) {
   const body = JSON.stringify({ ...input, at: Date.now() });
   const result = await fetch(localEve().origin + "/api/scheduled-wake", {
     method: "POST", body, headers: { authorization: "Bearer wake." + signature(body), "content-type": "application/json" },
@@ -43,13 +52,39 @@ export function wakeBlocked(view: SessionView) {
   if (openInteractions(view).length || activeTurn(view) || queue(view).length) return "busy";
 }
 
-export async function acceptWake(request: Request, attach: (id: string) => Session, installations: Installation[]) {
+export async function acceptWake(request: Request, attach: (id: string) => Session, installations: Installation[], from?: (address: string) => Pick<Session, "send">) {
   const deny = () => new Response(null, {status: 404});
   const body = await request.text();
   const token = request.headers.get("authorization")?.match(/^Bearer wake\.([a-f0-9]{64})$/)?.[1];
   if (!token || workbenchMode() !== "local" ||
       !timingSafeEqual(Buffer.from(token), Buffer.from(signature(body)))) return deny();
-  const input = wake.safeParse(JSON.parse(body));
+  const parsed = JSON.parse(body);
+  const job = workspace.safeParse(parsed);
+  if (job.success && from) {
+    const { agent, occurrence, task, title, conversation, at } = job.data;
+    const entry = installations.find(item => item.agent.definition.id === agent);
+    const mount = entry?.agent.eve?.mount;
+    if (!mount || !entry?.workspaceSchedules || !entry.conversations?.dashboardChat ||
+        Math.abs(Date.now() - at) > 60000) return deny();
+    const [existing] = await sql("SELECT delivery FROM melon_schedule_sessions WHERE agent=$1 AND occurrence=$2", [agent, occurrence]);
+    if (existing) return Response.json({ deliveryId: existing.delivery });
+    const [prior] = conversation ? await sql(
+      "SELECT session_id FROM melon_channel_sessions WHERE id=$1 AND agent=$2 AND address='dashboard'", [conversation, agent],
+    ) : [];
+    if (conversation && (!prior || (entry.conversations.authorizeSession &&
+        !await entry.conversations.authorizeSession(String(prior.session_id), sql, request.signal)))) return deny();
+    const target = prior ? attach(String(prior.session_id)) : from("dashboard/" + mount + "/workspace-" + occurrence);
+    const receipt = await target.send(task, {
+      turnPolicy: "queue", idempotencyKey: "workspace/" + occurrence,
+      auth: {
+        authenticator: "workspace-schedule", principalId: "workspace/" + mount, principalType: "service",
+        attributes: { melonMount: mount, address: "dashboard", occurrence },
+      },
+    });
+    await registerScheduledChat(agent, occurrence, title, "dashboard", receipt);
+    return Response.json({ deliveryId: receipt.deliveryId });
+  }
+  const input = wake.safeParse(parsed);
   if (!input.success || Math.abs(Date.now() - input.data.at) > 60000) return deny();
   const { agent, conversation, occurrence, task, team, dm, user } = input.data;
   const installation = installations.find(i => i.agent.definition.id === agent);
@@ -84,5 +119,34 @@ export async function acceptWake(request: Request, attach: (id: string) => Sessi
   } catch (error) {
     if (error instanceof SessionNotActiveError) return skip("expired");
     throw error;
+  }
+}
+
+// Index the accepted delivery independently of collection and transport retries.
+export async function registerScheduledChat(
+  agent: string, occurrence: string, title: string, address: string,
+  receipt: { sessionId: string; deliveryId: string },
+) {
+  if (workbenchMode() !== "local") return;
+  for (let attempt = 0; attempt < 2; attempt++) try {
+    const [existing] = await sql(
+      `SELECT s.delivery,c.session_id FROM melon_schedule_sessions s
+       JOIN melon_channel_sessions c ON c.agent=s.agent AND c.id=s.conversation
+       WHERE s.agent=$1 AND s.occurrence=$2`, [agent, occurrence]);
+    if (existing) {
+      if (existing.delivery !== receipt.deliveryId || existing.session_id !== receipt.sessionId)
+        console.warn("Conflicting schedule receipt", agent, occurrence);
+      return;
+    }
+    const conversation = await registerConversation(agent, receipt.sessionId, address);
+    const subject = title.replace(/--[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i, "");
+    await sql(
+      `INSERT INTO melon_schedule_sessions(agent, occurrence, conversation, delivery, title)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT(agent, occurrence) DO NOTHING`,
+      [agent, occurrence, conversation, receipt.deliveryId, subject],
+    );
+    return;
+  } catch {
+    if (attempt) console.warn("Could not index scheduled conversation", agent, occurrence);
   }
 }
