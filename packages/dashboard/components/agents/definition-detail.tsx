@@ -23,7 +23,7 @@ import { ScheduledTasks } from "./scheduled-tasks";
 import { ChatResults } from "../chat/chat-results";
 import { Documents } from "../workspace/documents";
 import { Markdown } from "../markdown";
-import { AgentSystem, SystemLink } from "./agent-system";
+import { AgentSystem, SystemLink, type SystemPosition } from "./agent-system";
 import { accessForRole, behaviorsForRole, behaviorsForTool, ToolInputs, RoleInstructions, RoleModel, rolePanels, skillsForRole, selectedRole, tabHash, toolLabel, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
@@ -419,6 +419,7 @@ function Detail({
   const lead = def.roles?.find(item => item.kind === "lead");
   const overview = !!def.channelOnly || !!def.roles?.length || (!workflow && !!linkedAgents.length);
   const behaviors = behaviorsForRole(def, role?.id);
+  const [position, remember] = useState<SystemPosition>();
   const hasSystem = behaviors.length || def.schedules?.length || def.concurrency || Object.values(def.phases ?? {}).some(Boolean);
   const tabId = (panel: string) => id + "-" + panel.replaceAll(" ", "-");
   const panels = role
@@ -456,6 +457,7 @@ function Detail({
     return () => observer.disconnect();
   }, [active, id]);
   function openPanel(panel: string) {
+    if (panel === "System") remember(undefined);
     const next = prefix + tabHash(panel, role).slice(1);
     // Keep tab changes and role links on the same native fragment navigation path.
     if (window.location.hash !== next) window.location.replace(next);
@@ -535,7 +537,8 @@ function Detail({
       >
         {active === "Workspace" && (def.workspace ? <Documents agent={def.id} fragment={hash}/> : <ChatResults agent={def.id} target={hash.split("/")[2]}/>)}
         {active === "System" && (
-          <AgentSystem key={target} target={target} def={def} role={role} prefix={prefix} behaviors={behaviors} />
+          <AgentSystem key={target} target={target} def={def} role={role} prefix={prefix}
+            behaviors={behaviors} position={position} remember={remember} />
         )}
         {active === "Access" && <Access def={def} role={role} />}
         {active === "Schedules" && <ScheduledTasks agents={[def]} />}

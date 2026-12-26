@@ -52,23 +52,30 @@ function Execution({ def }: { def: Definition }) {
   );
 }
 
-export function AgentSystem({ def, role, prefix, behaviors, target }: {
+export type SystemPosition = { query: string; kind?: AgentBehavior["kind"]; item: string };
+
+export function AgentSystem({ def, role, prefix, behaviors, target, position, remember }: {
+  position?: SystemPosition;
+  remember: (position: SystemPosition) => void;
   def: Definition;
   role?: AgentRole;
   prefix: string;
   behaviors: AgentBehavior[];
   target?: string;
 }) {
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<AgentBehavior["kind"]>();
+  // Returning from a tool restores its source. Explicit behavior links take precedence.
+  const [previous] = useState(target ? undefined : position);
+  const selected = target ?? previous?.item;
+  const [query, setQuery] = useState(previous?.query ?? "");
+  const [kind, setKind] = useState(previous?.kind);
   const filters = groups(behaviors);
   const focus = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (target && focus.current) {
+    if (selected && focus.current) {
       focus.current.focus({ preventScroll: true });
       focus.current.scrollIntoView({ block: "nearest" });
     }
-  }, [target]);
+  }, [selected]);
   const all = def.behaviors ?? [];
   const visible = behaviors.filter(item => (!kind || item.kind === kind) && [
     item.name, item.kind, item.trigger, item.description, item.source, item.skill, item.instructions, ...(item.tools ?? []),
@@ -97,18 +104,20 @@ export function AgentSystem({ def, role, prefix, behaviors, target }: {
         {role && <a href={prefix + "system"}>View the full system for {def.name}</a>}
         {!visible.length && <p role="status">No matching behaviors. <button type="button" onClick={() => { setQuery(""); setKind(undefined); }}>Clear filter</button></p>}
         {visible.map(item => {
+          const rememberSource = () => remember({ query, kind, item: encodeURIComponent(item.id) });
           const tools = item.tools?.flatMap(name => {
             const matches = def.capabilities?.filter(t => t.name.split("__").at(-1) === name);
             const tool = matches?.length === 1 ? matches[0] : undefined;
             if (role && !tool?.roleIds?.includes(role.id)) return [];
             return [tool
-              ? <a key={name} href={prefix + "tools/" + encodeURIComponent(tool.name)}><code>{name}</code></a>
+              ? <a key={name} href={prefix + "tools/" + encodeURIComponent(tool.name)}
+                  onClick={rememberSource}><code>{name}</code></a>
               : <code key={name}>{name} (unlisted)</code>];
           });
           const linked = all.filter(other => item.related?.includes(other.id) || other.related?.includes(item.id));
           const bundle = def.skillBundles?.find(skill => skill.name === item.skill);
           const file = bundle && Object.hasOwn(bundle.files, item.source) ? bundle.files[item.source] : undefined;
-          const current = target === encodeURIComponent(item.id);
+          const current = selected === encodeURIComponent(item.id);
           return (
             <article key={item.id} tabIndex={-1} aria-label={item.name} ref={current ? focus : undefined}>
               <span className={styles.kind}>{kinds[item.kind]}</span>
@@ -117,7 +126,7 @@ export function AgentSystem({ def, role, prefix, behaviors, target }: {
                 <p className={styles.trigger}>{item.trigger}</p>
                 <p>{item.description}</p>
                 {item.kind === "integration" && def.hasProviderTools && !tools?.length &&
-                  <a href={prefix + tabHash("Tools", role).slice(1)}>View tools and connections</a>}
+                  <a href={prefix + tabHash("Tools", role).slice(1)} onClick={rememberSource}>View tools and connections</a>}
                 <details open={current || undefined}>
                   <summary>View details</summary>
                 <dl>

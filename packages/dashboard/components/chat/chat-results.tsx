@@ -62,11 +62,20 @@ function ResultsTable({ table, children, agent, target, inChat }: {
     restore.current = 0;
   }, [page, query, sort, filter]);
   useEffect(() => {
+    if (target) return;
     const element = scroll.current;
+    const save = () => {
+      try {
+        sessionStorage.setItem(key, JSON.stringify({
+          query, page, filter, expanded, sort, top: element?.scrollTop ?? 0,
+        }));
+      } catch { /* Storage may be disabled. Keep navigation available. */ }
+    };
+    // A hard reload can skip React's cleanup.
+    window.addEventListener("pagehide", save);
     return () => {
-      if (!target) sessionStorage.setItem(key, JSON.stringify({
-        query, page, filter, expanded, sort, top: element?.scrollTop ?? 0,
-      }));
+      window.removeEventListener("pagehide", save);
+      save();
     };
   }, [query, page, filter, expanded, sort, key, target]);
   const items = new Map(table.rows.map((row, i) => [row, table.items?.[i]]));
