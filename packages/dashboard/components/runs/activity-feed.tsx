@@ -1,15 +1,15 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, CalendarClock, CircleAlert, CircleCheck, CircleDashed, MessageSquare, Play, Search, SlidersHorizontal } from "lucide-react";
-import type { ActivityPage, ActivitySummary, Definition } from "@melon/agent-contract";
+import type { ActivitySummary, Definition } from "@melon/agent-contract";
 import { agentLabels } from "../../lib/directory";
-import { api } from "../../lib/api";
-import { chatTitle } from "../../lib/chat-navigation";
+import { activityChatHref, chatTitle } from "../../lib/chat-navigation";
 import { Button } from "../ui/button";
+import { useActivityPage, useActivitySearch } from "./use-activity-page";
 import s from "./activity-feed.module.css";
 
 type Props = { agents: Definition[]; start: ReactNode };
@@ -28,10 +28,11 @@ function dateLabel(value: string) {
   return day.toDateString() === today.toDateString() ? "Yesterday" : date.format(day);
 }
 
-function Row({ row, agent, remember }: { row: ActivitySummary; agent: string; remember: () => void }) {
+function Row({ row, agent, groups, team, remember }: {
+  row: ActivitySummary; agent: string; groups?: string[]; team: string; remember: () => void;
+}) {
   const { kind, status } = row;
-  const chat = row.conversationId ? "/s/" + encodeURIComponent(row.conversationId) +
-    (row.turnId ? "#turn-" + encodeURIComponent(row.turnId) : "") : undefined;
+  const chat = activityChatHref(row, groups, team);
   const href = kind === "schedule" ? "/schedules?" + new URLSearchParams({ agent: row.agentId, occurrence: row.id })
     : kind === "chat" ? chat! : "/runs/" + encodeURIComponent(row.id);
   const Icon = kind === "schedule" ? CalendarClock : kind === "chat" ? MessageSquare : Play;
@@ -76,43 +77,14 @@ function Feed({ agents, start }: Props) {
   const [expanded, setExpanded] = useState(false);
   const applied = [type !== "all" && title(type), team, names.get(agent), status && title(status)].filter(Boolean);
   const scope = agents.map(a => a.id).join(",");
-  const searchKey = ["activity-search", scope];
-  const [search, setSearch] = useState(() => client.getQueryData<string>(searchKey) ?? "");
-  const [q, setQ] = useState(search.trim());
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(search.trim()), search.trim() ? 200 : 0);
-    return () => clearTimeout(timer);
-  }, [search]);
-  function edit(value: string) {
-    setSearch(value);
-    client.setQueryData(searchKey, value);
-  }
+  const { search, q, edit } = useActivitySearch(scope);
   function change(next: Record<string, string>) {
     const url = new URLSearchParams({ type, team, agent, status, ...next });
     for (const [k, v] of [...url]) if (!v || (k === "type" && v === "all")) url.delete(k);
     window.history.replaceState(null, "", "/activity" + (url.size ? "?" + url : ""));
   }
   const filters = { type, agent, team, status, q };
-  const page = useInfiniteQuery({
-    queryKey: ["activity", scope, filters],
-    initialPageParam: "",
-    enabled: search.trim() === q,
-    queryFn: ({ pageParam, signal }) => {
-      const query = new URLSearchParams({ ...filters, status: status || "all" });
-      if (pageParam) query.set("cursor", pageParam);
-      return api<ActivityPage>("activity?" + query, { signal });
-    },
-    getNextPageParam: page => page.next,
-    staleTime: 0,
-    refetchInterval: query => {
-      const pages = query.state.data?.pages;
-      if (!pages || pages.length > 1) return false;
-      return pages[0].rows.some(row => row.status === "running" || row.status === "queued") ? 5000 : 60000;
-    },
-  });
-  const denied = page.error && [401, 403, 404].includes((page.error as { status?: number }).status ?? 0);
-  const pages = denied ? [] : page.data?.pages ?? [];
-  const rows = pages.flatMap(p => p.rows);
+  const { page, denied, pages, rows } = useActivityPage(scope, filters, search.trim() === q);
   const filtered = !!(q || agent || team || status);
   const restoreKey = ["activity-return", scope, filters];
   useEffect(() => {
@@ -182,7 +154,9 @@ function Feed({ agents, start }: Props) {
           const label = dateLabel(row.createdAt);
           return <DayEntry key={identity(row)}
             label={i === 0 || dateLabel(rows[i - 1].createdAt) !== label ? label : undefined}>
-            <Row row={row} agent={names.get(row.agentId) ?? row.agentId} remember={() => client.setQueryData(restoreKey, identity(row))} />
+            <Row row={row} agent={names.get(row.agentId) ?? row.agentId} team={team}
+              groups={agents.find(a => a.id === row.agentId)?.groups}
+              remember={() => client.setQueryData(restoreKey, identity(row))} />
           </DayEntry>;
         })}
       </ul>}

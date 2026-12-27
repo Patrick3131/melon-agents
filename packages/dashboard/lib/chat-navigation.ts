@@ -1,4 +1,15 @@
-import type { ResultItem } from "@melon/agent-contract";
+import type { ActivitySummary, ResultItem } from "@melon/agent-contract";
+import { teamLink } from "./teams";
+
+export function activityChatHref(
+  row: Pick<ActivitySummary, "conversationId" | "turnId">, groups: string[] = [], selected?: string,
+) {
+  if (!row.conversationId) return;
+  const team = selected && groups.includes(selected) ? selected : groups.length === 1 ? groups[0] : undefined;
+  const href = team ? teamLink(team, "chats", { chat: row.conversationId })
+    : "/s/" + encodeURIComponent(row.conversationId);
+  return href + (row.turnId ? "#turn-" + encodeURIComponent(row.turnId) : "");
+}
 
 export function chatTitle(text: string) {
   // Linked messages end in a collection reference. Rail subjects may have already

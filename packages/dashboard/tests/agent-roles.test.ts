@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { accessForRole, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, RoleModel, rolePanels, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
+import { accessForRole, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, roleModel, connectedActions, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -62,15 +62,6 @@ test("role links address a single definition and tab even with special character
   assert.equal(tabHash("Entry points"), "#entry-points");
   assert.equal(selectedRole({ ...def, roles: undefined }, "#role/translator/tools"), undefined);
 });
-test("role pages only include instructions and applicable tools", () => {
-  const translator = def.roles![1];
-  assert.deepEqual(rolePanels(def, translator), ["Instructions", "Tools"]);
-  assert.deepEqual(rolePanels({ ...def, capabilities: [] }, translator), ["Instructions"]);
-  assert.deepEqual(rolePanels({ ...def, hasProviderTools: true, capabilities: [] }, translator), [
-    "Instructions",
-    "Tools",
-  ]);
-});
 test("a role only shows its own scope and instructions, even if a sibling publishes more", () => {
   const render = (index: number) =>
     renderToStaticMarkup(React.createElement(RoleInstructions, { role: def.roles![index] }));
@@ -119,18 +110,16 @@ test("tool inputs explain required fields, choices and alternative identifiers",
   assert.match(html, /Supply a URL or handle.*platform.*Required.*A \/ B.*handle.*Optional.*Public handle/);
 });
 
-test("role model labels distinguish inherited models from explicit choices", () => {
+test("a specialist never receives an inferred model", () => {
   const child = def.roles![1];
-  const render = (model?: string, override?: string) => renderToStaticMarkup(
-    React.createElement(RoleModel, { def: { ...def, model }, role: { ...child, model: override } }),
-  );
-  assert.equal(render(), "");
-  assert.equal(render("lead"), "lead (inherited)");
+  const render = (model?: string, override?: string) => roleModel({ ...def, model }, { ...child, model: override });
+  assert.equal(render(), null);
+  assert.equal(render("lead"), null);
   assert.equal(render("lead", "specialist"), "specialist");
   assert.equal(render("lead", "lead"), "lead");
 });
 
-test("the Skills tab follows the roles with published guides", () => {
+test("skills and dashboard actions are only attributed to their published roles", () => {
   const agent = {
     ...def,
     skillBundles: [{
@@ -141,8 +130,16 @@ test("the Skills tab follows the roles with published guides", () => {
     }],
   };
   const [editor, translator] = agent.roles!;
-  assert.ok(rolePanels(agent, translator).includes("Skills"));
-  assert.ok(!rolePanels(agent, editor).includes("Skills"));
+  const catalog = { tools: [
+    { name: "meeting__record", description: "", service: "Meetings", roleIds: [editor.id] },
+    { name: "listing__read", description: "", service: "Directory" },
+    { name: "translate", description: "", roleIds: [translator.id] },
+  ], notices: [] };
+  assert.deepEqual(registeredCounts(agent, translator.id), { tools: 1, skills: 1 });
+  assert.deepEqual(registeredCounts(agent, editor.id), { tools: 2, skills: 0 });
+  assert.deepEqual(connectedActions(catalog, editor.id), [catalog.tools[0]]);
+  assert.deepEqual(connectedActions(catalog, translator.id), []);
+  assert.deepEqual(connectedActions(undefined, translator.id), []);
   assert.equal(tabHash("Skills"), "#skills");
   assert.equal(tabHash("Skills", translator), "#role/translator/skills");
 });
@@ -153,9 +150,8 @@ test("Access follows declared actor IDs independently of tools and role labels",
   const agent = {...def, access: [grant, {...grant, actor: translator.name}]};
   assert.deepEqual(accessForRole(agent), agent.access);
   assert.deepEqual(accessForRole(agent, editor.id), [grant]);
-  assert.ok(rolePanels(agent, editor).includes("Access"));
-  assert.ok(!rolePanels(agent, translator).includes("Access"));
-  assert.ok(!rolePanels(def, editor).includes("Access"));
+  assert.deepEqual(accessForRole(agent, translator.id), []);
+  assert.deepEqual(accessForRole(def, editor.id), []);
   assert.equal(tabHash("Access", editor), "#role/editor/access");
 });
 
@@ -172,8 +168,7 @@ test("behavior links use catalog keys for role variants and never infer identity
     ],
   };
   assert.deepEqual(behaviorsForRole(agent, "editor"), agent.behaviors);
-  assert.ok(rolePanels(agent, def.roles![0]).includes("How it works"));
-  assert.ok(!rolePanels(agent, def.roles![1]).includes("How it works"));
+  assert.deepEqual(behaviorsForRole(agent, "translator"), []);
   const [alias, other] = toolsForRole(agent.capabilities!, "editor");
   assert.equal(alias.name, "alias");
   assert.deepEqual(behaviorsForTool(agent, toolKey(alias), "editor"), agent.behaviors);

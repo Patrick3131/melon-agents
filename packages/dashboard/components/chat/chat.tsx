@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { AgentMark } from "../../compact/agent-mark";
-import { teamHref } from "../../lib/teams";
+import { teamHref, teamLink } from "../../lib/teams";
 import {
   useEffect,
   useLayoutEffect,
@@ -279,7 +279,15 @@ export function ChatSurface({
   activityLabel,
   turnControl,
   agentId,
+  team,
+  recipientPicker,
+  offset,
+  rememberOffset,
 }: Options & {
+  team?: string;
+  recipientPicker?: ReactNode;
+  offset?: number | null;
+  rememberOffset?: (value: number | null) => void;
   status: string;
   subject: string;
   composer: ReactNode;
@@ -305,7 +313,9 @@ export function ChatSurface({
   const tab = (view === "workspace" && (workspace || files)) || (view === "activity" && hasActivity) ||
     (view === "agent" && agentOverview) ? view : "conversation";
   const currentWorkspace = useRef("#workspace");
-  const [jump, setJump] = useState(false);
+  // An explicit turn takes precedence over a previously scrolled team chat.
+  const [jump, setJump] = useState(() => offset != null && typeof window !== "undefined" && !location.hash.startsWith("#turn-"));
+  const restore = useRef(offset);
   const [openedFiles, showFiles] = useState(false);
   const transcript = useRef<HTMLDivElement>(null);
   const id = sessionId;
@@ -362,8 +372,10 @@ export function ChatSurface({
     ).find((el) => "#turn-" + encodeURIComponent(el.dataset.turn!) === location.hash);
     target?.setAttribute("aria-current", "location");
     if (target && !jump) target.scrollIntoView({ block: "start" });
+    else if (jump && restore.current != null) panel.scrollTop = restore.current;
     else if (!jump && status !== "resuming" && tab === "conversation")
       panel.scrollTop = panel.scrollHeight;
+    restore.current = null;
     const observer = new ResizeObserver(() => {
       if (!jump && !target) panel.scrollTop = panel.scrollHeight;
     });
@@ -374,6 +386,8 @@ export function ChatSurface({
     };
   }, [id, tab, status, jump, fragment]);
   const Shell = agentId ? "div" : "main";
+  const member = agentId ? <Link href={team ? teamLink(team, "members", { agent: agentId }) :
+    "/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name;
   return (
     <Shell className={agentId ? "chat-pane" : "chat-shell"}>
       {!agentId && <WorkspaceHeader
@@ -437,18 +451,18 @@ export function ChatSurface({
           <div className="chat-toolbar">
             <div className="chat-session-title">
               <AgentMark name={recipient.name} />
-              <div className="chat-identity">
-                <h1>{subject || (agentId ? <Link href={"/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name)}</h1>
-                {(subject || (agentId && recipient.groups?.length)) ? <small>
-                  {agentId && recipient.groups?.map((group, i) => <span key={group}>{i > 0 && " · "}<Link href={teamHref(group)}>{group}</Link></span>)}
-                  {subject && !!recipient.groups?.length && " · "}
-                  {subject && (agentId ? <Link href={"/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name)}
+              {recipientPicker || <div className="chat-identity">
+                <h1>{subject || member}</h1>
+                {(subject || (!team && agentId && recipient.groups?.length)) ? <small>
+                  {!team && agentId && recipient.groups?.map((group, i) => <span key={group}>{i > 0 && " · "}<Link href={teamHref(group)}>{group}</Link></span>)}
+                  {!team && subject && !!recipient.groups?.length && " · "}
+                  {subject && member}
                 </small> : null}
-              </div>
+              </div>}
             </div>
             {turnControl}
             {agentId && tab !== "conversation" && <button className="button secondary" onClick={() => selectTab("conversation")}>Back to chat</button>}
-            {agentId && tab === "conversation" && workspace && <button className="button secondary" onClick={() => selectTab("workspace")}>Files</button>}
+            {agentId && tab === "conversation" && workspace && <button className="button secondary" onClick={() => selectTab("workspace")}>{team ? "Chat files" : "Files"}</button>}
             {agentId && tab === "conversation" && hasActivity && <button className="button secondary chat-run-details" onClick={() => selectTab("activity")}>Run details {activityLabel}</button>}
             {accessHref && <a href={accessHref}>View access</a>}
             {started && !agentId && <a href={newSessionHref}>
@@ -503,10 +517,9 @@ export function ChatSurface({
                 aria-label="Scroll chat"
                 onScroll={(e) => {
                   const panel = e.currentTarget;
-                  setJump(
-                    panel.scrollHeight - panel.clientHeight - panel.scrollTop >
-                      40,
-                  );
+                  const aboveLatest = panel.scrollHeight - panel.clientHeight - panel.scrollTop > 40;
+                  rememberOffset?.(aboveLatest ? panel.scrollTop : null);
+                  setJump(aboveLatest);
                 }}
               >
                 <div className="chat-column">
@@ -519,7 +532,7 @@ export function ChatSurface({
                 {jump && tab === "conversation" && (
                   <button className="chat-jump" aria-label="Jump to latest" title="Jump to latest"
                     onClick={() => {
-                      history.replaceState(history.state, "", location.pathname);
+                      history.replaceState(history.state, "", location.pathname + location.search);
                       setJump(false);
                     }}>
                     <ArrowDown size={16} aria-hidden />

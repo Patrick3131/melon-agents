@@ -5,6 +5,21 @@ export function teamHref(name: string) {
   return "/teams/" + encodeURIComponent(name);
 }
 
+export const teamTabs = ["members", "files", "tables", "chats"] as const;
+export type TeamTab = typeof teamTabs[number];
+
+export function teamTab(value?: string | null): TeamTab {
+  return teamTabs.find(tab => tab === value) ?? "members";
+}
+
+export function teamLink(team: string, tab: TeamTab, selection: Record<string, string | undefined> = {}) {
+  const query = new URLSearchParams({ tab });
+  for (const [key, value] of Object.entries(selection)) {
+    if (value !== undefined && key !== "tab") query.set(key, value);
+  }
+  return teamHref(team) + "?" + query;
+}
+
 export function teamNames(agents: Definition[]) {
   return [...new Set(agents.flatMap(agent => agent.groups ?? []))].sort((a,b) => a.localeCompare(b));
 }

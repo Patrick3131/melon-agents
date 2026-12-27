@@ -58,7 +58,12 @@ export function ChatComposer({
     if (draftKey) {
       if (!value.trim() && returnDraft()?.key === draftKey) saveReturnDraft(null);
       sessionStorage.setItem(draftKey, value);
-      if (draftAgent && value.trim()) saveReturnDraft({ href: draft?.href ?? location.pathname, agent: draftAgent, key: draftKey });
+      if (draftAgent && value.trim()) {
+        const href = location.pathname.startsWith("/teams/")
+          ? location.pathname + location.search + (context ? location.hash : "")
+          : draft?.href ?? location.pathname;
+        saveReturnDraft({ href, agent: draftAgent, key: draftKey });
+      }
     }
   }
   useEffect(() => {

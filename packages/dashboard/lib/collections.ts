@@ -12,6 +12,17 @@ function collectionId(agent: string, resource: WorkspaceResource) {
   return resource.collection?.shared ? resource.collection.id : agent + ":" + (resource.collection?.id ?? resource.id);
 }
 
+/** Match the authorised registration first. Only then resolve an explicitly shared view. */
+export function selectedResource(members: Definition[], folders: boolean, agent: string | null, view: string | null) {
+  const views = collectionGroups(members).flatMap(g => g.views).filter(v => !!v.resource.folder === folders);
+  if (agent === null && view === null) return views[0];
+  if (!agent || !view) return;
+  const requested = members.find(member => member.id === agent)?.resources?.find(resource => resource.id === view);
+  if (!requested || !!requested.folder !== folders) return;
+  const id = collectionId(agent, requested);
+  return views.find(v => v.resource.id === view && collectionId(v.agent, v.resource) === id);
+}
+
 /** An explicit shared collection and equal local view IDs refer to one registration. */
 export function collectionGroups(agents: Definition[]) {
   const groups = new Map<string, Collection>();

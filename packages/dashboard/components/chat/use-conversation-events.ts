@@ -52,6 +52,7 @@ export function useConversationEvents(id: string | undefined, agent: string, ins
         }
         if (event.data === "settled") {
           void client.invalidateQueries({ queryKey: ["chats", agent] });
+          void client.invalidateQueries({ queryKey: ["activity-page"] });
           for (const key of ["results", "status", "schedules"])
             void client.invalidateQueries({ queryKey: [key, agent] });
         }

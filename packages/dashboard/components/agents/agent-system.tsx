@@ -1,9 +1,9 @@
 import type { AgentBehavior, AgentRole, Definition } from "@melon/agent-contract";
 import { Search } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Markdown } from "../markdown";
-import { actionLabels, tabHash, toolKey, toolsForRole } from "./agent-roles";
+import { actionLabels, skillsForRole, tabHash, toolKey, toolsForRole } from "./agent-roles";
 import styles from "./agent-system.module.css";
 
 const kinds = {
@@ -41,31 +41,18 @@ function Execution({ def }: { def: Definition }) {
   );
 }
 
-export type SystemPosition = { query: string; kind?: AgentBehavior["kind"]; item: string };
-
-export function AgentSystem({ def, role, prefix, behaviors, target, position, remember }: {
-  position?: SystemPosition;
-  remember: (position: SystemPosition) => void;
+export function AgentSystem({ def, role, roleHref, behaviors, target }: {
   def: Definition;
   role?: AgentRole;
-  prefix: string;
+  roleHref: (actor: AgentRole) => string;
   behaviors: AgentBehavior[];
   target?: string;
 }) {
-  // Returning from a tool restores its source. Explicit behavior links take precedence.
-  const [previous] = useState(target ? undefined : position);
-  const selected = target ?? previous?.item;
-  const [query, setQuery] = useState(previous?.query ?? "");
-  const [kind, setKind] = useState(previous?.kind);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<AgentBehavior["kind"]>();
+  const root = !role || role.kind === "lead";
   const filters = groups(behaviors);
-  const focus = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (selected && focus.current) {
-      focus.current.focus({ preventScroll: true });
-      focus.current.scrollIntoView({ block: "nearest" });
-    }
-  }, [selected]);
-  const all = def.behaviors ?? [];
+  const bundles = skillsForRole(def, role?.id);
   const published = toolsForRole(def.capabilities ?? [], role?.id);
   const actionLabel = actionLabels(published, def.roles);
   const visible = behaviors.filter(item => (!kind || item.kind === kind) && [
@@ -74,7 +61,10 @@ export function AgentSystem({ def, role, prefix, behaviors, target, position, re
   ].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className={styles.system}>
-      {!role && def.workspaceSchedules && <p>Runs independently in {def.workspaceSchedules.audience}. <Link href={"/schedules?agent=" + encodeURIComponent(def.id)}>View schedules</Link></p>}
+      {root && (def.scheduling || def.workspaceSchedules) && <p>
+        {def.workspaceSchedules && "Runs independently in " + def.workspaceSchedules.audience + ". "}
+        <Link prefetch={false} href={"/schedules?agent=" + encodeURIComponent(def.id)}>View schedules</Link>
+      </p>}
       {!!behaviors.length && <>
         <div className={styles.heading}>
           <h3>Behaviors</h3>
@@ -92,45 +82,42 @@ export function AgentSystem({ def, role, prefix, behaviors, target, position, re
             </button>
           )}
         </div>}
-        {role && <a href={prefix + "how-it-works"}>See all behaviors for {def.name}</a>}
         {!visible.length && <p role="status">No matching behaviors. <button type="button" onClick={() => { setQuery(""); setKind(undefined); }}>Clear filter</button></p>}
         {visible.map(item => {
-          const rememberSource = () => remember({ query, kind, item: encodeURIComponent(item.id) });
           const tools = item.tools?.flatMap(name => {
             const tool = published.find(t => toolKey(t) === name);
             if (!tool && role) return [];
             return [tool
-              ? <a key={name} href={prefix + tabHash("Tools", role).slice(1) + "/" + encodeURIComponent(name)}
-                  onClick={rememberSource}>{actionLabel(tool)}</a>
+              ? <a key={name} href={tabHash("Tools", role) + "/" + encodeURIComponent(name)}>{actionLabel(tool)}</a>
               : <code key={name}>{name} (unlisted)</code>];
           });
-          const linked = all.filter(other => item.related?.includes(other.id) || other.related?.includes(item.id));
-          const bundle = def.skillBundles?.find(skill => skill.name === item.skill);
+          const linked = behaviors.filter(other => item.related?.includes(other.id) || other.related?.includes(item.id));
+          const bundle = bundles.find(skill => skill.name === item.skill);
           const file = bundle && Object.hasOwn(bundle.files, item.source) ? bundle.files[item.source] : undefined;
-          const current = selected === encodeURIComponent(item.id);
+          const current = target === encodeURIComponent(item.id);
           return (
-            <article key={item.id} tabIndex={-1} aria-label={item.name} ref={current ? focus : undefined}>
+            <article key={item.id} tabIndex={-1} aria-label={item.name} data-target={current || undefined}>
               <span className={styles.kind}>{kinds[item.kind]}</span>
               <div>
                 <h4>{item.name}</h4>
                 <p className={styles.trigger}>{item.trigger}</p>
                 <p>{item.description}</p>
                 {item.kind === "integration" && def.hasProviderTools && !tools?.length &&
-                  <a href={prefix + "connections"} onClick={rememberSource}>View connections</a>}
+                  <a href={tabHash("Connections", role)}>View connections</a>}
                 <details open={current || undefined}>
                   <summary>View details</summary>
                 <dl>
                   {!!item.roleIds?.length && <div><dt>Roles</dt><dd>{item.roleIds.map(id => {
                     const actor = def.roles?.find(r => r.id === id);
-                    return actor ? <a key={id} onClick={rememberSource} href={prefix + tabHash("Overview", actor).slice(1)}>{actor.name}</a>
+                    return actor ? <Link key={id} prefetch={false} href={roleHref(actor)}>{actor.name}</Link>
                       : <code key={id}>{id}</code>;
                   })}</dd></div>}
                   {!!tools?.length && <div><dt>Tools</dt><dd>{tools}</dd></div>}
                   {!!linked.length && <div><dt>Related</dt><dd>{linked.map(other =>
-                    <a key={other.id} onClick={rememberSource} href={prefix + "how-it-works/" + encodeURIComponent(other.id)}>{other.name}</a>
+                    <a key={other.id} href={tabHash("How it works", role) + "/" + encodeURIComponent(other.id)}>{other.name}</a>
                   )}</dd></div>}
                   <div><dt>Source</dt><dd><code>{item.source}</code></dd></div>
-                  {bundle && <div><dt>Skill</dt><dd><a onClick={rememberSource} href={prefix + tabHash("Skills", role && Object.hasOwn(bundle.guides, role.id) ? role : undefined).slice(1) + "/" + encodeURIComponent(bundle.name)}>{bundle.name}</a></dd></div>}
+                  {bundle && <div><dt>Skill</dt><dd><a href={tabHash("Skills", role) + "/" + encodeURIComponent(bundle.name)}>{bundle.name}</a></dd></div>}
                 </dl>
                 {item.instructions && <details>
                   <summary>View instructions</summary>
@@ -148,7 +135,7 @@ export function AgentSystem({ def, role, prefix, behaviors, target, position, re
           );
         })}
       </>}
-      {!role && <details open={!behaviors.length}><summary>Runtime settings</summary><Execution def={def} /></details>}
+      {root && <Execution def={def} />}
     </div>
   );
 }

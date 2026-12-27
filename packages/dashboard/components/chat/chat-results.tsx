@@ -1,9 +1,10 @@
-import { RecordDetail, resultsPath } from "./result-item";
-import { isDate, ResultRow } from "./result-row";
+import { RecordDetail, resultsPath, type ResultTeam } from "./result-item";
+import { display, isDate, ResultRow } from "./result-row";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChatLoading } from "./chat-loading";
 import type { ResultColumn, ResultTable, WorkspaceResource } from "@melon/agent-contract";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { downloadCsv } from "../../lib/results-csv";
@@ -11,7 +12,7 @@ import { dateRanges, dateWindow } from "../../lib/result-dates";
 import styles from "./chat-results.module.css";
 
 type ViewState = {
-  query: string; page: number; filter: string; expanded?: string; ask?: string; top?: number;
+  query: string; page: number; filter: string; expanded?: string; ask?: string; top?: number; left?: number;
   sort?: ResultTable["defaultSort"];
 };
 
@@ -25,10 +26,14 @@ function initialState(key: string, target?: string, draft?: string): ViewState {
   catch { return empty; }
 }
 
-export function ChatResults({ agent, target, resource, href, draft }: {
+export function ChatResults({ agent, target, resource, href, draft, team }: {
   agent: string; resource: WorkspaceResource; target?: string; href: string; draft?: string;
+  team?: ResultTeam;
 }) {
-  const key = JSON.stringify(["result-view", agent, resource.id, target]);
+  // Keep the team sheet mounted when an item opens, even for an off-page deep link.
+  const router = useRouter();
+  const key = JSON.stringify(["result-view", agent, resource.id, team ? href : target]);
+  const [plain, inspect] = useState<ResultTable["rows"][number]>();
   const [view, update] = useState<ViewState>(() => {
     const saved = initialState(key, target, draft);
     return draft ? { ...saved, expanded: draft, ask: draft } : saved;
@@ -39,8 +44,16 @@ export function ChatResults({ agent, target, resource, href, draft }: {
   const [failed, setFailed] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const top = useRef(view.top ?? 0);
+  const left = useRef(view.left ?? 0);
+  const opener = useRef<HTMLElement | null>(null);
+  function close() {
+    if (team && target !== undefined) router.replace(href, { scroll: false });
+    inspect(undefined);
+    opener.current?.focus({ preventScroll: true });
+  }
   function change(next: Partial<ViewState>) {
     top.current = 0;
+    if (team && (target !== undefined || plain)) close();
     setFailed(false);
     update(previous => ({ ...previous, page: 0, expanded: undefined, ask: undefined, ...next }));
   }
@@ -52,7 +65,7 @@ export function ChatResults({ agent, target, resource, href, draft }: {
   useEffect(() => {
     const save = () => {
       try {
-        const state = JSON.stringify({ ...view, query: needle, top: top.current });
+        const state = JSON.stringify({ ...view, query: needle, top: top.current, left: left.current });
         sessionStorage.setItem(key, state);
         if (ask && needle === view.query) sessionStorage.setItem(JSON.stringify([key, ask]), state);
       }
@@ -63,7 +76,7 @@ export function ChatResults({ agent, target, resource, href, draft }: {
   }, [view, needle, key, ask]);
 
   const params = new URLSearchParams();
-  if (target !== undefined) params.set("record", target);
+  if (!team && target !== undefined) params.set("record", target);
   if (query) params.set("search", query);
   if (view.sort) {
     params.set("sort", view.sort.column);
@@ -88,7 +101,10 @@ export function ChatResults({ agent, target, resource, href, draft }: {
   const table = result.error ? undefined : result.data?.[0];
   const pending = result.isPlaceholderData || needle !== query;
   useEffect(() => {
-    if (scroll.current && !pending) scroll.current.scrollTop = top.current;
+    if (scroll.current && !pending) {
+      scroll.current.scrollTop = top.current;
+      scroll.current.scrollLeft = left.current;
+    }
   }, [pending, path, table]);
   if (!table) return <div role="status">{result.error ?
     <>Table unavailable. <button className="result-link" onClick={() => void result.refetch()}>Retry</button></> :
@@ -113,9 +129,13 @@ export function ChatResults({ agent, target, resource, href, draft }: {
     finally { setExporting(false); }
   }
   const itemHref = target === undefined ? href : href + "&" + new URLSearchParams({ record: target });
+  const showGrid = !!team || target === undefined;
+  const selected = team && target === undefined && plain && table.rows.includes(plain) ? plain : undefined;
   return (
-    <section className={styles.results} aria-label={resource.name}>
-      {target === undefined && <div className={styles.controls}>
+    <section className={styles.results} aria-label={resource.name} onKeyDown={event => {
+      if (event.key === "Escape" && team && (target !== undefined || selected)) close();
+    }}>
+      {showGrid && <div className={styles.controls}>
         <div className={styles.actions}>
           <input type="search" aria-label={"Search " + table.name} placeholder="Search"
             value={needle} onChange={event => search(event.target.value)} />
@@ -147,10 +167,14 @@ export function ChatResults({ agent, target, resource, href, draft }: {
         </div>
       </div>}
       {failed && <p role="alert">Couldn’t export this view. Refresh the table and try again.</p>}
-      {pending ? null : !table.rows.length ?
-        <p role="status">{target !== undefined ? "Item unavailable." : filter || needle ? "No matches. Change your search or filters." : "Nothing here yet."}</p> :
-        <div ref={scroll} className={styles.scroll} onScroll={event => { top.current = event.currentTarget.scrollTop; }}>
-          {table.items && target !== undefined ? table.items.map(item => (
+      {!pending && !showGrid && !table.rows.length ? <p role="status">Item unavailable.</p> :
+        <div ref={scroll} className={styles.scroll}
+          onClick={event => {
+            const origin = (event.target as Element).closest<HTMLElement>("td a, td button");
+            if (origin) opener.current = origin;
+          }}
+          onScroll={event => { top.current = event.currentTarget.scrollTop; left.current = event.currentTarget.scrollLeft; }}>
+          {table.items && !showGrid ? table.items.map(item => (
             <RecordDetail key={item.id} agent={agent} table={table} item={item} open={expanded === item.id}
               asking={ask === item.id} href={itemHref}
               onAsk={() => update({ ...view, expanded: item.id, ask: ask === item.id ? undefined : item.id })}
@@ -165,11 +189,49 @@ export function ChatResults({ agent, target, resource, href, draft }: {
                 </button>
               </th>;
             })}</tr></thead>
-            <tbody>{table.rows.map((row, i) =>
-              <ResultRow key={table.items?.[i]?.id ?? i} row={row} columns={table.columns} item={table.items?.[i]} href={href} />
-            )}</tbody>
+            <tbody>{pending || !table.rows.length ?
+              <tr><td colSpan={table.columns.length} className={styles.empty}>
+                {pending ? "Loading…" : filter || needle ? "No matches. Change your search or filters." : "Nothing here yet."}
+              </td></tr> :
+              table.rows.map((row, i) =>
+                <ResultRow key={table.items?.[i]?.id ?? i} row={row} columns={table.columns} item={table.items?.[i]}
+                  active={target ? table.items?.[i]?.id === target : selected === row}
+                  onInspect={team && !table.items ? () => inspect(selected === row ? undefined : row) : undefined}
+                  href={href} />
+              )}</tbody>
           </table>}
         </div>}
+      {team && !pending && (target !== undefined || selected) && <div className={styles.inspector}>
+        <button type="button" className={styles.close} aria-label="Close record" title="Close record" onClick={close}>
+          <X size={16} aria-hidden />
+        </button>
+        {target !== undefined && <SheetRecord key={JSON.stringify([target, draft])} team={team} agent={agent}
+          table={table} target={target} draft={draft} href={itemHref} close={close} />}
+        {selected && <div className={styles.body}>
+          <dl>{table.columns.map((column, i) => <div key={column.id}>
+            <dt>{column.label}</dt><dd>{display(selected[i], column)}</dd>
+          </div>)}</dl>
+        </div>}
+      </div>}
     </section>
   );
+}
+
+function SheetRecord({ team, agent, table, target, draft, href, close }: {
+  team: ResultTeam; agent: string; table: ResultTable; target: string; draft?: string; href: string; close: () => void;
+}) {
+  const [asking, ask] = useState(draft === target);
+  const local = table.items?.find(item => item.id === target);
+  const path = resultsPath(agent, table.id) + "&" + new URLSearchParams({ record: target });
+  const linked = useQuery({
+    queryKey: ["results", agent, table.id, path],
+    queryFn: ({ signal }) => api<ResultTable[]>(path, { signal }),
+    enabled: !local && !!target,
+    staleTime: 0, gcTime: 0, retry: false,
+  });
+  const source = local ? table : !linked.error && linked.data?.find(t => t.id === table.id);
+  const item = source && source.items?.find(row => row.id === target);
+  if (!source || !item) return <p role="status">{target && linked.isPending ? "Opening record…" : "Item unavailable."}</p>;
+  return <RecordDetail team={team} agent={agent} table={source} item={item} open href={href}
+    asking={asking} onAsk={() => ask(!asking)} toggle={close} />;
 }

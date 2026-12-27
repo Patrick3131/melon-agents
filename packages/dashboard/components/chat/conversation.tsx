@@ -26,7 +26,8 @@ import { stamp, turnText } from "../../lib/history";
 import type { AgentView } from "../../views";
 import { ScheduleChat } from "./schedule-chat";
 import { chatTitle } from "../../lib/chat-navigation";
-import { chatDraft } from "../../lib/directory";
+import { agentLabels, canChat, chatDraft } from "../../lib/directory";
+import { teamLink } from "../../lib/teams";
 import { ChatSurface } from "./chat";
 import { ChatComposer } from "./chat-composer";
 import { RunResults } from "../runs/run-results";
@@ -36,6 +37,7 @@ import { RunResults } from "../runs/run-results";
 type Props = {
   choices: Definition[];
   title: string;
+  team?: string;
   initial?: string;
   id?: string;
   views?: ReadonlyMap<string, AgentView>;
@@ -88,7 +90,7 @@ function starter(agent: Definition) {
   return agent.channelOnly?.examples[0] || (typeof input === "string" && input.trim()) || "What can you help me with? Give me one example.";
 }
 
-function ConversationPane({ id, title, views, agent, data, busy, delayed }: Props & {
+function ConversationPane({ id, title, views, agent, data, busy, delayed, choices, team }: Props & {
   agent: Definition; data?: Transcript; busy: boolean; delayed: boolean;
 }) {
   const router = useRouter();
@@ -104,11 +106,22 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
   const [failure, fail] = useState("");
   const retry = useRef<{ text: string; after?: string; id: string } | undefined>(undefined);
   const disconnected = useConversationEvents(id, agent.id, inspection, active);
+  const [offset] = useState(() => team && id ? client.getQueryData<number | null>(["chat-offset", id]) : null);
+  const reading = useRef(offset);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (team && id) client.setQueryData(["chat-offset", id], reading.current ?? null);
+    };
+  }, [client, id, team]);
   const refresh = () => client.invalidateQueries({ queryKey: ["conversation", id] });
   function sent(chat: string) {
     void client.invalidateQueries({ queryKey: ["chats", agent.id] });
+    void client.invalidateQueries({ queryKey: ["activity-page"] });
     if (id) void refresh();
-    else router.push("/s/" + chat);
+    else if (mounted.current) router.push(team ? teamLink(team, "chats", { chat }) : "/s/" + encodeURIComponent(chat));
   }
   useEffect(() => {
     if (!active) return;
@@ -132,8 +145,19 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
     };
     return () => { clearInterval(timer); stream.close(); };
   }, [active?.id, id, client, agent.id]);
+  const recipients = team && !id && canChat(agent) ? choices.filter(canChat) : [];
+  const names = agentLabels(recipients);
   const shared = {
-    recentWork: !id && <Link className="result-link" href={"/activity?type=chats&agent=" + encodeURIComponent(agent.id)}>View chats with {agent.name}</Link>,
+    team,
+    offset,
+    rememberOffset: (value: number | null) => { reading.current = value; },
+    recipientPicker: team && recipients.length > 1 && <label className={styles.recipient}>To
+      <select aria-label="Chat recipient" value={agent.id}
+        onChange={event => router.push(teamLink(team, "chats", { agent: event.target.value }))}>
+        {recipients.map(a => <option key={a.id} value={a.id}>{names.get(a.id)}</option>)}
+      </select>
+    </label>,
+    recentWork: !team && !id && <Link className="result-link" href={"/activity?type=chats&agent=" + encodeURIComponent(agent.id)}>View chats with {agent.name}</Link>,
     workspace: agent.workspace && !agent.sharedWorkspace && id && !inspection
       ? (fragment: string) => <Documents agent={agent.id} run={id} scope="conversation" fragment={fragment} /> : undefined,
   };
@@ -223,16 +247,20 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
             {assignment.answer && <><strong>Response</strong><p>{assignment.answer}</p></>}
           </details>;
           if (recordLink) {
-            const href = collectionLink([agent], agent.id, recordLink.resource, recordLink.record);
+            const href = team && agent.resources?.some(r => r.id === recordLink.resource && !r.folder)
+              ? teamLink(team, "tables", { agent: agent.id, view: recordLink.resource, record: recordLink.record })
+              : collectionLink([agent], agent.id, recordLink.resource, recordLink.record);
             return href ? <Link className="result-link" href={href} data-turn={turnId} key={i}>{recordLink.label}</Link> : null;
           }
           if (tool) {
             const failed = tool.state === "failed" || tool.state === "rejected" || tool.state === "blocked";
             return failed && tool.serviceId && agent.hasProviderTools && !inspection.scheduled
               ? <div key={i}><ToolRow tool={tool} />
-                  <a className="result-link" href={"/agents/" + encodeURIComponent(agent.id) + "#connections/" + encodeURIComponent(tool.serviceId)}>
+                  <Link prefetch={false} className="result-link"
+                    href={(team ? teamLink(team, "members", { agent: agent.id }) : "/agents/" + encodeURIComponent(agent.id)) +
+                      "#connections/" + encodeURIComponent(tool.serviceId)}>
                     Check {agent.name}’s dashboard connection
-                  </a>
+                  </Link>
                 </div>
               : <ToolRow key={i} tool={tool} />;
           }
@@ -275,7 +303,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
   }
   if (!agent.conversation) return <p role="status">Agent unavailable.</p>;
   const { field, placeholder } = agent.conversation;
-  const href = "/chat/" + agent.id;
+  const href = team ? teamLink(team, "chats", { agent: agent.id }) : "/chat/" + agent.id;
   return (
     <ChatSurface
       title={title}
@@ -309,12 +337,12 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
         last && !last.conversationId ? (
           <p>
             Archived report ·{" "}
-            <a className="result-link" href={href}>
+            <Link className="result-link" href={href}>
               Start a new chat
-            </a>
+            </Link>
           </p>
         ) : last && !busy && last.status !== "completed" ? (
-          <a href={href}>This turn ended early. Start a new chat.</a>
+          <Link href={href}>This turn ended early. Start a new chat.</Link>
         ) : (
           <ChatComposer
             key={draft?.href} draft={draft}

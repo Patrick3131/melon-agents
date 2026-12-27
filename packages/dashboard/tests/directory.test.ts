@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Definition } from "@melon/agent-contract";
-import { agentLabels, canChat, chatDraft, chatHref, conversationChoices, directory, matchDestination, shortcuts } from "../lib/directory";
+import { agentLabels, canChat, chatDraft, chatHref, conversationChoices, directory, matchDestination, destinationLink, pinnedDestination } from "../lib/directory";
 
 function definition(id: string): Definition {
   return { id, name: "Analyst", version: "1", description: "Service desk",
@@ -83,13 +83,20 @@ test("New chat retains the published skill and specialist through either kind of
     assert.equal(chatDraft(agent, new URLSearchParams(invalid)), undefined);
 });
 
-test("large installations keep both types discoverable and filter missing shortcuts before counting", () => {
-  const items = directory(Array.from({ length: 25 }, (_, i) => definition(String(i))));
-  const initial = shortcuts(items, [], [], 9);
-  assert.equal(initial.filter(d => d.agent).length, 5);
-  const pins = ["agent/removed", ...items.slice(20,35).map(d => d.key)];
-  assert.deepEqual(shortcuts(items, pins, ["collection/removed"], 9), items.slice(20,29));
-  assert.deepEqual(shortcuts(items.slice(21), pins, [], 3), items.slice(21,24));
+test("team destinations are unambiguous and stored pins are resolved against current access", () => {
+  const members = Array.from({length: 25}, (_,i) => definition("member-" + i));
+  const items = directory(members);
+  const target = matchDestination(items[22], "Analyst")[0];
+  assert.equal(destinationLink(target), "/agents/member-22");
+  const link = destinationLink(target,"North");
+  assert.equal(link, "/teams/North?tab=members&agent=member-22");
+  assert.equal(pinnedDestination(link, members, items)?.name, "Analyst");
+  assert.equal(pinnedDestination(link, members.slice(0,20), items), undefined);
+  const sheet = "/teams/North?tab=tables&agent=member-22&view=cases";
+  assert.equal(pinnedDestination(sheet,members,items)?.kind,"table");
+  for (const bad of [sheet.replace("cases","other"), sheet.replace("tables","files"),
+    link + "&role=missing", link + "&agent=another", "//other.invalid", "/teams/Other?tab=members&agent=member-22"])
+    assert.equal(pinnedDestination(bad,members,items), undefined);
 });
 
 test("activity and schedule filters disambiguate repeated names across and within teams", () => {
@@ -98,4 +105,14 @@ test("activity and schedule filters disambiguate repeated names across and withi
   assert.equal(labels.get("south"), "Analyst · South");
   assert.equal(labels.get("east"), "Analyst · North, Policy · east");
   assert.equal(agentLabels(agents.slice(0, 1)).get("east"), "Analyst");
+});
+
+test("a named specialist ranks above folders and broad skill matches collapse by owner", () => {
+  const agent: Definition = { ...definition("east"), resources: [{ ...definition("east").resources![0], name: "Sales and outreach" }],
+    roles: [{ id: "writer", kind: "delegate", name: "Outreach Specialist", description: "Draft replies",
+      activation: "As needed", skills: ["outreach-writing", "proposal-writing", "outreach-analysis"] }] };
+  const find = (q: string) => directory([agent]).flatMap(d => matchDestination(d,q)).sort((a,b) => b.score - a.score);
+  assert.equal(find("outreach specialist")[0].href, "/agents/east#role/writer");
+  assert.deepEqual(find("writing specialist").map(r => r.href), ["/agents/east#role/writer"]);
+  assert.equal(find("outreach writing")[0].hint?.skill, "outreach-writing");
 });

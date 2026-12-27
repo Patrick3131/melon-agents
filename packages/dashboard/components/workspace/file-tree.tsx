@@ -14,10 +14,12 @@ function branch<T>(): Branch<T> {
 export function FileTree<T extends { path: string }>({
   files,
   searching,
+  active,
   renderFile,
 }: {
   files: T[];
   searching: boolean;
+  active?: string;
   renderFile: (file: T) => ReactNode;
 }) {
   const root = branch<T>();
@@ -31,7 +33,7 @@ export function FileTree<T extends { path: string }>({
     node.files.push(file);
   }
 
-  function render(node: Branch<T>, depth: number): ReactNode {
+  function render(node: Branch<T>, depth: number, prefix = ""): ReactNode {
     return (
       <div
         className={s.folder}
@@ -41,13 +43,13 @@ export function FileTree<T extends { path: string }>({
         {[...node.folders]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([label, child]) => (
-            <details key={label} open={searching}>
+            <details key={label} open={searching || active?.startsWith(prefix + label + "/")}>
               <summary title={label}>
                 <ChevronRight size={13} />
                 <Folder size={15} />
                 <span>{label}</span>
               </summary>
-              {render(child, depth + 1)}
+              {render(child, depth + 1, prefix + label + "/")}
             </details>
           ))}
       </div>

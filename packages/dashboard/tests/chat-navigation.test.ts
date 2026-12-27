@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recordDraftKey, recordFromHash, chatPath, chatTitle, recentTime, writableConversations } from "../lib/chat-navigation";
+import { activityChatHref, recordDraftKey, recordFromHash, chatPath, chatTitle, recentTime, writableConversations } from "../lib/chat-navigation";
+
+test("activity retains the exact turn and only chooses a team when the membership is unambiguous", () => {
+  const row = { conversationId: crypto.randomUUID(), turnId: "turn/7" };
+  const external = "/s/" + row.conversationId + "#turn-turn%2F7";
+  const team = "/teams/Design%20%26%20Build?tab=chats&chat=" + row.conversationId + "#turn-turn%2F7";
+  const groups = ["Field", "Design & Build"];
+  assert.equal(activityChatHref(row, ["Design & Build"]), team);
+  assert.equal(activityChatHref(row, groups, "Design & Build"), team);
+  assert.equal(activityChatHref(row, groups), external);
+  assert.equal(activityChatHref(row, groups, "Other"), external);
+  assert.equal(activityChatHref(row), external);
+  assert.equal(activityChatHref({ turnId: "turn" }, groups), undefined);
+});
 
 test("sidebar displays readable previews even when the opening message is truncated", () => {
   assert.equal(chatTitle("Review @**[@demo](https://example.org/demo)**\n tomorrow"), "Review @demo tomorrow");

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
-import { collectionGroups, collectionLink } from "../lib/collections";
+import { collectionGroups, collectionLink, selectedResource } from "../lib/collections";
 import { resultPage, resultTable } from "@melon/agent-contract";
 import { resultsCsv } from "../lib/results-csv";
 
@@ -47,4 +47,18 @@ test("filtered CSV covers the full set and typed sorting keeps row context attac
   assert.doesNotMatch(csv, /secret|episode 20/);
   assert.equal(resultPage(table, { record: "episode 200" }).rows[0][0], 200);
   assert.deepEqual(resultPage(table, { record: "missing" }).rows, []);
+});
+
+test("team links resolve an authorised shared source without falling back from stale or cross-tab pins", () => {
+  const shared = { ...view, collection: { id: "media", name: "Media", shared: true } };
+  const folder = { ...view, folder: "clips" };
+  const members = [agent("b", view), agent("c", shared), agent("a", shared), agent("d", folder)];
+  assert.equal(selectedResource(members, false, null, null)?.agent, "b");
+  assert.equal(selectedResource(members, true, null, null)?.agent, "d");
+  assert.equal(selectedResource(members, false, "c", view.id)?.agent, "a");
+  assert.equal(selectedResource(members, false, "b", view.id)?.agent, "b");
+  assert.equal(selectedResource(members, false, "d", view.id), undefined);
+  assert.equal(selectedResource(members, true, "b", view.id), undefined);
+  assert.equal(selectedResource(members, false, "c", null), undefined);
+  assert.equal(selectedResource(members.filter(member => member.id !== "c"), false, "c", view.id), undefined);
 });

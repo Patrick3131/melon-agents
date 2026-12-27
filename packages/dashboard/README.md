@@ -15,7 +15,7 @@ The full dashboard opens Activity at `/activity`. Filter by `?type=chats` or `?t
 
 Set `MELON_DASHBOARD_ORIGIN` on the backend to the trusted operator origin for exact-turn `dashboardUrl` links in MCP responses. An unresolved turn or unavailable origin omits the link. External conversations continue through the originating client. For a dashboard-only chat, set `conversations.dashboardChat` to `true`. Supply `conversations.recordLink` to link a completed local action to a record in one of the agent’s published resources.
 
-The host serves a single operator per origin. Finder uses `/api/catalog?summary=1` and loads `?agent=<id>` on demand. Only shortcut IDs and theme persist across sessions. Draft text and local searches stay in the tab. Separate operators need isolated sessions and origins. Provide an optional `dashboardTitle` alongside `agentViews` for installation branding.
+The host serves a single operator per origin. Finder uses `/api/catalog?summary=1` and loads `?agent=<id>` on demand. Only pinned destinations (including file names) and theme persist across sessions. Draft text and local searches stay in the tab. Separate operators need isolated sessions and origins. Provide an optional `dashboardTitle` alongside `agentViews` for installation branding.
 
 Keep credentials server-side. Authenticate operators before sharing the dashboard. Key each chat by recipient and session. Provide the recipient name, optional description and per-coordinator `baseUrl`, `sessionBase` and `newSessionHref`. Set `newRunHref` and `sessionBase` on Workbench to link to chat.
 
@@ -77,13 +77,15 @@ When `canResume` is true, send the last `workflowId` to `POST /api/runs/:id/resu
 
 ## Workspace browser
 
+Use `groups` to organize members into teams. Team membership is navigation metadata and grants no access. Each `/teams/<name>` has Members, Files, Tables and Chats. The URL identifies the current selection so a link opens the same member, file, sheet, record or transcript. Local pins reopen published destinations. Keep standalone agents reachable through Find and all runs accessible in Activity.
+
 See [workspace access](../../deployment/GETTING_STARTED.md#workspace-access) for file scope, editing and history. Documents cannot grant approvals or replace evidence.
 
 The processing label uses [Beautiful UI Shimmer](https://www.beautifului.dev/r/shimmer.json) under its [MIT license](components/ui/beautiful-ui.LICENSE).
 
 ## Role access
 
-Publish safe display text in `meta.access`. Each row has a resource, an actor (the stable role ID), actions, scope and status. Use an empty string for unused details. The agent’s Access tab compares the declared rows. A role gets its own tab only for an exact actor ID match. Missing combinations are unspecified. Workspace tools can also operate on private scratch files, so the dashboard never infers permissions from tool names.
+Publish safe display text in `meta.access`. Each row has a resource, an actor (the stable role ID), actions, scope and status. Use an empty string for unused details. The member profile shows the selected role’s declared rows by exact actor ID. An optional `resourceId` links a row to a published folder or table on that agent. Missing combinations are unspecified. Workspace tools can also operate on private scratch files, so the dashboard never infers permissions from tool names.
 
 These declarations describe configured access. Session authorization stays in the host. Keep private paths, credentials and document contents out of the public catalog.
 

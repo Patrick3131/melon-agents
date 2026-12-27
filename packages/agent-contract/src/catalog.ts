@@ -110,7 +110,8 @@ export interface Definition {
   channelOnly?: { channel: string; examples: string[] };
   roles?: AgentRole[];
   capabilities?: Capability[];
-  access?: { resource: string; actor: string; actions: string; scope: string; status: string }[];
+  /** Optional resourceId links a grant to an independently authorised workspace view. */
+  access?: { resourceId?: string; resource: string; actor: string; actions: string; scope: string; status: string }[];
   hasProviderTools?: boolean;
   instructions?: string;
   model?: string;

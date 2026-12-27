@@ -73,7 +73,7 @@ function Workspace({
   </>;
   function page() {
     if (!section) return <ChatLoading>Opening dashboard…</ChatLoading>;
-    if (section === "teams") return <Teams agents={defs} selected={selected} />;
+    if (section === "teams") return <Teams agents={defs} selected={selected} title={title} views={views}/>;
     if (section === "runs" && selected) return <RunDetail key={selected} selected={selected} defs={defs}
       views={views} streamActivity={streamActivity} newRunHref={newRunHref} sessionBase={sessionBase} />;
     if (section === "schedules") return schedules.length

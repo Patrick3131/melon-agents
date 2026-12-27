@@ -1,0 +1,31 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  padding: clamp(14px, 2vw, 26px);
+  gap: 16px;
+  overflow: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.title, .access, .title a { display: flex; align-items: center; gap: 8px; }
+.title svg { flex: none; }
+.title { flex-wrap: wrap; }
+.title h2 { font-size: 18px; font-weight: 650; letter-spacing: -.025em; line-height: 1.3; }
+.title a { margin-left: auto; font-size: 13px; font-weight: 550; color: var(--accent); }
+.title a:hover { text-decoration: underline; }
+.access, .title span { color: var(--muted); font-size: 13px; }
+.access { margin-top: 6px; align-items: baseline; }
+.access svg { flex: none; align-self: flex-start; margin-top: 3px; }
+.open { transform: rotate(90deg); }
+.files { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.files > section { min-height: 0; flex: 1; }
+.roster { max-width: var(--reading-width); }
+@media (max-width: 640px) {
+  .title h2 { font-size: 16px; }
+  .access { font-size: 12px; }
+  .page { gap: 10px; }
+  .title { gap: 6px; }
+}

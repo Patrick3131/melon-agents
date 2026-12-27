@@ -139,3 +139,44 @@
   .source, .sources { padding-left: 24px; }
   .ask { margin-left: auto; }
 }
+.scroll tr[data-selected=true] { background: var(--tint); }
+.scroll td > button { text-align: left; text-decoration: underline; text-underline-offset: 3px; font-weight: 500; color: var(--accent); }
+.scroll td.empty { color: var(--muted); font-size: 13px; }
+.results:has(.inspector) .scroll { min-height: 90px; }
+.inspector {
+  position: relative;
+  min-width: 0;
+  overflow: auto;
+  max-height: 60%;
+  min-height: 90px;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  overflow-wrap: anywhere;
+}
+.inspector .row { padding-right: 42px; }
+.inspector .contribution a { font-weight: 550; color: var(--accent); text-underline-offset: 3px; text-decoration: underline; }
+.inspector > .body { padding: 10px 42px 10px 14px; }
+.inspector > p { padding: 14px 42px 14px 14px; }
+.close {
+  position: absolute;
+  inset: 5px 5px auto auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--control-radius);
+  color: var(--muted);
+}
+.close:hover { color: var(--accent); background: var(--tint); }
+@container (max-width: 580px) {
+  .actions:has(select) input { min-width: 0; flex: 1 1 0; }
+  .actions:has(select) select, .actions select:has(option:checked:not([value=""])) { width: 44%; }
+  .inspector .title small { display: none; }
+  .inspector .row:has(.ask) { flex-wrap: nowrap; padding: 5px 42px 5px 8px; }
+  .inspector .row:has(.ask) .title { flex: 1; padding: 6px 0; }
+}
+@media (pointer: coarse) {
+  .results :is(input, select) { font-size: 16px; }
+  .controls :is(button, input, select), .close, .scroll th button { min-height: 44px; }
+  .close { width: 40px; inset: 0 0 auto auto; }
+}

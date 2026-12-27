@@ -1,4 +1,4 @@
-import type { AgentRole, Capability, Definition, FieldSchema } from "@melon/agent-contract";
+import type { AgentRole, Capability, Definition, FieldSchema, ToolCatalog } from "@melon/agent-contract";
 import { Markdown } from "../markdown";
 
 // A display name may be reused by separately mounted lead and specialist
@@ -30,6 +30,12 @@ export function toolsForRole(tools: Capability[], id?: string): RoleTool[] {
   return tools.filter((t) => t.roleIds?.includes(id)).map((tool) =>
     tool.byRole?.[id] ? { ...tool, ...tool.byRole[id], catalogKey: tool.name } : tool,
   );
+}
+
+// A parent dashboard connection can serve multiple callers. Only explicitly
+// attributed actions belong to a selected role. Never merge them into its count.
+export function connectedActions(catalog?: ToolCatalog, roleId?: string) {
+  return toolsForRole(catalog?.tools ?? [], roleId).filter(tool => tool.service);
 }
 
 export function tabHash(panel: string, role?: AgentRole) {
@@ -66,31 +72,13 @@ export function registeredCounts(def: Definition, id?: string) {
   if (def.catalogNotice) return;
   const keys = new Set(toolsForRole(def.capabilities ?? [], id).filter(tool => !tool.service).map(toolKey));
   const names = new Set(skillsForRole(def, id).map(bundle => bundle.name));
-  if (id === undefined) for (const name of def.skills ?? []) names.add(name);
+  const skills = id === undefined ? def.skills : def.roles?.find(r => r.id === id)?.skills;
+  for (const name of skills ?? []) names.add(name);
   return { tools: keys.size, skills: names.size };
 }
 
-export function countLabel(def: Definition, id?: string) {
-  const count = registeredCounts(def, id);
-  return count ? count.tools + (count.tools === 1 ? " tool" : " tools") + " · " +
-    count.skills + (count.skills === 1 ? " skill" : " skills") : "Catalog unavailable";
-}
-
-export function rolePanels(def: Definition, role: AgentRole) {
-  const tools = toolsForRole(def.capabilities ?? [], role.id);
-  return [
-    "Instructions",
-    ...(behaviorsForRole(def, role.id).length ? ["How it works"] : []),
-    ...(accessForRole(def, role.id).length ? ["Access"] : []),
-    ...(def.hasProviderTools || tools.length ? ["Tools"] : []),
-    ...(skillsForRole(def, role.id).length ? ["Skills"] : []),
-  ];
-}
-
-export function RoleModel({ def, role }: { def: Definition; role?: AgentRole }) {
-  const model = role?.model ?? def.model;
-  if (!model) return null;
-  return <>{model}{role?.kind === "delegate" && !role.model && " (inherited)"}</>;
+export function roleModel(def: Definition, role?: AgentRole) {
+  return role?.model ?? (role && role.kind !== "lead" ? null : def.model ?? null);
 }
 
 export function RoleInstructions({ role }: { role: AgentRole }) {
@@ -106,11 +94,9 @@ export function RoleInstructions({ role }: { role: AgentRole }) {
         <h3>{role.systemInstructions ? "System instructions" : "Base instructions"}</h3>
         {role.systemInstructions ? (
           <Markdown text={role.systemInstructions} />
-        ) : role.publicInstructions ? (
-          <Markdown text={role.publicInstructions} />
-        ) : (
-          <p>No base instructions published for this role.</p>
-        )}
+        ) : !role.publicInstructions && <p>No base instructions published for this role.</p>}
+        {role.publicInstructions && role.publicInstructions !== role.systemInstructions &&
+          <Markdown text={role.publicInstructions} />}
       </section>
       {role.runtimeContext && (
         <section>
