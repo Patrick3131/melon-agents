@@ -19,7 +19,7 @@ Melon Data forwards Pi transcript options, including text or timed segments, lan
 
 With Melon Data and `MELON_CRAWL_URL`, all three researchers can use `crawl`, `crawl_read` and `crawl_interact` under the web source. Saved pages belong to the specialist’s Eve session. Dynamic page interaction requires the crawler’s `/execute_js` endpoint. Never replay unconfirmed actions.
 
-Set `HUNTER_API_KEY` on the backend to enable `contact_enrichment` for the contact specialist. Hunter is the default and only enrichment provider with either web provider. Each lookup can use credits. A domain searches marketing and communications. Adding a public professional name targets one person. Only published company addresses with a source and valid status are returned. Without a key, use web search for published contacts, LinkedIn profiles and official programs.
+Set `HUNTER_API_KEY` on the backend to enable `contact_enrichment` for the contact specialist. Hunter is the default and only enrichment provider with either web provider. Each lookup can use credits. A domain searches all departments by default. Supply optional `departments` such as `["hr","executive"]` to narrow the results. Adding a public professional name targets one person. Only published company addresses with a source and valid status are returned. Without a key, use web search for published contacts, LinkedIn profiles and official programs.
 
 Set `CHEAP_VERIFIER_API_KEY` independently to enable `verify_email`. Each check can use credits. The tool accepts one address from the contact researcher’s web or Hunter evidence. Catch-all and unknown results remain unconfirmed. A valid mailbox cannot authenticate a sender.
 

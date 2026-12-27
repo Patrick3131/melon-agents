@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { Observation, ResearchTool } from "../../research/types";
 import { nativeSchema } from "../../schema";
 
-const input = z.strictObject({
+export const hunterContactInput = z.strictObject({
   domain: z.hostname().max(253).regex(/\.[a-z]{2,}$/i).describe("Official company domain without scheme or path."),
   full_name: z.string().min(2).max(100).regex(/^[\p{L}\p{M} .’'-]+$/u)
-    .optional().describe("Public professional name confirmed at this company. Omit to find marketing contacts."),
+    .optional().describe("Public professional name confirmed at this company. Omit to search the domain."),
+  departments: z.array(z.string().regex(/^[a-z]{2,30}$/)).min(1).max(20).optional()
+    .describe("Optional Hunter domain-search filters such as hr, executive or it. Ignored for a named person."),
 });
 
 const person = z.object({
@@ -54,19 +56,21 @@ export function hunterContact(key: string): ResearchTool {
     group: "contact",
     name: "contact_enrichment",
     description: "Find published work emails or LinkedIn leads via Hunter. Use a confirmed company domain and optionally a public professional name. Costs credits. Never send private sender or roster details.",
-    inputSchema: nativeSchema(z.toJSONSchema(input, { io: "input" })),
+    inputSchema: nativeSchema(z.toJSONSchema(hunterContactInput, { io: "input" })),
     async run(args, signal, _evidence, _scope, reserveCharge) {
-      const parsed = input.safeParse(args);
+      const parsed = hunterContactInput.safeParse(args);
       if (!parsed.success) return { rows: [], note: "Provide a company domain and optionally a public professional name." };
       const domain = parsed.data.domain.toLowerCase();
       const name = parsed.data.full_name?.trim();
-      if (reserveCharge && !await reserveCharge(domain + "/" + (name ?? "").toLowerCase()))
+      const departments = [...new Set(parsed.data.departments)].sort().join(",");
+      const target = name ? name.toLowerCase() : departments ? "department=" + departments : "";
+      if (reserveCharge && !await reserveCharge(domain + "/" + target))
         return { rows: [], note: "Lookup already requested. Reuse earlier results." };
       const url = new URL(name ? "email-finder" : "domain-search", "https://api.hunter.io/v2/");
       url.searchParams.set("domain", domain);
       if (name) url.searchParams.set("full_name", name);
       else {
-        url.searchParams.set("department", "marketing,communication");
+        if (departments) url.searchParams.set("department", departments);
         url.searchParams.set("provenance", "found");
         url.searchParams.set("limit", "5");
       }

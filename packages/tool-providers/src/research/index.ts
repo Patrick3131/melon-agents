@@ -5,6 +5,7 @@ import { monidResearch } from "../providers/monid/research";
 import { crawlResearch } from "../providers/melon-data/crawl";
 import { melonResearch } from "../providers/melon-data/research";
 import type { ResearchTool } from "./types";
+export { hunterContact, hunterContactInput } from "../providers/hunter/contact";
 export type {
   ResearchTool,
   ResearchResult,

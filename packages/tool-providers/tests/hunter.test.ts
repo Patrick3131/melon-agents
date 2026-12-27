@@ -26,7 +26,7 @@ test("Hunter is optional and independent of web and ads selection", () => {
 test("domain lookup limits fields and keeps the key out of URLs and evidence", async t => {
   const request = t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     assert.equal(url.origin + url.pathname, "https://api.hunter.io/v2/domain-search");
-    assert.equal(url.searchParams.get("department"), "marketing,communication");
+    assert.equal(url.searchParams.get("department"), null);
     assert.equal(url.searchParams.get("provenance"), "found");
     assert.ok(!url.href.includes(key));
     assert.equal(new Headers(init.headers).get("x-api-key"), key);
@@ -41,6 +41,17 @@ test("domain lookup limits fields and keeps the key out of URLs and evidence", a
   assert.equal(result.rows[0].url, "https://example.com/team");
   assert.match(result.rows[0].excerpt, /mia@example.com/);
   assert.doesNotMatch(JSON.stringify(result), /private-number|tracking|test-secret/);
+});
+
+test("department filters are optional and normalized for lookup and billing", async t => {
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    assert.equal(url.searchParams.get("department"), "executive,hr");
+    return Response.json({ data: { emails: [] } });
+  });
+  const charges: string[] = [];
+  await tool.run({ domain: "example.com", departments: ["hr", "executive", "hr"] }, signal,
+    undefined, undefined, async key => { charges.push(key); return true; });
+  assert.deepEqual(charges, ["example.com/department=executive,hr"]);
 });
 
 test("named search falls back to LinkedIn for inferred, unverified or unrelated email", async t => {
