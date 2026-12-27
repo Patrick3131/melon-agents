@@ -77,6 +77,17 @@ export function registeredCounts(def: Definition, id?: string) {
   return { tools: keys.size, skills: names.size };
 }
 
+// Only explicit delegates contribute to the "via specialists" hint. Never
+// add their skills or tools to the lead's registered counts.
+export function profileCounts(def: Definition, role?: AgentRole) {
+  const counts = registeredCounts(def, role?.id);
+  const specialists = role && role.kind !== "lead" ? [] : (def.roles ?? [])
+    .filter(actor => actor.kind === "delegate")
+    .map(actor => ({ actor, counts: registeredCounts(def, actor.id) }));
+  const delegatedSkills = specialists.some(s => s.counts?.skills);
+  return { counts, specialists, delegatedSkills };
+}
+
 export function roleModel(def: Definition, role?: AgentRole) {
   return role?.model ?? (role && role.kind !== "lead" ? null : def.model ?? null);
 }

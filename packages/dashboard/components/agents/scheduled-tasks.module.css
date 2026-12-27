@@ -1,10 +1,3 @@
-.switcher { display: flex; gap: 4px; margin: 0 0 16px; }
-.switcher button {
-  padding: 7px 12px; font-size: 13px; font-weight: 550; cursor: pointer;
-  background: transparent; border: 0; color: var(--muted); border-radius: var(--control-radius);
-}
-.switcher button:hover { background: var(--soft); }
-.switcher button[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
 .table tbody small { color: var(--muted); font-weight: 400; }
 .actions, .editTime { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 12px; }
 .editTime label { display: grid; gap: 4px; font-size: 13px; min-width: 0; }
@@ -17,10 +10,6 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.global select {
-  max-width: 55%; border: 1px solid var(--border); border-radius: var(--control-radius);
-  background: var(--card); padding: 7px; color: var(--ink);
-}
 .empty { text-align: center; padding: 48px 0; line-height: 1.8; }
 .empty p, .global > p { color: var(--muted); margin: 6px 0; }
 .table {
@@ -30,7 +19,9 @@
 }
 .table th, .table td { padding: 12px; vertical-align: middle; }
 .table th { font-weight: 600; }
-.table th a { display: block; font-size: 13px; font-weight: 500; }
+.table th a { font-weight: 500; }
+.table [data-next] time { display: block; }
+.controls { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .table thead { background: var(--soft); color: var(--muted); font-size: 12px; }
 .table thead th:first-child { border-top-left-radius: var(--panel-radius); }
 .table thead th:last-child { border-top-right-radius: var(--panel-radius); }
@@ -54,14 +45,14 @@
   .table tbody :is(th,td) { grid-column: 1 / -1; padding: 0; border: 0; }
   .table tbody th { grid-column: 1; font-size: 14px; }
   .table tbody [data-status] { grid-column: 2; grid-row: 1; }
-  .table tbody [data-actions] { grid-column: 2; grid-row: 2 / span 3; width: auto; }
-  .table tbody tr:has([data-actions]) td:not([data-status],[data-actions]) { grid-column: 1; }
+  .table tbody [data-actions] { grid-column: 1 / -1; width: auto; text-align: left; }
+  .controls { gap: 16px; }
   .table [data-due]::before { content: "Scheduled for · "; }
   .table [data-duration]::before { content: "Duration · "; }
   .table [data-ran]::before { content: attr(data-ran) " · "; }
   .table [data-ran] small, .table tbody [data-empty] { display: none; }
   .table [data-next], .table [data-due], .table [data-ran] { color: var(--muted); }
-  .table [data-next]::before { content: "Next run · "; }
+  .table [data-next] time::before { content: "Next run · "; }
 }
 
 .table .issueButton[data-state] {
@@ -77,22 +68,29 @@
 .global {
   width: 100%;
   height: 100%;
-  max-width: 90rem;
+  max-width: 1080px;
   margin-inline: auto;
-  padding: clamp(14px, 2vw, 26px);
+  padding: clamp(16px, 2.7vw, 36px);
   overflow: auto;
 }
-.heading, .filters, .links {
+.heading, .links {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.heading { margin-bottom: 16px; gap: 10px 24px; }
-.heading h1 { font-size: 20px; letter-spacing: -.035em; line-height: 1.3; font-weight: 650; margin: 0; }
-.heading .switcher { margin: 0; }
-.heading .filters { margin-inline-start: auto; min-width: 0; }
-.filters select { font-size: 13px; max-width: min(60%, 20rem); min-width: 0; }
+.heading { margin-bottom: 20px; gap: 10px; }
+.heading h1 { font-size: 23px; letter-spacing: -.035em; line-height: 1.3; font-weight: 650; margin: 0; }
+.heading > :is(button,a) { margin-left: auto; }
+.owners { margin-top: 16px; overflow:auto; max-height:56dvh; }
+.owners a {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 44px; padding: 10px 6px; border-top: 1px solid var(--border);
+  font-size: 14px; font-weight: 600; overflow-wrap: anywhere;
+}
+.owners a:hover { background: var(--soft); }
+.owners small { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.4; }
+.owners svg { flex: none; color: var(--muted); }
 .manage {
   display: inline-flex; align-items: center; white-space: nowrap;
   font-size: 13px;
@@ -123,11 +121,10 @@
 @container (max-width: 840px) {
   .table .issueButton[data-state] { white-space: normal; max-width: 7rem; }
 }
-@container (max-width: 38rem) {
-  .heading { gap: 8px 12px; }
-  .heading .filters { margin: 0; width: 100%; flex-wrap: nowrap; }
-  .filters select { flex: 1; }
+@container (max-width: 550px) {
+  .heading { margin-bottom: 14px; }
+  .heading h1 { font-size: 21px; }
 }
 @media (pointer: coarse) {
-  .manage, .switcher button, .filters select { min-height: 44px; }
+  .manage, .controls a { display: inline-flex; align-items: center; min-height: 44px; }
 }

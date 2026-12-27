@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Definition } from "@melon/agent-contract";
-import { agentLabels, canChat, chatDraft, chatHref, conversationChoices, directory, matchDestination, destinationLink, pinnedDestination } from "../lib/directory";
+import { agentLabels, canChat, chatDraft, chatHref, conversationChoices, directory, directoryMembers, findDestinations, matchDestination, destinationLink, pinnedDestination } from "../lib/directory";
 
 function definition(id: string): Definition {
   return { id, name: "Analyst", version: "1", description: "Service desk",
@@ -28,7 +28,7 @@ test("search matches published tasks and groups while retaining separate IDs and
   assert.deepEqual(hits.map(h => h.item.href), ["/agents/east", "/agents/west"]);
   assert.ok(items.some(item => matchDestination(item, "escalation").length));
   assert.ok(items.every(item => !matchDestination(item, "unpublished").length));
-  assert.deepEqual(items.filter(i => i.kind === "team").map(i => i.href), ["/teams/North", "/teams/Policy"]);
+  assert.deepEqual(items.filter(i => i.kind === "team").map(i => i.href), ["/activity?team=North", "/activity?team=Policy"]);
 });
 
 test("Finder opens the exact skill on its published owners, even with repeated or encoded names", () => {
@@ -87,15 +87,15 @@ test("team destinations are unambiguous and stored pins are resolved against cur
   const members = Array.from({length: 25}, (_,i) => definition("member-" + i));
   const items = directory(members);
   const target = matchDestination(items[22], "Analyst")[0];
-  assert.equal(destinationLink(target), "/agents/member-22");
+  assert.equal(destinationLink(target), "/agents/member-22?team=North");
   const link = destinationLink(target,"North");
-  assert.equal(link, "/teams/North?tab=members&agent=member-22");
+  assert.equal(link, "/agents/member-22?team=North");
   assert.equal(pinnedDestination(link, members, items)?.name, "Analyst");
   assert.equal(pinnedDestination(link, members.slice(0,20), items), undefined);
-  const sheet = "/teams/North?tab=tables&agent=member-22&view=cases";
+  const sheet = "/workspace?team=North&tab=tables&agent=member-22&view=cases";
   assert.equal(pinnedDestination(sheet,members,items)?.kind,"table");
   for (const bad of [sheet.replace("cases","other"), sheet.replace("tables","files"),
-    link + "&role=missing", link + "&agent=another", "//other.invalid", "/teams/Other?tab=members&agent=member-22"])
+    link + "&role=missing", link + "&agent=another", "//other.invalid", "/agents/member-22?team=Other"])
     assert.equal(pinnedDestination(bad,members,items), undefined);
 });
 
@@ -117,4 +117,71 @@ test("a named specialist ranks above folders and broad skill matches collapse by
   assert.equal(find("outreach specialist")[0].href, "/agents/east#role/writer");
   assert.deepEqual(find("writing specialist").map(r => r.href), ["/agents/east#role/writer"]);
   assert.equal(find("outreach writing")[0].hint?.skill, "outreach-writing");
+});
+
+test("a task matching the agent description stays with the agent unless a specialist is named", () => {
+  const agent: Definition = {
+    ...definition("desk"), dashboardChat:true, description:"Find freelance projects and assess requirements.",
+    examples:["Find projects in Europe"],
+    roles:[{id:"research", name:"Research strategist", kind:"delegate", activation:"As needed",
+      description:"Find new projects and plan research."}],
+  };
+  const [item] = directory([agent]);
+  const match = (text: string) => matchDestination(item, text, "chat")[0];
+  assert.equal(destinationLink(match("find freelance projects"),"North",true), "/chat/desk?team=North");
+  assert.equal(destinationLink(match("Research strategist"),"North",true), "/chat/desk?team=North&role=research");
+});
+
+test("task suggestions retain team scope and never preselect a role or skill", () => {
+  const agent: Definition = {
+    ...definition("east"), dashboardChat: true, description: "Draft proposals for companies",
+    roles: [{ id: "ed", name: "Editor", kind: "delegate", activation: "As needed",
+      description: "Prepare estimates", skills: ["budget-review"] }],
+  };
+  const members = directoryMembers([agent, { ...agent, id: "west", groups: ["Policy"] }], "North");
+  const items = directory(members);
+  assert.deepEqual(findDestinations(items, "Policy", "browse"), []);
+  assert.deepEqual(findDestinations(items, "North", "browse").filter(m => m.item.kind === "team")
+    .map(m => m.item.href), ["/activity?team=North"]);
+  for (const [query, word] of [["Can you write a proposal?", "proposal"], ["I need a company profile", "company"],
+    ["Please check my budget", "budget"], ["Can someone send estimates?", "estimates"]]) {
+    const matches = findDestinations(items, query, "chat");
+    assert.deepEqual(matches.map(m => m.related), [[word]]);
+    assert.equal(destinationLink(matches[0], "North", true), "/chat/east?team=North");
+  }
+  assert.equal(findDestinations(items, "budget review", "chat")[0].hint?.skill, "budget-review");
+});
+
+test("chat suggestions use eligible recipients, defer to direct matches, and ignore incidental substrings", () => {
+  const agent = { ...definition("desk"), dashboardChat: true, description: "Read reports" };
+  const other = { ...agent, id: "writer", description: "Write reports" };
+  const external = { ...agent, id: "external", description: "Reconcile reports" , dashboardChat: false };
+  const items = directory([agent, other, external]);
+  const find = (input: string) => findDestinations(items, input, "chat").map(m => m.item.agent?.id);
+  assert.deepEqual(find("write reports"), ["writer"]);
+  assert.deepEqual(find("reconcile my reports"), ["desk", "writer"]);
+  assert.deepEqual(find("please help me with this"), []);
+  assert.deepEqual(find("ad"), []);
+  assert.deepEqual(find("unpublished"), []);
+});
+
+test("a named team on a global match opens the shared agent there, with an explicit scope taking priority", () => {
+  const items = directory([{ ...definition("east"), dashboardChat: true }]);
+  const [match] = findDestinations(items, "Policy analyst", "chat");
+  assert.equal(destinationLink(match, "", true), "/chat/east?team=Policy");
+  assert.equal(destinationLink(match, "North", true), "/chat/east?team=North");
+  assert.equal(destinationLink(findDestinations(items, "Analyst", "agents")[0]), "/agents/east?team=North");
+});
+
+test("an exact name keeps its team choices and drops incidental matches from IDs and other team names", () => {
+  const members = Array.from({ length: 24 }, (_, i) => ({
+    ...definition("agent-" + i), name: "Analyst " + (i % 4 + 1), dashboardChat: true,
+    groups: ["Team " + (Math.floor(i / 4) + 1)],
+  }));
+  for (const mode of ["agents", "chat"] as const) {
+    const find = (team: string) => findDestinations(directory(directoryMembers(members, team)), "Analyst 2", mode)
+      .map(match => match.item.agent?.id);
+    assert.deepEqual(find(""), ["agent-1", "agent-5", "agent-9", "agent-13", "agent-17", "agent-21"]);
+    assert.deepEqual(find("Team 2"), ["agent-5"]);
+  }
 });

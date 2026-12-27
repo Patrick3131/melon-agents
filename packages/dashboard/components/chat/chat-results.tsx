@@ -1,9 +1,10 @@
-import { RecordDetail, resultsPath, type ResultTeam } from "./result-item";
+import { RecordDetail, resultsPath, useLinkedRecord, type ResultTeam } from "./result-item";
 import { display, isDate, ResultRow } from "./result-row";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { IconAction } from "../ui/icon-action";
 import { ChatLoading } from "./chat-loading";
 import type { ResultColumn, ResultTable, WorkspaceResource } from "@melon/agent-contract";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, LoaderCircle, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -12,12 +13,12 @@ import { dateRanges, dateWindow } from "../../lib/result-dates";
 import styles from "./chat-results.module.css";
 
 type ViewState = {
-  query: string; page: number; filter: string; expanded?: string; ask?: string; top?: number; left?: number;
+  query: string; page: number; filter: string; top?: number; left?: number;
   sort?: ResultTable["defaultSort"];
 };
 
-function initialState(key: string, target?: string, draft?: string): ViewState {
-  const empty = { query: "", page: 0, filter: "", expanded: target };
+function initialState(key: string, draft?: string): ViewState {
+  const empty = { query: "", page: 0, filter: "" };
   if (typeof window === "undefined") return empty;
   try {
     const snapshot = draft && sessionStorage.getItem(JSON.stringify([key, draft]));
@@ -28,17 +29,14 @@ function initialState(key: string, target?: string, draft?: string): ViewState {
 
 export function ChatResults({ agent, target, resource, href, draft, team }: {
   agent: string; resource: WorkspaceResource; target?: string; href: string; draft?: string;
-  team?: ResultTeam;
+  team: ResultTeam;
 }) {
   // Keep the team sheet mounted when an item opens, even for an off-page deep link.
   const router = useRouter();
-  const key = JSON.stringify(["result-view", agent, resource.id, team ? href : target]);
+  const key = JSON.stringify(["result-view", agent, resource.id, href]);
   const [plain, inspect] = useState<ResultTable["rows"][number]>();
-  const [view, update] = useState<ViewState>(() => {
-    const saved = initialState(key, target, draft);
-    return draft ? { ...saved, expanded: draft, ask: draft } : saved;
-  });
-  const { expanded, page, query, filter, ask } = view;
+  const [view, update] = useState<ViewState>(() => initialState(key, draft));
+  const { page, query, filter } = view;
   const [needle, search] = useState(query);
   const [exporting, setExporting] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -47,15 +45,15 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
   const left = useRef(view.left ?? 0);
   const opener = useRef<HTMLElement | null>(null);
   function close() {
-    if (team && target !== undefined) router.replace(href, { scroll: false });
+    if (target !== undefined) router.replace(href, { scroll: false });
     inspect(undefined);
     opener.current?.focus({ preventScroll: true });
   }
   function change(next: Partial<ViewState>) {
     top.current = 0;
-    if (team && (target !== undefined || plain)) close();
+    if (target !== undefined || plain) close();
     setFailed(false);
-    update(previous => ({ ...previous, page: 0, expanded: undefined, ask: undefined, ...next }));
+    update(previous => ({ ...previous, page: 0, ...next }));
   }
   useEffect(() => {
     if (needle === query) return;
@@ -67,16 +65,15 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
       try {
         const state = JSON.stringify({ ...view, query: needle, top: top.current, left: left.current });
         sessionStorage.setItem(key, state);
-        if (ask && needle === view.query) sessionStorage.setItem(JSON.stringify([key, ask]), state);
+        if (draft && needle === view.query) sessionStorage.setItem(JSON.stringify([key, draft]), state);
       }
       catch { /* Navigation still works without storage. */ }
     };
     window.addEventListener("pagehide", save);
     return () => { window.removeEventListener("pagehide", save); save(); };
-  }, [view, needle, key, ask]);
+  }, [view, needle, key, draft]);
 
   const params = new URLSearchParams();
-  if (!team && target !== undefined) params.set("record", target);
   if (query) params.set("search", query);
   if (view.sort) {
     params.set("sort", view.sort.column);
@@ -95,7 +92,7 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
     queryKey: ["results", agent, resource.id, path],
     queryFn: ({ signal }) => api<ResultTable[]>(path, { signal }),
     placeholderData: keepPreviousData,
-    staleTime: 0, gcTime: 0, refetchInterval: 30000,
+    refetchInterval: 30000,
     retry: false,
   });
   const table = result.error ? undefined : result.data?.[0];
@@ -106,6 +103,17 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
       scroll.current.scrollLeft = left.current;
     }
   }, [pending, path, table]);
+  useEffect(() => {
+    const frame = scroll.current;
+    const grid = frame?.querySelector("table");
+    if (!frame || !grid) return;
+    const updateEdge = () => frame.toggleAttribute("data-more", frame.scrollWidth - frame.clientWidth - frame.scrollLeft > 1);
+    const observer = new ResizeObserver(updateEdge);
+    observer.observe(frame);
+    observer.observe(grid);
+    frame.addEventListener("scroll", updateEdge);
+    return () => { observer.disconnect(); frame.removeEventListener("scroll", updateEdge); };
+  }, [table]);
   if (!table) return <div role="status">{result.error ?
     <>Table unavailable. <button className="result-link" onClick={() => void result.refetch()}>Retry</button></> :
     result.isPending ? <ChatLoading>Opening table…</ChatLoading> : "No results yet."}</div>;
@@ -129,14 +137,13 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
     finally { setExporting(false); }
   }
   const itemHref = target === undefined ? href : href + "&" + new URLSearchParams({ record: target });
-  const showGrid = !!team || target === undefined;
-  const selected = team && target === undefined && plain && table.rows.includes(plain) ? plain : undefined;
+  const selected = target === undefined && plain && table.rows.includes(plain) ? plain : undefined;
   return (
     <section className={styles.results} aria-label={resource.name} onKeyDown={event => {
-      if (event.key === "Escape" && team && (target !== undefined || selected)) close();
+      if (!event.defaultPrevented && event.key === "Escape" && (target !== undefined || selected)) close();
     }}>
-      {showGrid && <div className={styles.controls}>
-        <div className={styles.actions}>
+      <div className={styles.controls}>
+        <div className={styles.filters}>
           <input type="search" aria-label={"Search " + table.name} placeholder="Search"
             value={needle} onChange={event => search(event.target.value)} />
           {table.columns.some(isDate) && (
@@ -152,34 +159,39 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
               ))}
             </select>
           )}
-          <div className={styles.pagination}>
-            <span role="status">{pending ? "Searching…" : total > size ? (start + 1) + "–" + end + " of " + total :
-              total === 1 ? "1 result" : total + " results"}</span>
-            {total > size && <>
-              <button aria-label="Previous page" disabled={pending || !index} onClick={() => change({ page: index - 1 })}><ChevronLeft size={16} /></button>
-              <button aria-label="Next page" disabled={pending || end >= total} onClick={() => change({ page: index + 1 })}><ChevronRight size={16} /></button>
-            </>}
-            <button aria-label="Export CSV" disabled={pending || exporting || !total} title={"Export all " + total + " matching rows"}
-              onClick={() => void exportAll()}>
-              <Download size={15} aria-hidden /><span>{exporting ? "Exporting…" : "Export CSV"}</span>
-            </button>
-          </div>
         </div>
-      </div>}
+        <div className={styles.pagination}>
+          <span role="status">{exporting ? "Exporting CSV…" : pending ? "Searching…" :
+            total > size ? (start + 1) + "–" + end + " of " + total :
+            total === 1 ? "1 result" : total + " results"}</span>
+          {total > size && <>
+            <IconAction label="Previous page">
+              <button disabled={pending || !index} onClick={() => change({ page: index - 1 })}>
+                <ChevronLeft size={16} aria-hidden />
+              </button>
+            </IconAction>
+            <IconAction label="Next page">
+              <button disabled={pending || end >= total} onClick={() => change({ page: index + 1 })}>
+                <ChevronRight size={16} aria-hidden />
+              </button>
+            </IconAction>
+          </>}
+          <IconAction label="Export CSV" hint={total === 1 ? "Export 1 matching row as CSV" : "Export all " + total + " matching rows as CSV"}>
+            <button disabled={pending || exporting || !total} aria-busy={exporting} onClick={() => void exportAll()}>
+              {exporting ? <LoaderCircle className={styles.spinner} size={16} aria-hidden /> : <Download size={16} aria-hidden />}
+              <span className={styles.format} aria-hidden>CSV</span>
+            </button>
+          </IconAction>
+        </div>
+      </div>
       {failed && <p role="alert">Couldn’t export this view. Refresh the table and try again.</p>}
-      {!pending && !showGrid && !table.rows.length ? <p role="status">Item unavailable.</p> :
         <div ref={scroll} className={styles.scroll}
           onClick={event => {
             const origin = (event.target as Element).closest<HTMLElement>("td a, td button");
             if (origin) opener.current = origin;
           }}
           onScroll={event => { top.current = event.currentTarget.scrollTop; left.current = event.currentTarget.scrollLeft; }}>
-          {table.items && !showGrid ? table.items.map(item => (
-            <RecordDetail key={item.id} agent={agent} table={table} item={item} open={expanded === item.id}
-              asking={ask === item.id} href={itemHref}
-              onAsk={() => update({ ...view, expanded: item.id, ask: ask === item.id ? undefined : item.id })}
-              toggle={() => update({ ...view, expanded: expanded === item.id ? undefined : item.id, ask: undefined })} />
-          )) : <table aria-label={table.name}>
+          <table aria-label={table.name}>
             <thead><tr>{table.columns.map(column => {
               const active = sort?.column === column.id;
               const Icon = !active ? ArrowUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
@@ -196,17 +208,19 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
               table.rows.map((row, i) =>
                 <ResultRow key={table.items?.[i]?.id ?? i} row={row} columns={table.columns} item={table.items?.[i]}
                   active={target ? table.items?.[i]?.id === target : selected === row}
-                  onInspect={team && !table.items ? () => inspect(selected === row ? undefined : row) : undefined}
+                  onInspect={!table.items ? () => inspect(selected === row ? undefined : row) : undefined}
                   href={href} />
               )}</tbody>
-          </table>}
-        </div>}
-      {team && !pending && (target !== undefined || selected) && <div className={styles.inspector}>
-        <button type="button" className={styles.close} aria-label="Close record" title="Close record" onClick={close}>
-          <X size={16} aria-hidden />
-        </button>
+          </table>
+        </div>
+      {!pending && (target !== undefined || selected) && <div className={styles.inspector}>
+        <IconAction label="Close record">
+          <button type="button" className={styles.close} onClick={close}>
+            <X size={16} aria-hidden />
+          </button>
+        </IconAction>
         {target !== undefined && <SheetRecord key={JSON.stringify([target, draft])} team={team} agent={agent}
-          table={table} target={target} draft={draft} href={itemHref} close={close} />}
+          table={table} target={target} draft={draft} href={itemHref} />}
         {selected && <div className={styles.body}>
           <dl>{table.columns.map((column, i) => <div key={column.id}>
             <dt>{column.label}</dt><dd>{display(selected[i], column)}</dd>
@@ -217,21 +231,16 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
   );
 }
 
-function SheetRecord({ team, agent, table, target, draft, href, close }: {
-  team: ResultTeam; agent: string; table: ResultTable; target: string; draft?: string; href: string; close: () => void;
+function SheetRecord({ team, agent, table, target, draft, href }: {
+  team: ResultTeam; agent: string; table: ResultTable; target: string; draft?: string; href: string;
 }) {
-  const [asking, ask] = useState(draft === target);
+  const router = useRouter();
+  const asking = draft === target;
   const local = table.items?.find(item => item.id === target);
-  const path = resultsPath(agent, table.id) + "&" + new URLSearchParams({ record: target });
-  const linked = useQuery({
-    queryKey: ["results", agent, table.id, path],
-    queryFn: ({ signal }) => api<ResultTable[]>(path, { signal }),
-    enabled: !local && !!target,
-    staleTime: 0, gcTime: 0, retry: false,
-  });
-  const source = local ? table : !linked.error && linked.data?.find(t => t.id === table.id);
+  const linked = useLinkedRecord(agent, table.id, local ? undefined : target);
+  const source = local ? table : linked.table;
   const item = source && source.items?.find(row => row.id === target);
-  if (!source || !item) return <p role="status">{target && linked.isPending ? "Opening record…" : "Item unavailable."}</p>;
-  return <RecordDetail team={team} agent={agent} table={source} item={item} open href={href}
-    asking={asking} onAsk={() => ask(!asking)} toggle={close} />;
+  if (!source || !item) return <p role="status">{target && linked.pending ? "Opening record…" : "Item unavailable."}</p>;
+  return <RecordDetail team={team} agent={agent} table={source} item={item} href={href}
+    asking={asking} onAsk={() => router.replace(asking ? href : href + "&" + new URLSearchParams({ draft: target }), {scroll:false})} />;
 }

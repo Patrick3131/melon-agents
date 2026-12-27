@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,7 +14,9 @@ import {
   Pencil,
 } from "lucide-react";
 import { api } from "../../lib/api";
-import { FileTree } from "./file-tree";
+import { folderListing } from "../../lib/collections";
+import { FileTree, type FolderExpansion } from "./file-tree";
+import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
 import { MarkdownReader } from "../markdown-reader";
 import { TextPreview } from "../chat/project-files";
@@ -40,10 +43,16 @@ type Doc = {
   saved: string;
 };
 type Access = { agent: string; revoke?: () => void };
+function denied(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 401 || status === 403;
+}
+
 function request<T>(
   { agent, revoke }: Access,
   params: Record<string, string>,
   body?: unknown,
+  signal?: AbortSignal,
 ) {
   return api<T>(
     "workspaces/" +
@@ -53,21 +62,22 @@ function request<T>(
     {
       method: body ? "POST" : "GET",
       redirect: "error",
+      signal,
       headers: {
         "content-type": "application/json",
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     },
   ).catch((err) => {
-    if (err.status === 403) revoke?.();
+    if (denied(err)) revoke?.();
     throw err;
   });
 }
 type TeamFolderView = {
+  selected: boolean;
   file?: string;
   creating: boolean;
   href: (path?: string, create?: boolean) => string;
-  list: (branch?: ReactNode, path?: string) => ReactNode;
 };
 type DocumentProps = {
   fragment?: string;
@@ -75,14 +85,13 @@ type DocumentProps = {
   agent: string;
   run?: string;
   scope?: "conversation";
-  team?: TeamFolderView;
 };
 
 export function Documents(props: DocumentProps) {
   return <Workspace key={JSON.stringify([props.agent, props.run, props.folder])} {...props} />;
 }
 
-function Workspace({ agent, run, scope, folder, team }: DocumentProps) {
+function Workspace({ agent, run, scope, folder }: DocumentProps) {
   const [session, connect] = useState<Viewer & Access>();
   const [view, choose] = useState("");
   const [error, fail] = useState("");
@@ -117,7 +126,6 @@ function Workspace({ agent, run, scope, folder, team }: DocumentProps) {
   if (!session)
     return (
       <div className={s.browser}>
-        {team?.list()}
         {error ? (
           <>
             <p role="alert">{error}</p>
@@ -137,8 +145,7 @@ function Workspace({ agent, run, scope, folder, team }: DocumentProps) {
     );
   const documents = session.views.filter(item => !item.alias && !item.id.startsWith("knowledge/"));
   const source = folder ? session.views.find(item => item.id === view) : undefined;
-  if (folder && (!source || source.unavailable)) return <>{team?.list()}<p role="status">Folder unavailable.</p></>;
-  if (team && source) return <TeamFolder session={session} view={source} team={team} />;
+  if (folder && (!source || source.unavailable)) return <p role="status">Folder unavailable.</p>;
   return (
     <section className={s.browser} aria-label={source?.label ?? "Agent documents"}>
       {!source && <div className={s.toolbar}>
@@ -166,8 +173,10 @@ function Workspace({ agent, run, scope, folder, team }: DocumentProps) {
 // Keep edits through client-side detours without persisting private file bodies to browser storage.
 const edits = new Map<string, { agent: string; view: string; path: string; body: string; current?: Doc }>();
 
-function revokeEdits(agent: string) {
-  for (const [key, draft] of edits) if (draft.agent === agent) forgetEdit(key);
+function revokeEdits(agent: string, view?: string) {
+  for (const [key, draft] of edits) {
+    if (draft.agent === agent && (!view || draft.view === view)) forgetEdit(key);
+  }
 }
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
@@ -187,7 +196,7 @@ function Collection({
   view: string;
   folders?: Viewer["views"];
   refreshSources: () => void;
-  team?: TeamFolderView;
+  team?: TeamFolderView & { document?: Doc; remember: (doc: Doc) => void; refreshFile: () => void };
 }) {
   const router = useRouter();
   const editKey = JSON.stringify([session.viewer, session.agent, collection, team?.file, team?.creating]);
@@ -202,15 +211,17 @@ function Collection({
   const view = selected || collection;
   const folder = (folders ?? pinned).find(item => item.id === view);
   const writable = folder ? folder.writable : view === collection && session.writable;
-  const defaultFile = team ? team.file : folders ? undefined : session.defaultFile;
+  const defaultFile = folders ? undefined : session.defaultFile;
   const reader = useRef<HTMLElement>(null);
   const lastFile = useRef<HTMLButtonElement | null>(null);
   const [query, search] = useState("");
   const [refresh, reload] = useState(0);
   const [error, fail] = useState("");
-  const [current, open] = useState<Doc | undefined>(saved?.current);
+  const [opened, open] = useState<Doc | undefined>(saved?.current);
   const [draft, edit] = useState<string | undefined>(saved?.body ?? (team?.creating && writable ? "" : undefined));
-  const [path, name] = useState(saved?.path ?? "");
+  // Follow the live read until editing starts. Save against the revision the operator saw.
+  const current = team && draft === undefined ? team.document : opened;
+  const [path, name] = useState(saved?.path ?? team?.file ?? "");
   const [raw, source] = useState(false);
   const [busy, wait] = useState(false);
   const dirty = draft !== undefined && (!current || draft !== current.body);
@@ -252,18 +263,22 @@ function Collection({
     try {
       await fn();
     } catch (e) {
+      // Keep the draft and its original revision, but show the latest file if editing is cancelled.
+      if ((e as { status?: number }).status === 409 && team?.file) team.refreshFile();
       fail((e as Error).message);
     } finally {
       wait(false);
     }
   }
   function clear() {
+    fail("");
     forgetEdit(editKey);
     edit(undefined);
     source(false);
   }
   async function select(file: { path: string }, target = view) {
     const latest = await request<Doc>(session, { view: target, file: file.path });
+    team?.remember(latest);
     selectFolder(target);
     clear();
     open(latest);
@@ -287,9 +302,10 @@ function Collection({
       );
       clear();
       open(result);
-      if (team?.creating) {
+      if (team) {
+        team.remember(result);
         refreshSources();
-        router.replace(team.href(result.path), { scroll: false });
+        if (team.creating) router.replace(team.href(result.path), { scroll: false });
       } else reload((n) => n + 1);
     });
   }
@@ -403,38 +419,32 @@ function Collection({
                     : <small>{new Date(current.saved).toLocaleString()}</small>}
                 </div>
                 {team && <Pin kind="file" href={team.href(path)} label={path.split("/").pop() ?? path} />}
-                <button className={s.icon} aria-label="Refresh file" title="Refresh file"
-                    disabled={busy} onClick={() => void act(() => select(current))}>
-                    <RefreshCw size={16} />
-                </button>
+                <IconAction label="Refresh file">
+                  <button disabled={busy} onClick={() => void act(() => select(current))}>
+                    <RefreshCw size={16} aria-hidden />
+                  </button>
+                </IconAction>
                 {!team && /\.md$/i.test(path) && !raw && current.body && (
                   <MarkdownReader name={path} text={current.body} audience={
                     [folder?.label, writable ? "Can edit" : "Read only"].filter(Boolean).join(" · ")
                   } />
                 )}
                 {/\.md$/i.test(path) && (
-                  <button
-                    className={s.icon}
-                    aria-label="Source"
-                    aria-pressed={raw}
-                    title={raw ? "Show preview" : "Show source"}
-                    onClick={() => source(!raw)}
-                  >
-                    <CodeXml size={17} />
-                  </button>
+                  <IconAction label="Source" hint={raw ? "Show preview" : "Show Markdown source"}>
+                    <button aria-pressed={raw} onClick={() => source(!raw)}>
+                      <CodeXml size={16} aria-hidden />
+                    </button>
+                  </IconAction>
                 )}
                 {writable && (
-                  <button
-                    className={s.icon}
-                    aria-label="Edit"
-                    title="Edit"
-                    disabled={busy}
-                    onClick={() => {
+                  <IconAction label="Edit" hint="Edit file">
+                    <button disabled={busy} onClick={() => {
+                      open(current);
                       edit(current.body);
-                    }}
-                  >
-                    <Pencil size={16} />
-                  </button>
+                    }}>
+                      <Pencil size={16} aria-hidden />
+                    </button>
+                  </IconAction>
                 )}
               </div>
               {current.body || path !== defaultFile || team
@@ -484,52 +494,95 @@ function PageButtons({ page, count, go }: { page: number; count: number; go: (pa
   </div>;
 }
 
-// Keep one active folder listing while only the selected reader changes.
-function TeamFolder({ session, view, team }: {
-  session: Viewer & Access;
-  view: Viewer["views"][number];
+// The explorer and the selected reader share the same authorised listing.
+// Only expanded folders and the selected file have active observers.
+export function TeamFolder({ agent, folder, team, branch }: {
+  agent: string;
+  folder: string;
   team: TeamFolderView;
+  branch?: FolderExpansion;
 }) {
-  const [query, search] = useState("");
-  const [page, go] = useState(0);
-  const [refresh, reload] = useState(0);
-  const { listing, error } = useListing(session, view, query, page, refresh);
-  const [first, setFirst] = useState<string>();
+  const client = useQueryClient();
+  const access = useQuery({
+    queryKey: ["folder", agent, folder],
+    queryFn: ({ signal }) => request<Viewer>({ agent }, { folder }, undefined, signal),
+    retry: false,
+  });
+  const revoke = useCallback(() => {
+    revokeEdits(agent, "knowledge/" + folder);
+    client.setQueryData(["folder", agent, folder], null);
+    client.removeQueries({ queryKey: ["folder-files", agent, folder] });
+    client.removeQueries({ queryKey: ["workspace-file", agent, "knowledge/" + folder] });
+  }, [agent, client, folder]);
+  const session = useMemo(() => !access.error && access.data ? { ...access.data, agent, revoke } : undefined,
+    [access.data, access.error, agent, revoke]);
+  const view = session?.views.find(v => v.id === "knowledge/" + folder);
+  const pages = useInfiniteQuery({
+    queryKey: ["folder-files", agent, folder, session?.viewer],
+    initialPageParam: 0,
+    enabled: !!view && !view.unavailable && (!!branch || (!team.file && !team.creating)),
+    queryFn: ({ pageParam, signal }) => folderListing(agent, folder, "", pageParam, signal),
+    getNextPageParam: (last, _, offset) => {
+      const next = offset + last.files.length;
+      return last.files.length && next < last.count ? next : undefined;
+    },
+    retry: false,
+  });
+  const files = pages.data?.pages.flatMap(page => page.files);
+  const file = !team.selected || team.creating ? undefined : team.file ?? files?.[0]?.path;
+  const fileKey = (path?: string) => ["workspace-file", agent, view?.id, session?.viewer, path];
+  const document = useQuery({
+    queryKey: fileKey(file),
+    enabled: !branch && !!file && !!view && !view.unavailable && !denied(pages.error),
+    queryFn: ({ signal }) => request<Doc>({ agent }, { view: view!.id, file: file! }, undefined, signal),
+    retry: false,
+  });
+  const revoked = denied(access.error) || denied(pages.error) || denied(document.error);
   useEffect(() => {
-    if (!query && !page && listing) setFirst(listing.files[0]?.path);
-  }, [query, page, listing]);
-  const file = team.creating ? undefined : team.file ?? first;
-  const tree = <div className={s.tree}>
+    if (revoked) revoke();
+  }, [revoked, revoke]);
+
+  if (access.isPending) return <p role="status">Opening folder…</p>;
+  if (!session || !view || view.unavailable || revoked)
+    return <p role="alert">Folder unavailable. <button onClick={() => void access.refetch()}>Retry</button></p>;
+
+  const refresh = () => void pages.refetch();
+  function remember(doc: Doc) {
+    const queryKey = fileKey(doc.path);
+    void client.cancelQueries({ queryKey });
+    client.setQueryData(queryKey, doc);
+  }
+  if (branch) return <div className={s.tree}>
     <div className={s.bar}>
-      <input type="search" aria-label={"Search " + view.label} placeholder="Search files"
-        value={query} maxLength={180} onChange={event => { search(event.target.value); go(0); }} />
-      <button aria-label="Refresh file list" title="Refresh file list" onClick={() => reload(n => n + 1)}>
+      {view.writable && !view.document && <Link prefetch={false} aria-label={"New file in " + view.label}
+        href={team.href(undefined, true)}><Plus size={14} aria-hidden /> New file</Link>}
+      <button aria-label={"Refresh " + view.label} title="Refresh folder" onClick={refresh}>
         <RefreshCw size={14} aria-hidden />
       </button>
-      {view.writable && !view.document && <Link prefetch={false} aria-label={"New file in " + view.label}
-        title="New file" href={team.href(undefined, true)}><Plus size={16} aria-hidden /></Link>}
     </div>
-    {error ? <p role="alert">{error}</p> : !listing ? <p role="status">Reading folder…</p> :
-      !listing.files.length ? <p>{query ? "No matches." : "No files yet."}</p> :
-        <FileTree files={listing.files} searching={!!query} active={file} renderFile={entry => (
-          <Link key={entry.path} prefetch={false} href={team.href(entry.path)} aria-label={entry.path}
-            aria-current={file === entry.path ? "page" : undefined}>
-            <FileText size={14} aria-hidden /><span>{entry.path.split("/").pop()}</span>
-          </Link>
-        )} />}
-    {listing && <PageButtons page={page} count={listing.count} go={go} />}
+    {pages.error ? <p role="alert">Couldn’t load files. <button onClick={refresh}>Retry</button></p> :
+      !files ? <p role="status">Reading folder…</p> : !files.length ? <p>No files yet.</p> :
+      <FileTree files={files} searching={false} expanded={branch} renderFile={entry => (
+        <Link key={entry.path} prefetch={false} href={team.href(entry.path)} aria-label={entry.path}
+          aria-current={file === entry.path ? "page" : undefined}>
+          <FileText size={14} aria-hidden /><span>{entry.path.split("/").pop()}</span>
+        </Link>
+      )} />}
+    {pages.hasNextPage && <button onClick={() => void pages.fetchNextPage()} disabled={pages.isFetching}>
+      {pages.isFetchingNextPage ? "Loading…" : "More files"}
+    </button>}
   </div>;
-  return <>
-    {team.list(tree, file)}
-    <section className={s.browser} aria-label={view.label}>
-      {view.syncedAt && <small>{view.stale ? "Sync failed. Last synced " : "Synced "}{new Date(view.syncedAt).toLocaleString()}</small>}
-      {team.creating && (!view.writable || view.document) ? <p role="status">Cannot create files here.</p> :
-        !file && !team.creating ? <p role="status">{error || (!listing ? "Reading folder…" :
-          !listing.count && !query ? "No files yet." : "Select a file.")}</p> :
-        <Collection key={JSON.stringify([file, team.creating])} session={session} view={view.id} folders={[view]}
-          team={{ ...team, file }} refreshSources={() => reload(n => n + 1)} />}
-    </section>
-  </>;
+  return <section className={s.browser} aria-label={view.label}>
+    {view.syncedAt && <small>{view.stale ? "Sync failed. Last synced " : "Synced "}{new Date(view.syncedAt).toLocaleString()}</small>}
+    {team.creating && (!view.writable || view.document) ? <p role="status">Cannot create files here.</p> :
+      !file && !team.creating ? <p role="status">{pages.error ? "Couldn’t load files." :
+        !files ? "Reading folder…" : "No files yet."}</p> :
+      file && document.isPending ? <p role="status">Opening file…</p> :
+      file && document.error ? <p role="alert">File unavailable. <button onClick={() => void document.refetch()}>Retry</button></p> :
+      <Collection key={JSON.stringify([session.viewer, agent, folder, file, team.creating])} session={session}
+        view={view.id} folders={[view]} refreshSources={refresh}
+        team={{ ...team, file, document: document.data, remember, refreshFile: () => void document.refetch() }} />}
+  </section>;
 }
 
 function FileList({ session, item, query, refresh, active, busy, create, onOpen }: {

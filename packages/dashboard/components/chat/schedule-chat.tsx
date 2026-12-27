@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { scheduleExample } from "../../lib/schedules";
 import { CalendarClock } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { Button } from "../ui/button";
@@ -18,7 +19,7 @@ export function ScheduleChat({ workspace, destination, send, busy }: {
   const [failed, fail] = useState(false);
   return <Dialog open={open} onOpenChange={show}>
     <DialogTrigger asChild>
-      <Button disabled={busy} title="Schedule work"><CalendarClock size={15} /> Schedule</Button>
+      <Button disabled={busy} title="Create a new schedule"><CalendarClock size={15} /> New schedule</Button>
     </DialogTrigger>
     <DialogContent>
       <DialogTitle>Schedule work</DialogTitle>
@@ -29,8 +30,9 @@ export function ScheduleChat({ workspace, destination, send, busy }: {
         setPending(true);
         fail(false);
         try {
-          if (quiet) await send("Use workspace_schedule to schedule this as independent workspace work. Confirm timing and destination after saving. " + task.trim());
-          else await send("Schedule this task with mode " + mode + ". Confirm timing and destination after saving. " + task.trim(), mode);
+          const request = quiet ? "Schedule this as independent work in the workspace."
+            : mode === "continue" ? "Schedule this task in this chat." : "Schedule this task in a new chat.";
+          await send(request + " Confirm timing and destination after saving. " + task.trim(), quiet ? undefined : mode);
           show(false);
           edit("");
           location.hash = "conversation";
@@ -39,7 +41,7 @@ export function ScheduleChat({ workspace, destination, send, busy }: {
       }}>
         <label>Task and timing
           <textarea required maxLength={1800} value={task} rows={4} disabled={pending}
-            onChange={event => edit(event.target.value)} placeholder="Every Monday at 09:00 Berlin time, review the open questions." />
+            onChange={event => edit(event.target.value)} placeholder={scheduleExample()} />
         </label>
         <fieldset disabled={pending}>
           {workspace && <label><input type="radio" name="mode" checked={quiet}

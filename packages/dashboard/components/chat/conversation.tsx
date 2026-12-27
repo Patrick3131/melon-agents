@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useTranscript, type Transcript } from "./chat-queries";
+import { refreshHistory } from "../runs/use-activity-page";
+import { refreshAfterWork, useTranscript, type Transcript } from "./chat-queries";
 import { useConversationEvents } from "./use-conversation-events";
 import { ToolRow } from "../../compact/tool-activity";
 import { Markdown } from "../markdown";
-import { collectionLink } from "../../lib/collections";
 import { ChannelActivity, UsageHint } from "./activity-inspector";
-import type { Definition } from "@melon/agent-contract";
+import type { Definition, InspectedConversation } from "@melon/agent-contract";
 import {
   ChevronRight,
   ExternalLink,
@@ -24,10 +24,12 @@ import { Documents } from "../workspace/documents";
 import { api } from "../../lib/api";
 import { stamp, turnText } from "../../lib/history";
 import type { AgentView } from "../../views";
+import { scheduleExample } from "../../lib/schedules";
 import { ScheduleChat } from "./schedule-chat";
 import { chatTitle } from "../../lib/chat-navigation";
 import { agentLabels, canChat, chatDraft } from "../../lib/directory";
-import { teamLink } from "../../lib/teams";
+import { scopedPath, teamLink } from "../../lib/teams";
+import { useLinkedRecord } from "./result-item";
 import { ChatSurface } from "./chat";
 import { ChatComposer } from "./chat-composer";
 import { RunResults } from "../runs/run-results";
@@ -42,6 +44,29 @@ type Props = {
   id?: string;
   views?: ReadonlyMap<string, AgentView>;
 };
+
+function ReadOnlyChat({ inspection, agent, team }: {
+  inspection: InspectedConversation; agent: Definition; team?: string;
+}) {
+  const links = inspection.messages.flatMap(({recordLink}) =>
+    recordLink && agent.resources?.some(r => r.id === recordLink.resource && !r.folder) ? [recordLink] : []);
+  // Only offer a shortcut when it names a single, readable item with an available recipient.
+  const link = links.length === 1 ? links[0] : undefined;
+  const { table, pending } = useLinkedRecord(agent.id, link?.resource ?? "", link?.record);
+  const item = table && table.recipients?.length && table.items?.find(row => row.id === link?.record);
+  return <div className={styles.readOnly}>
+    <span>{inspection.source} · Read only here. {inspection.externalUrl ?
+      <a target="_blank" rel="noreferrer" href={inspection.externalUrl}>Reply in {inspection.source} <ExternalLink size={12}/></a>
+      : "Reply in the app that started this chat."}</span>
+    {item && link ?
+      <Link prefetch={false} href={teamLink(team ?? "", "tables", {
+        agent:agent.id, view:link.resource, record:item.id, draft:item.id,
+      })}>Ask about “{item.title}”</Link> :
+      (!link || !pending) && canChat(agent) && <Link prefetch={false} href={teamLink(team ?? "", "chats", {agent:agent.id})}>
+        Start a separate chat with {agent.name}
+      </Link>}
+  </div>;
+}
 
 export function Conversation(props: Props & { query: ReturnType<typeof useTranscript> }) {
   const { id, choices, initial } = props;
@@ -106,20 +131,19 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
   const [failure, fail] = useState("");
   const retry = useRef<{ text: string; after?: string; id: string } | undefined>(undefined);
   const disconnected = useConversationEvents(id, agent.id, inspection, active);
-  const [offset] = useState(() => team && id ? client.getQueryData<number | null>(["chat-offset", id]) : null);
+  const [offset] = useState(() => id ? client.getQueryData<number | null>(["chat-offset", id]) : null);
   const reading = useRef(offset);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (team && id) client.setQueryData(["chat-offset", id], reading.current ?? null);
+      if (id) client.setQueryData(["chat-offset", id], reading.current ?? null);
     };
-  }, [client, id, team]);
+  }, [client, id]);
   const refresh = () => client.invalidateQueries({ queryKey: ["conversation", id] });
   function sent(chat: string) {
-    void client.invalidateQueries({ queryKey: ["chats", agent.id] });
-    void client.invalidateQueries({ queryKey: ["activity-page"] });
+    refreshHistory(client, agent.id);
     if (id) void refresh();
     else if (mounted.current) router.push(team ? teamLink(team, "chats", { chat }) : "/s/" + encodeURIComponent(chat));
   }
@@ -137,27 +161,28 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
       if (JSON.parse(event.data).done) {
         stream.close();
         reload();
-        void client.invalidateQueries({ queryKey: ["chats", agent.id] });
-        void client.invalidateQueries({ queryKey: ["results", agent.id] });
-        void client.invalidateQueries({ queryKey: ["schedules", agent.id] });
-        void client.invalidateQueries({ queryKey: ["status", agent.id] });
+        refreshAfterWork(client, agent.id);
       }
     };
     return () => { clearInterval(timer); stream.close(); };
   }, [active?.id, id, client, agent.id]);
-  const recipients = team && !id && canChat(agent) ? choices.filter(canChat) : [];
+  const scheduling = !id && !draft && params?.get("intent") === "schedule" && agent.scheduling?.state === "ready";
+  const draftId = id ?? (scheduling ? "schedule" : "new");
+  const suggestion = scheduling ? scheduleExample() : starter(agent);
+  const recipients = !id && canChat(agent) ? choices.filter(a => canChat(a) && (!scheduling || a.scheduling?.state === "ready")) : [];
   const names = agentLabels(recipients);
+  const schedulesHref = scopedPath("/schedules", team, {agent:agent.id});
   const shared = {
-    team,
+    team, scheduling,
     offset,
     rememberOffset: (value: number | null) => { reading.current = value; },
-    recipientPicker: team && recipients.length > 1 && <label className={styles.recipient}>To
+    recipientPicker: recipients.length > 1 && <label className={styles.recipient}>To
       <select aria-label="Chat recipient" value={agent.id}
-        onChange={event => router.push(teamLink(team, "chats", { agent: event.target.value }))}>
+        onChange={event => router.push(teamLink(team ?? "", "chats", { agent: event.target.value, intent:scheduling ? "schedule" : undefined }))}>
         {recipients.map(a => <option key={a.id} value={a.id}>{names.get(a.id)}</option>)}
       </select>
     </label>,
-    recentWork: !team && !id && <Link className="result-link" href={"/activity?type=chats&agent=" + encodeURIComponent(agent.id)}>View chats with {agent.name}</Link>,
+    recentWork: scheduling ? <Link className="result-link" href={schedulesHref}>View existing schedules</Link> : !team && !id && <Link className="result-link" href={"/activity?type=chats&agent=" + encodeURIComponent(agent.id)}>View chats with {agent.name}</Link>,
     workspace: agent.workspace && !agent.sharedWorkspace && id && !inspection
       ? (fragment: string) => <Documents agent={agent.id} run={id} scope="conversation" fragment={fragment} /> : undefined,
   };
@@ -176,6 +201,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
   if (inspection && id) {
     const { source, label, messages, externalUrl, metrics, busy, control } = inspection;
     const stopping = control?.action === "stop";
+    const canSchedule = (agent.workspaceSchedules || inspection.scheduleDestination) && !inspection.readOnly && !inspection.scheduled;
     async function changeTurn() {
       if (!control || pending) return;
       setPending(true);
@@ -205,8 +231,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
         status={busy ? "busy" : "idle"}
         turnControl={
           <div className={styles.turn}>
-            {(agent.workspaceSchedules || inspection.scheduleDestination) && !inspection.readOnly && !inspection.scheduled &&
-              <ScheduleChat workspace={agent.workspaceSchedules?.audience} destination={inspection.scheduleDestination} send={sendMessage} busy={busy} />}
+            {canSchedule && <ScheduleChat workspace={agent.workspaceSchedules?.audience} destination={inspection.scheduleDestination} send={sendMessage} busy={busy} />}
             {controlError && <span role="alert">{controlError}</span>}
             {control && (
               <Button disabled={pending} onClick={changeTurn}
@@ -217,10 +242,10 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
             )}
           </div>
         }
-        composer={inspection.readOnly ? (
-          <p className="chat-intro">{source} · Read only here. Continue in the original app.</p>
-        ) : inspection.scheduled ? (
-          <p className="chat-intro">Scheduled result · Read-only</p>
+        composer={inspection.scheduled ? (
+          <div className={styles.readOnly}>Scheduled result · Read only <Link href={schedulesHref}>View schedules</Link></div>
+        ) : inspection.readOnly ? (
+          <ReadOnlyChat inspection={inspection} agent={agent} team={team} />
         ) : <ChatComposer name={agent.name} status={busy ? "busy" : "idle"}
             placeholder={externalUrl ? "Continue this " + source + " thread…" : undefined}
             hint={<span className={styles.hint}>
@@ -232,6 +257,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
                   Replies also appear in {source} <ExternalLink size={12} aria-hidden />
                 </a>
               ) : "Dashboard only"}
+              {canSchedule && <Link className="result-link" href={schedulesHref}>View schedules</Link>}
             </span>}
             queue draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":" + id} send={(text,steer,key) => sendMessage(text,undefined,steer,key)} />
         }
@@ -247,9 +273,9 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
             {assignment.answer && <><strong>Response</strong><p>{assignment.answer}</p></>}
           </details>;
           if (recordLink) {
-            const href = team && agent.resources?.some(r => r.id === recordLink.resource && !r.folder)
-              ? teamLink(team, "tables", { agent: agent.id, view: recordLink.resource, record: recordLink.record })
-              : collectionLink([agent], agent.id, recordLink.resource, recordLink.record);
+            const href = agent.resources?.some(r => r.id === recordLink.resource && !r.folder)
+              ? teamLink(team ?? "", "tables", { agent: agent.id, view: recordLink.resource, record: recordLink.record })
+              : undefined;
             return href ? <Link className="result-link" href={href} data-turn={turnId} key={i}>{recordLink.label}</Link> : null;
           }
           if (tool) {
@@ -295,8 +321,8 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
         subject=""
         status="idle"
         composer={agent.dashboardChat ? (
-          <ChatComposer key={draft?.href} draft={draft} acceptRecord={!draft} name={agent.name} status="idle" draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":new"}
-            starter={starter(agent)} send={text => sendMessage(text)} />
+          <ChatComposer key={draft?.href} draft={draft} acceptRecord={!draft} name={agent.name} status="idle" draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":" + draftId}
+            starter={suggestion} send={text => sendMessage(text)} />
         ) : <p className="chat-intro">Start or continue a thread in {agent.channelOnly?.channel}. Select a conversation to review its messages and activity.</p>}
       >{null}</ChatSurface>
     );
@@ -346,9 +372,9 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
         ) : (
           <ChatComposer
             key={draft?.href} draft={draft}
-            draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":" + (id ?? "new")}
+            draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":" + draftId}
             name={agent.name}
-            starter={id ? undefined : starter(agent)}
+            starter={id ? undefined : suggestion}
             placeholder={id ? undefined : placeholder}
             error={failure}
             status={busy ? "busy" : "idle"}

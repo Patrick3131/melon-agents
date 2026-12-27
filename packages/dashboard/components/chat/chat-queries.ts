@@ -1,6 +1,7 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { InspectedConversation, Run } from "@melon/agent-contract";
 import { api } from "../../lib/api";
+import { refreshHistory } from "../runs/use-activity-page";
 
 export function createChatClient() {
   return new QueryClient({
@@ -41,8 +42,8 @@ export function useTranscript(id?: string) {
   const query = useQuery<Transcript>({
     queryKey: ["conversation", id],
     enabled: !!id,
+    // Reopen immediately with the previous snapshot, then recheck access and missed turns.
     staleTime: 0,
-    gcTime: 0,
     // Recover a failed snapshot even if the event stream itself stays healthy.
     refetchInterval: ({ state }) => state.error && transient(state.error) ? 5000 : false,
     queryFn: async ({ signal }) => {
@@ -54,4 +55,12 @@ export function useTranscript(id?: string) {
     },
   });
   return { ...query, data: query.error && !transient(query.error) ? undefined : query.data };
+}
+
+// Team schedules and shared data can be read under a different owner from the writer.
+// Mark inactive views stale, and refresh only mounted views and relevant sidebars.
+export function refreshAfterWork(client: QueryClient, agent: string) {
+  refreshHistory(client, agent);
+  for (const key of ["results", "schedules", "scheduled-outputs", "folder", "folder-files", "workspace-file"])
+    void client.invalidateQueries({ queryKey: [key] });
 }

@@ -3,6 +3,8 @@ import { Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Markdown } from "../markdown";
+import { scopedPath } from "../../lib/teams";
+import { offersSchedules } from "../../lib/schedules";
 import { actionLabels, skillsForRole, tabHash, toolKey, toolsForRole } from "./agent-roles";
 import styles from "./agent-system.module.css";
 
@@ -41,9 +43,10 @@ function Execution({ def }: { def: Definition }) {
   );
 }
 
-export function AgentSystem({ def, role, roleHref, behaviors, target }: {
+export function AgentSystem({ def, role, team, roleHref, behaviors, target }: {
   def: Definition;
   role?: AgentRole;
+  team?: string;
   roleHref: (actor: AgentRole) => string;
   behaviors: AgentBehavior[];
   target?: string;
@@ -61,9 +64,9 @@ export function AgentSystem({ def, role, roleHref, behaviors, target }: {
   ].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className={styles.system}>
-      {root && (def.scheduling || def.workspaceSchedules) && <p>
+      {root && offersSchedules(def) && <p>
         {def.workspaceSchedules && "Runs independently in " + def.workspaceSchedules.audience + ". "}
-        <Link prefetch={false} href={"/schedules?agent=" + encodeURIComponent(def.id)}>View schedules</Link>
+        <Link prefetch={false} href={scopedPath("/schedules", team, { agent: def.id })}>View schedules</Link>
       </p>}
       {!!behaviors.length && <>
         <div className={styles.heading}>

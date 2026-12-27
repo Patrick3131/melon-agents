@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { FileText, ArrowLeft, Download } from "lucide-react";
+import { IconAction } from "../ui/icon-action";
 import { MarkdownReader } from "../markdown-reader";
 import { Markdown } from "../markdown";
 
@@ -14,6 +15,7 @@ export function TextPreview({name,text}:{name:string;text:string}) {
 function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {
   const [text, setText] = useState<string>();
   const [error, setError] = useState(false);
+  const isImage = /\.png$/i.test(file.name);
   const isText = /\.(md|txt|json)$/i.test(file.name);
   useEffect(() => {
     if (!isText) return;
@@ -29,9 +31,14 @@ function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {
     <button className="back" onClick={back}><ArrowLeft size={14}/>All files</button>
     <div className="title" data-reader-header><h2>{file.name}</h2>
       {text !== undefined && /\.md$/i.test(file.name) && <MarkdownReader name={file.name} text={text} />}
-      <a className="button" download={file.name} href={file.href}><Download size={14}/>Download</a></div>
+      {error || (!isText && !isImage) ?
+        <a className="button" download={file.name} href={file.href}><Download size={16} aria-hidden />Download</a> :
+        <IconAction label={"Download " + file.name}>
+          <a download={file.name} href={file.href}><Download size={16} aria-hidden /></a>
+        </IconAction>}
+    </div>
     {error ? <p role="alert">Couldn’t load the preview.</p> :
-      /\.png$/i.test(file.name) ? <img src={file.href} alt={file.name} onError={() => setError(true)}/> :
+      isImage ? <img src={file.href} alt={file.name} onError={() => setError(true)}/> :
       !isText ? <p>Download this file to open it.</p> :
       text === undefined ? <p role="status">Loading preview…</p> :
       <TextPreview name={file.name} text={text}/>}

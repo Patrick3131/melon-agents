@@ -1,4 +1,5 @@
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
+import { api } from "./api";
 
 type Collection = {
   id: string;
@@ -50,4 +51,23 @@ export function collectionLink(agents: Definition[], agent: string, resourceId: 
   const query = new URLSearchParams({ view: resource.id });
   if (item !== undefined) query.set("record", item);
   return "/collections/" + encodeURIComponent(collectionId(agent, resource)) + "?" + query;
+}
+
+export function folderListing(agent: string, folder: string, q = "", offset = 0, signal?: AbortSignal) {
+  const params = new URLSearchParams({ summary: "1", view: "knowledge/" + folder, q, offset: String(offset) });
+  return api<{ files: { path: string }[]; count: number; bytes: number }>(
+    "workspaces/" + encodeURIComponent(agent) + "?" + params, { signal, redirect: "error" });
+}
+
+// Folder mounts can publish the same path. The root URL retains the authorised
+// reader, view and scope. Only expand the ancestors, never the file itself.
+export function revealFolder(expanded: Set<string>, root: string, file?: string) {
+  const next = new Set(expanded);
+  next.add(root);
+  let ancestor = root + "#";
+  for (const part of file?.split("/").slice(0, -1) ?? []) {
+    ancestor += part + "/";
+    next.add(ancestor);
+  }
+  return next.size === expanded.size ? expanded : next;
 }

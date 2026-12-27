@@ -1,4 +1,6 @@
 "use client";
+import { useQueryClient } from "@tanstack/react-query";
+import { refreshHistory } from "./runs/use-activity-page";
 import { useChatRead } from "./chat/chat-queries";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -36,6 +38,7 @@ export function Launch({
   onLaunched?: () => void;
 }) {
   const router = useRouter();
+  const client = useQueryClient();
   const [open, setOpen] = useState(false),
     [id, setId] = useState(""),
     [option, setOption] = useState(0),
@@ -100,8 +103,8 @@ export function Launch({
       });
       setOpen(false);
       onLaunched?.();
+      refreshHistory(client, def.id);
       router.push("/runs/" + encodeURIComponent(res.id));
-      router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Launch failed");
     } finally {

@@ -20,6 +20,10 @@ For a local text coordinator, set the lead ID to `codex/<model>` and sign in to 
 
 Give each delegate an explicit compatible model ID. Use the existing OpenAI-compatible settings or point `MELON_MODEL_ENV` at a local file containing them. `OPENAI_COMPATIBLE_REASONING_EFFORT` applies to OpenCode requests. Never commit model credentials.
 
+## Shared local folders
+
+Use `openLocalFolder(root, defaults)` from `@melon/agent-runtime/document-root` inside a knowledge source’s `open()`. The installation supplies the authorized path and any initial files by filename. The runtime creates missing files and preserves edits. The installation still defines the source’s access policy.
+
 ## GitHub knowledge source
 
 Use `@melon/agent-runtime/github-knowledge` for one-way, read-only synchronization. Register the source in a trusted installation. No Eve tool, write permission or background model turn is needed.

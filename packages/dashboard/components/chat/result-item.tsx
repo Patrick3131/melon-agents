@@ -1,5 +1,7 @@
 import type { Definition, ResultItem, ResultTable } from "@melon/agent-contract";
-import { ChevronRight, MessageSquarePlus } from "lucide-react";
+import { MessageSquarePlus } from "lucide-react";
+import { refreshHistory } from "../runs/use-activity-page";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { saveReturnDraft } from "../../lib/draft-return";
@@ -13,6 +15,17 @@ import s from "./chat-results.module.css";
 export const resultsPath = (agent: string, resource?: string) =>
   "conversations?agent=" + encodeURIComponent(agent) + "&results=1" +
   (resource ? "&resource=" + encodeURIComponent(resource) : "");
+
+export function useLinkedRecord(agent: string, resource: string, record?: string) {
+  const path = resultsPath(agent, resource) + "&" + new URLSearchParams({ record:record ?? "" });
+  const result = useQuery({
+    queryKey: ["results", agent, resource, path],
+    queryFn: ({ signal }) => api<ResultTable[]>(path, { signal }),
+    enabled: !!record && !!resource, retry: false,
+  });
+  const table = !result.error && result.data?.find(t => t.id === resource);
+  return { table, pending: result.isPending };
+}
 
 function questionKey(agent: string, table: string, item: string) {
   return JSON.stringify(["result-destination", agent, table, item]);
@@ -29,6 +42,7 @@ function FollowUp({ agent, table, item, href, team }: {
   agent: string; table: ResultTable; item: ResultItem; href?: string; team?: ResultTeam;
 }) {
   const router = useRouter();
+  const client = useQueryClient();
   const recipients = table.recipients ?? [];
   const destinationKey = questionKey(agent, table.id, item.id);
   const [initial] = useState(() => {
@@ -120,45 +134,31 @@ function FollowUp({ agent, table, item, href, team }: {
             sessionStorage.removeItem(destinationKey);
             sessionStorage.removeItem(referenceKey);
           }
+          refreshHistory(client, recipient);
+          void client.invalidateQueries({ queryKey: ["conversation", chat] });
           router.push(sourceHref(recipient, chat, undefined, team));
         } finally { setPending(false); }
       }} />}
   </section>;
 }
 
-function SourceLinks({ item, team }: { item: ResultItem; team?: ResultTeam }) {
-  const links = new Map<string, string>();
-  for (const c of item.contributors) {
-    if (c.conversationId) links.set(sourceHref(c.agent, c.conversationId, c.turnId, team), c.name + " · " + new Date(c.date).toLocaleString());
-  }
-  if (!links.size) return null;
-  const sources = [...links];
-  if (sources.length === 1) return <Link prefetch={false} href={sources[0][0]} className={s.source}>Source</Link>;
-  return <details className={s.sources}>
-    <summary>{sources.length} sources</summary>
-    <div>{sources.map(([url, label]) => <Link prefetch={false} key={url} href={url}>{label}</Link>)}</div>
-  </details>;
-}
-
-export function RecordDetail({ item, table, agent, open, toggle, asking, onAsk, href, team }: {
-  item: ResultItem; table: ResultTable; agent: string; open: boolean; toggle: () => void;
+export function RecordDetail({ item, table, agent, asking, onAsk, href, team }: {
+  item: ResultItem; table: ResultTable; agent: string;
   asking: boolean; onAsk: () => void; href?: string; team?: ResultTeam;
 }) {
   const latest = item.contributors.at(-1);
   const resume = typeof window !== "undefined" && sessionStorage.getItem(questionKey(agent, table.id, item.id));
   return <article className={s.record}>
     <div className={s.row}>
-      <button className={s.title} type="button" onClick={toggle} aria-expanded={open}>
-        <ChevronRight size={16} aria-hidden />
+      <h3 className={s.title}>
         <span>{item.title}{item.subtitle && <small>{item.subtitle}</small>}</span>
         {latest && <small>{latest.name} · <time dateTime={latest.date}>{new Date(latest.date).toLocaleDateString()}</time></small>}
-      </button>
-      {!open && <SourceLinks item={item} team={team} />}
+      </h3>
       {!!table.recipients?.length && <button className={s.ask} type="button" aria-expanded={asking} onClick={onAsk}>
-        <MessageSquarePlus size={15} aria-hidden/> {asking ? "Close" : resume ? "Resume" : "Ask"}
+        {!asking && <MessageSquarePlus size={15} aria-hidden/>} {asking ? "Hide draft" : resume ? "Resume draft" : "Ask"}
       </button>}
     </div>
-    {open && <div className={s.body}>
+    <div className={s.body}>
       {asking && !!table.recipients?.length && <FollowUp agent={agent} item={item} table={table} href={href} team={team} />}
       {item.contributors.map((c, i) => <div key={i} className={s.contribution}>
         <strong>{c.name}</strong> · <time dateTime={c.date}>{new Date(c.date).toLocaleString()}</time>
@@ -171,6 +171,6 @@ export function RecordDetail({ item, table, agent, open, toggle, asking, onAsk, 
         return <div key={i}><dt>{label}</dt><dd>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{value}</a> : value}</dd></div>;
       })}</dl>}
       <details className={s.footer}><summary>Reference</summary><code>{item.id}</code></details>
-    </div>}
+    </div>
   </article>;
 }

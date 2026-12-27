@@ -9,7 +9,7 @@
   text-align: left;
 }
 
-.header, .actions, .filters, .selects, .switcher, .search, .status, .row, .item {
+.header, .actions, .filters, .selects, .switcher, .toggle, .tag, .status, .row, .item {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -19,48 +19,40 @@
 .header { flex-wrap: wrap; margin-bottom: 20px; }
 .actions { flex-wrap: wrap; }
 .actions:empty { display: none; }
-.header h1 { margin-right: auto; font-size: 23px; line-height: 1.25; }
-.filters { font-size: 13px; flex-wrap: wrap; }
-.filters[hidden] { display: none; }
-.filters + .filters { margin-top: 10px; }
-.tags { color: var(--muted); flex-basis: 100%; overflow-wrap: anywhere; }
-.clear { min-height: 36px; text-decoration: underline; text-underline-offset: 3px; }
-.search input { min-width: 0; }
+.header h1 { margin-right: auto; font-size: 23px; font-weight: 650; letter-spacing: -.035em; line-height: 1.25; }
+.filters { font-size: 13px; flex-wrap: wrap; margin-bottom: 16px; }
 .selects { flex-wrap: wrap; }
-
-.switcher {
-  flex: none;
-  padding: 3px;
-  gap: 2px;
-  border-radius: 8px;
-  background: var(--soft);
-}
-.switcher button {
-  min-height: 30px;
-  border-radius: var(--control-radius);
-  padding: 3px 13px;
-  font-weight: 550;
-  color: var(--muted);
-}
-.switcher button:hover { color: var(--ink); }
-.switcher button[aria-pressed=true] {
+.selects[hidden] { display: none; }
+.selects select {
+  max-width: 13rem;
+  min-height: 32px;
+  min-width: 0;
+  color: var(--ink);
   background: var(--card);
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-.search {
-  flex: 1 1 146px;
-  padding-left: 10px;
-  color: var(--muted);
   border: 1px solid var(--border);
-  background: var(--card);
   border-radius: var(--control-radius);
-  gap: 0;
+  padding: 4px 6px;
+  text-overflow: ellipsis;
 }
-.search input { flex: 1; height: 34px; background: transparent; border: 0; }
-.search input:focus-visible { outline: none; }
-.search:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
-.selects select { height: 36px; max-width: 144px; text-overflow: ellipsis; }
+.switcher { flex: none; gap: 5px; }
+.switcher button, .tag, .toggle {
+  min-height: 32px;
+  border-radius: 18px;
+  padding: 4px 13px;
+  font-size: 12.5px;
+  font-weight: 550;
+  border: 1px solid var(--border);
+}
+.switcher button:hover, .toggle:hover, .tag:hover { background: var(--soft); }
+.switcher button[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--card);
+  border-color: var(--ink);
+}
+.toggle { gap: 6px; border-color: transparent; margin-left: auto; }
+.toggle[aria-expanded=true] { background: var(--soft); }
+.tag { background: var(--soft); overflow-wrap: anywhere; max-width: 100%; }
+.tag svg { flex: none; }
 
 .rows { margin: 0; padding: 0; list-style: none; }
 .day h2 {
@@ -76,22 +68,20 @@
 .row {
   flex: 1;
   gap: 12px;
-  padding: 12px 4px;
+  padding: 10px 4px;
   border-radius: var(--control-radius);
 }
 .icon {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   flex: none;
-  color: var(--accent);
-  background: var(--tint);
-  border-radius: 8px;
+  color: var(--muted);
 }
 .text { min-width: 0; flex: 1; }
-.text strong, .meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.text strong { font-weight: 550; font-size: 14px; }
+.text strong, .meta { display: block; overflow-wrap: anywhere; }
+.text strong { font-weight: 550; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .meta, .status, .row time { font-size: 12px; color: var(--muted); }
 .meta { margin-top: 2px; }
 .status { gap: 5px; font-weight: 500; }
@@ -103,16 +93,25 @@
 .turn:hover { background: var(--tint); border-radius: var(--control-radius); }
 .empty, .more { display: grid; justify-items: center; gap: 10px; text-align: center; }
 .empty { padding: 64px 8px; color: var(--muted); }
-.empty h2 { font-size: 17px; color: var(--ink); letter-spacing: -.3px; }
+.empty h2, .starters h2 { font-size: 17px; color: var(--ink); letter-spacing: -.3px; }
+.starters { max-width: var(--reading-width); margin: clamp(24px, 5cqi, 48px) auto; }
+.starters h2 { margin-bottom: 12px; }
+.starters .rows { border-top: 1px solid var(--border); }
+.starters .meta { font-size: 13px; }
+.starters strong { display: block; }
+.starters small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+.starters button { margin-top: 14px; }
+.action { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 550; color: var(--accent); }
 .more { margin: 20px 0 28px; }
 .notice { color: var(--warning); font-size: 13px; margin-top: 16px; }
 .notice button { text-decoration: underline; }
 
-@container activity (max-width: 810px) {
-  .selects { flex: 1 1 100%; }
-  .selects select { flex: 1; max-width: none; width: 0; }
-  .selects select:only-child { flex: 0 0 144px; }
-  .switcher:has(~ .selects select:only-child) ~ .selects { flex: none; }
+@container (max-width: 750px) {
+  .selects { flex-basis: 100%; }
+  .selects select { flex: 1; width: 0; max-width: none; }
+}
+@container (max-width: 350px) {
+  .switcher button, .toggle { padding-inline: 8px; }
 }
 
 @container activity (max-width: 550px) {
@@ -125,23 +124,16 @@
   .row time { grid-column: 2; grid-row: 1; min-width: 0; }
   .meta { grid-column: 1; grid-row: 2; margin: 0; white-space: normal; overflow-wrap: anywhere; }
   .status { grid-column: 2; grid-row: 2; justify-self: end; }
+  .action { grid-column: 2; grid-row: 1 / 3; }
   .turn { margin-left: 4px; }
-  .switcher button { padding-inline: 9px; }
-  .switcher:has(~ .selects select:only-child) ~ .selects { flex: 1 1 100%; }
-  .selects select:only-child { flex: 1; }
 }
 
 @container activity (max-width: 330px) {
   .actions:has(> :nth-child(2)) { flex: 1 1 100%; }
   .actions > * { flex: 1; }
-  .switcher { flex: 1 1 100%; }
-  .switcher button { flex: 1; }
-  .selects { gap: 4px; }
-  .selects select { font-size: 12px; padding-inline: 3px; }
 }
 
 @media (pointer: coarse) {
-  .switcher button { min-height: 38px; }
-  .selects select { height: 42px; }
-  .search input { height: 40px; font-size: 16px; }
+  .switcher button, .toggle, .tag, .selects select, .turn { min-height: 44px; }
+  .turn { min-width: 44px; }
 }

@@ -8,11 +8,11 @@ import styles from "./definition-detail.module.css";
 
 // Dashboard discovery only. Keep the registered catalog usable during discovery,
 // permission changes and outages. Discard actions immediately on refresh.
-export function useConnections(def: Definition, enabled: boolean) {
+export function useConnections(def: Definition) {
   const [catalog, setCatalog] = useState<ToolCatalog>();
   const [revision, retry] = useState(0);
   useEffect(() => {
-    if (!def.hasProviderTools || !enabled || catalog) return;
+    if (!def.hasProviderTools || catalog) return;
     const controller = new AbortController();
     api<ToolCatalog>("catalog/" + encodeURIComponent(def.id) + "/tools", {
       signal: controller.signal,
@@ -24,7 +24,7 @@ export function useConnections(def: Definition, enabled: boolean) {
       });
     });
     return () => controller.abort();
-  }, [def.id, def.hasProviderTools, revision, enabled, catalog]);
+  }, [def.id, def.hasProviderTools, revision, catalog]);
   return {
     catalog,
     refresh() {

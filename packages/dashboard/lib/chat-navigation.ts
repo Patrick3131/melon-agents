@@ -1,14 +1,30 @@
 import type { ActivitySummary, ResultItem } from "@melon/agent-contract";
-import { teamLink } from "./teams";
+import { scopedPath, teamLink } from "./teams";
+
+function activityTeam(groups: string[] = [], selected?: string) {
+  return selected && groups.includes(selected) ? selected : groups[0] ?? "";
+}
 
 export function activityChatHref(
   row: Pick<ActivitySummary, "conversationId" | "turnId">, groups: string[] = [], selected?: string,
 ) {
   if (!row.conversationId) return;
-  const team = selected && groups.includes(selected) ? selected : groups.length === 1 ? groups[0] : undefined;
-  const href = team ? teamLink(team, "chats", { chat: row.conversationId })
-    : "/s/" + encodeURIComponent(row.conversationId);
+  const team = activityTeam(groups, selected);
+  const href = teamLink(team, "chats", { chat: row.conversationId });
   return href + (row.turnId ? "#turn-" + encodeURIComponent(row.turnId) : "");
+}
+
+export function activityRunHref(row: Pick<ActivitySummary, "kind" | "agentId" | "id">, groups?: string[], selected?: string) {
+  const team = activityTeam(groups, selected);
+  return row.kind === "schedule" ? scopedPath("/schedules", team, { agent: row.agentId, occurrence: row.id })
+    : scopedPath("/runs/" + encodeURIComponent(row.id), team);
+}
+
+// On a team, agent is a removable filter. For an independent agent it identifies the list itself.
+export function scheduleListHref(team: string, owner: string, history: boolean, agent?: string, status?: string) {
+  return scopedPath("/schedules", team, {
+    agent: (team ? agent : owner) || undefined, view: history ? "history" : undefined, status: status || undefined,
+  });
 }
 
 export function chatTitle(text: string) {
@@ -53,4 +69,15 @@ export function writableConversations(item: ResultItem, recipient: string) {
 // Two questions on the same record may have different audiences and source threads.
 export function recordDraftKey(agent: string, table: string, item: string, recipient: string, conversation: string) {
   return JSON.stringify(["result-draft", agent, table, item, recipient, conversation]);
+}
+
+// A conversation can appear through multiple roles or have several active turns.
+export function recentChats(rows: ActivitySummary[], visible: Set<string>) {
+  const unique = new Map<string, ActivitySummary>();
+  for (const row of rows) {
+    if (row.kind !== "chat" || !row.conversationId || !visible.has(row.agentId)) continue;
+    if (!unique.has(row.conversationId)) unique.set(row.conversationId, row);
+    if (unique.size === 5) break;
+  }
+  return [...unique.values()];
 }

@@ -1,8 +1,9 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
-import { collectionGroups, collectionLink, selectedResource } from "../lib/collections";
+import { collectionGroups, collectionLink, revealFolder, selectedResource } from "../lib/collections";
 import { resultPage, resultTable } from "@melon/agent-contract";
+import { workspaceSelection } from "../components/workspace/workspace-selection";
 import { resultsCsv } from "../lib/results-csv";
 
 const view = { id: "clips", name: "Clips", audience: "Editors", actions: "Read", storage: "Team notebook" };
@@ -61,4 +62,51 @@ test("team links resolve an authorised shared source without falling back from s
   assert.equal(selectedResource(members, true, "b", view.id), undefined);
   assert.equal(selectedResource(members, false, "c", null), undefined);
   assert.equal(selectedResource(members.filter(member => member.id !== "c"), false, "c", view.id), undefined);
+});
+
+test("opening a nested workspace file keeps siblings and identically named folders on another reader expanded", () => {
+  const a = "/workspace?tab=files&agent=one&view=notes";
+  const b = "/workspace?tab=files&agent=two&view=notes";
+  const first = revealFolder(new Set(), a, "guides/history.md");
+  const second = revealFolder(first, b, "guides/2026/facts.md");
+  const third = revealFolder(second, b, "reviews/draft.md");
+  assert.deepEqual([...third], [a, a + "#guides/", b, b + "#guides/", b + "#guides/2026/", b + "#reviews/"]);
+  assert.equal(revealFolder(third, a, "guides/other.md"), third);
+  assert.deepEqual([...first], [a, a + "#guides/"]);
+});
+
+test("workspace landings and tree memory belong to a single team or independent agent", () => {
+  const folder = { ...view, id: "notes", folder: "notes" };
+  const solo = agent("solo", view, folder);
+  const other = agent("other", view);
+  const read = (member: Definition, query: string, team = "") =>
+    workspaceSelection({ team, members: [member], tab: "files" }, new URLSearchParams(query));
+  const first = read(solo, "agent=solo");
+  assert.equal(first.active?.resource, folder);
+  const second = read(other, "agent=other");
+  assert.equal(second.active?.resource, view);
+  assert.notEqual(first.key, second.key);
+  assert.equal(first.key, read(solo, "agent=solo&view=notes&file=a.md").key);
+  assert.equal(read(solo, "agent=other").active, undefined);
+  assert.equal(read(solo, "agent=solo&record=missing").active, undefined);
+  assert.equal(read(solo, "agent=solo&file=TEAM.md").generated, false);
+  const member = { ...solo, groups: ["solo", "shared"] };
+  const roster = read(member, "file=TEAM.md", "solo");
+  assert.equal(roster.generated, true);
+  assert.equal(roster.active, undefined);
+  assert.notEqual(roster.key, first.key);
+  assert.notEqual(roster.key, read(member, "file=TEAM.md", "shared").key);
+});
+
+test("an exact record and draft survive a scoped workspace deep link", () => {
+  const members = [agent("one", view)];
+  const id = "2026 / 1?keep#a&x";
+  const query = new URLSearchParams({ agent: "one", view: view.id, record: id, draft: id });
+  const scope = { team: "", members, tab: "tables" as const };
+  const page = workspaceSelection(scope, query);
+  assert.equal(page.active?.resource, view);
+  assert.equal(page.record, id);
+  assert.equal(page.draft, id);
+  query.delete("view");
+  assert.equal(workspaceSelection(scope, query).active, undefined);
 });

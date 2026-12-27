@@ -281,11 +281,13 @@ export function ChatSurface({
   agentId,
   team,
   recipientPicker,
+  scheduling,
   offset,
   rememberOffset,
 }: Options & {
   team?: string;
   recipientPicker?: ReactNode;
+  scheduling?: boolean;
   offset?: number | null;
   rememberOffset?: (value: number | null) => void;
   status: string;
@@ -462,8 +464,8 @@ export function ChatSurface({
             </div>
             {turnControl}
             {agentId && tab !== "conversation" && <button className="button secondary" onClick={() => selectTab("conversation")}>Back to chat</button>}
-            {agentId && tab === "conversation" && workspace && <button className="button secondary" onClick={() => selectTab("workspace")}>{team ? "Chat files" : "Files"}</button>}
-            {agentId && tab === "conversation" && hasActivity && <button className="button secondary chat-run-details" onClick={() => selectTab("activity")}>Run details {activityLabel}</button>}
+            {agentId && tab === "conversation" && workspace && <button className="button secondary" onClick={() => selectTab("workspace")}>Chat files</button>}
+            {agentId && tab === "conversation" && hasActivity && <button className="button secondary chat-run-details" onClick={() => selectTab("activity")}>Run details</button>}
             {accessHref && <a href={accessHref}>View access</a>}
             {started && !agentId && <a href={newSessionHref}>
               {recipient.channelOnly
@@ -502,8 +504,8 @@ export function ChatSurface({
                 <div className="chat-start">
                   <div className="chat-welcome">
                     <span className="melon-mark" aria-hidden="true" />
-                    <h2>{recipient.channelOnly && !recipient.dashboardChat ? "Review conversations" : "How can I help?"}</h2>
-                    <p className="chat-intro">{recipient.description}</p>
+                    <h2>{scheduling ? "What should I schedule?" : recipient.channelOnly && !recipient.dashboardChat ? "Review conversations" : "How can I help?"}</h2>
+                    <p className="chat-intro">{scheduling ? "Describe the task, when it should run, your time zone and where you want the results." : recipient.description}</p>
                   </div>
                   {composer}
                   {tab === "conversation" && recentWork}

@@ -1,120 +1,195 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { BookOpen, Folder, Table2, Search, Users, X, Workflow, Bot } from "lucide-react";
+import { useQueries } from "@tanstack/react-query";
+import type { Definition } from "@melon/agent-contract";
+import { BookOpen, Bot, ChevronRight, FileText, Folder, MessagesSquare, Search, Table2, Users, Workflow, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useId, useRef, useState, type RefObject } from "react";
-import { canChat, destinationLink, matchDestination, type Destination } from "../../lib/directory";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { agentLabels, canChat, destinationLink, destinationTeam, directory, directoryMembers, findDestinations, type Destination, type PinKind } from "../../lib/directory";
+import { folderListing } from "../../lib/collections";
+import { chatTitle, recentChats } from "../../lib/chat-navigation";
+import { scopedPath, teamLink, teamNames, teamResources } from "../../lib/teams";
+import { useActivityPage } from "../runs/use-activity-page";
 import { Pin } from "./team-controls";
-import { Launch } from "../launch";
 import s from "./navigation.module.css";
 
-export type FinderMode = "browse" | "chat";
+export type FinderMode = "browse" | "chat" | "agents";
+type Hit = { title: string; detail: string; href: string; icon: LucideIcon; description?: string; chat?: string; pin?: PinKind; related?: string[]; score?: number };
 
-export function Finder({ mode, items, activeTeam, close, opener }: {
-  mode: FinderMode;
-  items: Destination[];
-  activeTeam?: string;
-  close: () => void;
-  opener: RefObject<HTMLElement | null>;
+function suggestions(items: Destination[], query: string, team: string, mode: FinderMode): Hit[] {
+  const labels = agentLabels(items.flatMap(item => item.agent ? [item.agent] : []));
+  return findDestinations(items, query, mode).map(match => {
+    const { item, hint, related } = match;
+    const { agent, name, groups } = item;
+    const role = agent?.roles?.find(r => r.id === hint?.role && r.kind === "delegate");
+    const skill = hint?.skill?.replace(/[-_]/g," ");
+    const label = (agent && labels.get(agent.id)) || name;
+    const owner = destinationTeam(match, team);
+    const scope = groups.length > 1 ? "Opens in " + owner : label === name ? owner || "Independent" : "";
+    const subject = skill ?? role?.name ?? label;
+    const kind = item.kind === "team" ? "Team" : item.kind === "file" ? "Folder" : item.kind === "table" ? "Table" :
+      skill ? "Skill" : role ? "Specialist" : agent?.kind === "workflow" ? "Workflow" : agent?.channelOnly && !canChat(agent) ? "External agent" : "Agent";
+    const choosing = mode !== "browse" && agent;
+    const detail = mode === "chat" ? [scope, role && "Involve " + role.name, skill].filter(Boolean).join(" · ") :
+      choosing && !role && !skill && kind === "Agent" ? scope :
+      [kind, item.kind !== "team" && scope, role && skill && role.name, (skill || role) && label].filter(Boolean).join(" · ");
+    const icon = skill ? BookOpen : item.kind === "team" ? Users : item.kind === "table" ? Table2 : !agent ? Folder :
+      agent.kind === "workflow" ? Workflow : Bot;
+    const chat = agent && canChat(agent) ? destinationLink(match,team,true) : undefined;
+    return {
+      icon, title: mode === "chat" ? label : subject, detail, related, score: match.score,
+      href: mode === "chat" && chat ? chat : destinationLink(match,team),
+      description: agent && (choosing || related) && !skill ? role?.description || agent.description : undefined,
+      chat: mode !== "chat" ? chat : undefined,
+      pin: mode === "browse" && item.kind !== "team" && !skill ? item.kind : undefined,
+    };
+  });
+}
+
+// Search existing authorized readers only while the dialog is open. Do not copy
+// transcripts or files into a separate client index.
+function useWorkSearch(members: Definition[], team: string, input: string) {
+  const [delayed, setDelayed] = useState("");
+  useEffect(() => {
+    const t = setTimeout(()=>setDelayed(input),260);
+    return ()=>clearTimeout(t);
+  },[input]);
+  const enabled = delayed.length >= 2 && input === delayed;
+  const { rows, page } = useActivityPage(members.map(a => a.id),
+    {type:"chats",team,agent:"",q:delayed,status:""},enabled);
+  const folders = enabled ? teamResources(members).filter(v=>v.resource.folder) : [];
+  const listings = useQueries({ queries: folders.map(({agent,resource})=>({
+    queryKey:["search-files",agent,resource.folder,delayed],
+    queryFn:({signal}:{signal:AbortSignal})=>folderListing(agent,resource.folder!,delayed,0,signal),
+    retry:false, gcTime:0,
+  })) });
+  const labels = agentLabels(members);
+  const owner = (id: string) => team || members.find(a => a.id === id)?.groups?.[0] || "";
+  const chats: Hit[] = !enabled ? [] : recentChats(rows,new Set(labels.keys())).map(row=>({
+    href:teamLink(owner(row.agentId),"chats",{chat:row.conversationId}),title:chatTitle(row.subject)||"Untitled chat",
+    detail:["Chat",labels.get(row.agentId),row.source,row.readOnly&&"Read only"].filter(Boolean).join(" · "),icon:MessagesSquare,
+  }));
+  if (enabled && (page.hasNextPage || rows.length>chats.length)) chats.push({
+    title:"See all matching chats",detail:delayed,icon:MessagesSquare,href:scopedPath("/activity",team,{type:"chats",q:delayed}),
+  });
+  const files: Hit[] = listings.flatMap((list,i)=>{
+    const {agent,resource}=folders[i];
+    if (list.isError) return [];
+    return (list.data?.files ?? []).map(({path})=>({
+      icon:FileText,title:path,detail:"File · "+(resource.label || resource.name),
+      href:teamLink(owner(agent),"files",{agent,view:resource.id,file:path}),pin:"file" as const,
+    }));
+  });
+  const unavailable = listings.flatMap((list,i) => {
+    const {resource} = folders[i];
+    return list.isError ? [resource.label || resource.name] : [];
+  });
+  if (enabled && page.isError) unavailable.unshift("Chats");
+  return { hits:[...chats,...files],
+    loading:input.length>=2 && (!enabled||page.isPending||listings.some(l=>l.isPending)),
+    unavailable:unavailable.join(", ") };
+}
+
+export function Finder({ mode, items, agents, activeTeam, close, opener }: {
+  mode: FinderMode; items: Destination[]; agents: Definition[]; activeTeam: string;
+  close: () => void; opener: RefObject<HTMLElement | null>;
 }) {
   const [query, search] = useState("");
-  const [team, filter] = useState("");
-  const [onlyAgents, setOnlyAgents] = useState(false);
-  const [index, highlight] = useState<number>();
+  const [team, filter] = useState(mode === "agents" ? "" : activeTeam);
+  const [selected, highlight] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
-  const teams = [...new Set(items.flatMap(item => item.groups))].sort();
-  const matches = items.flatMap(item => {
-    if (onlyAgents && !item.agent) return [];
-    if (mode === "chat" && (!item.agent || !canChat(item.agent))) return [];
-    if (team && !item.groups.includes(team)) return [];
-    return matchDestination(item, query, mode);
-  });
-  matches.sort((a,b) => b.score - a.score);
-  const current = index === undefined ? undefined : matches[index];
-  const selectedRole = current?.item.agent?.roles?.find(role => role.id === current.hint?.role);
-  return <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
+  const teams = teamNames(agents);
+  const members = directoryMembers(agents, team);
+  const work = useWorkSearch(members,team,mode==="browse" ? query.trim() : "");
+  const catalog = team ? directory(members) : items;
+  const results = suggestions(catalog,query,team,mode);
+  const matches = results[0]?.related && (work.loading || work.hits.length) ? [] : results;
+  if (mode==="browse" && query.trim() && "team.md".includes(query.trim().toLowerCase())) {
+    for (const name of team ? [team] : teams) matches.push({
+      title:"TEAM.md", detail:"Generated file · " + name, icon:FileText,
+      href:teamLink(name,"files",{file:"TEAM.md"}), pin:"file",
+    });
+  }
+  // Keep the first keyboard result stable as the asynchronous matches arrive.
+  matches.splice(Math.min(5,matches.length),0,...work.hits);
+  const ambiguous = matches.length > 1 && (!!matches[0].related ||
+    (mode === "chat" && matches[0].score === matches[1].score));
+  const index = matches.findIndex(hit => hit.href === selected);
+  const current = matches[index];
+  const title = mode==="chat" ? "Choose an agent" : mode==="agents" ? "All agents" : "Search";
+  function select(next: number) {
+    highlight(matches[next].href);
+    list.current?.children[next]?.scrollIntoView({block:"nearest"});
+  }
+  function reset(){
+    highlight(undefined);
+    list.current?.scrollTo(0,0);
+  }
+  return <Dialog.Root open onOpenChange={open=>{if(!open)close();}}>
     <Dialog.Portal>
-      <Dialog.Overlay className={s.overlay} />
+      <Dialog.Overlay className={s.overlay}/>
       <Dialog.Content className={s.finder} aria-describedby={undefined}
-        onOpenAutoFocus={e => {
+        onOpenAutoFocus={e=>{
           e.preventDefault();
           opener.current ??= document.activeElement as HTMLElement;
           input.current?.focus();
         }}
-        onCloseAutoFocus={e => { e.preventDefault(); opener.current?.focus(); opener.current = null; }}>
+        onCloseAutoFocus={e=>{e.preventDefault();opener.current?.focus();opener.current=null;}}>
         <div className={s.heading}>
-          <Dialog.Title>{mode === "chat" ? "New chat" : "Find"}</Dialog.Title>
-          {mode === "browse" && <button className={s.filter} aria-pressed={onlyAgents} onClick={() => {
-            setOnlyAgents(!onlyAgents); highlight(undefined); search(""); filter(""); input.current?.focus();
-          }}>All agents</button>}
-          <Dialog.Close aria-label="Close" className={s.icon}><X size={18}/></Dialog.Close>
+          <Dialog.Title>{title}</Dialog.Title>
+          {teams.length>0&&<select value={team} aria-label="Search scope" onChange={event=>{
+            filter(event.target.value);reset();input.current?.focus();
+          }}>
+            <option value="">All agents</option>
+            {teams.map(group=><option key={group}>{group}</option>)}
+          </select>}
+          <Dialog.Close aria-label="Close search" className={s.icon}><X size={18}/></Dialog.Close>
         </div>
         <div className={s.search}>
           <Search size={16} aria-hidden />
           <input ref={input} type="search" value={query} aria-label="Search by name or task" aria-controls={listId}
-            placeholder={mode === "chat" ? "Search by name or task" : "Search agents, skills, teams and resources"}
-            onChange={event => { search(event.target.value); highlight(undefined); list.current?.scrollTo(0,0); }}
-            onKeyDown={event => {
+            maxLength={250} placeholder={mode==="browse" ? "Agents, skills, chats, files and tables" : "Search by name or task"}
+            onChange={event=>{search(event.target.value);reset();}}
+            onKeyDown={event=>{
               if (!matches.length || event.nativeEvent.isComposing) return;
-              if (event.key === "Enter") {
+              if (event.key==="Enter") {
                 event.preventDefault();
-                list.current?.children[current && index !== undefined ? index : 0]?.querySelector("a")?.click();
+                if (!current && ambiguous) select(0);
+                else list.current?.children[current ? index : 0]?.querySelector("a")?.click();
               }
-              if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+              if (event.key!=="ArrowDown" && event.key!=="ArrowUp") return;
               event.preventDefault();
-              const next = ((index ?? (event.key === "ArrowDown" ? -1 : 0)) +
-                (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
-              highlight(next);
-              list.current?.children[next]?.scrollIntoView({ block: "nearest" });
+              const next=((index >= 0 ? index : (event.key==="ArrowDown"?-1:0))+(event.key==="ArrowDown"?1:-1)+matches.length)%matches.length;
+              select(next);
             }}/>
-          {teams.length > 1 && <select value={team} aria-label="Team" onChange={e => { filter(e.target.value); highlight(undefined); list.current?.scrollTo(0,0); }}>
-            <option value="">All teams</option>
-            {teams.map(group => <option key={group}>{group}</option>)}
-          </select>}
         </div>
-        <span className={s.sr} role="status">
-          {current ? [current.hint?.skill, selectedRole?.name, current.item.name, ...current.item.groups].filter(Boolean).join(" · ") :
-            matches.length === 1 ? "One match" : matches.length + " matches"}
-        </span>
-        <ul id={listId} className={s.matches} ref={list} aria-label="Matches">
-          {!matches.length && <li>No matches. Try another name or task.</li>}
-          {matches.map((match, i) => {
-            const { item, hint } = match;
-            const profile = destinationLink(match, team || activeTeam);
-            const { agent, name, groups, purpose } = item;
-            const role = agent?.roles?.find(r => r.id === hint?.role);
-            const specialist = role?.kind === "delegate" ? role.name : undefined;
-            const Icon = hint?.skill ? BookOpen : item.kind === "team" ? Users :
-              item.kind === "table" ? Table2 : !agent ? Folder : agent.kind === "workflow" ? Workflow : Bot;
-            const chat = agent && canChat(agent) ? destinationLink(match, team || activeTeam, true) : undefined;
-            const skill = hint?.skill?.replace(/[-_]/g, " ");
-            const heading = mode === "chat" ? name : skill ?? specialist ?? (hint?.href ? hint.text : name);
-            const kind = item.kind === "team" ? "Team" : item.kind === "file" ? "Folder" : item.kind === "table" ? "Table" : hint?.skill ? "Skill" :
-              specialist ? "Specialist" : agent?.kind === "workflow" ? "Workflow" : agent?.channelOnly && !chat ? agent.channelOnly.channel : "Agent";
-            const parent = [name, skill && specialist].filter(Boolean).join(" › ");
-            const detail = mode === "chat" && specialist ? "Ask " + name + " to involve " + specialist + (skill ? " · " + skill : "") :
-              skill ? (mode === "chat" ? skill : parent) : specialist ? role?.description : hint?.href ? name : hint?.text || purpose;
-            return <li key={profile} data-active={index === i}>
-              <Link className={s.match} prefetch={false} href={mode === "chat" && chat ? chat : profile} onNavigate={close}>
-                <Icon size={17} aria-hidden />
+        <span className={s.sr} role="status">{current ? [current.title,current.detail,current.related && "Related to "+current.related.join(", ")].filter(Boolean).join(" · ") : matches.length===1 ? "1 match" : matches.length+" matches"}</span>
+        <ul id={listId} className={s.matches} data-chooser={mode!=="browse" || undefined} ref={list} aria-label="Matches">
+          {matches.map(({ title,icon:Icon,detail,description,href,chat,pin,related },i)=>
+            <li key={href} data-active={index===i}>
+              <Link className={s.match} prefetch={false} href={href} onNavigate={close}>
+                <Icon size={17} aria-hidden/>
                 <span>
-                  <strong>{heading}</strong>
-                  <small>{item.kind === "team" ? kind : [mode === "chat" ? "Agent" : kind, ...groups, specialist && !skill && mode !== "chat" && name].filter(Boolean).join(" · ")}</small>
-                  <span>{detail}</span>
+                  <strong>{title}</strong>
+                  {detail && <small>{detail}</small>}
+                  {related && <span className={s.related}>Suggested for “{related.join("”, “")}”</span>}
+                  {description && <span className={s.purpose}>{description}</span>}
                 </span>
+                {mode==="chat" && <ChevronRight className={s.arrow} size={16} aria-hidden/>}
               </Link>
-              <div className={s.actions}>
-                {chat && <Link className={s.link} href={mode === "chat" ? profile : chat} prefetch={false} onNavigate={close}>
-                  {mode === "chat" ? "Profile" : specialist ? "Ask " + name : "New chat"}
-                </Link>}
-                {agent && !chat && !agent.channelOnly && <Launch defs={[agent]} onLaunched={close} />}
-                {mode === "browse" && item.kind !== "team" && !hint?.skill &&
-                  (!hint?.role || profile.startsWith("/teams/")) &&
-                  <Pin href={profile} label={heading} kind={item.kind}/>}
-              </div>
-            </li>;
-          })}
+              {(chat || pin) && <div className={s.actions}>
+                {chat && <Link className={mode === "agents" ? s.chatAction : s.link} href={chat} prefetch={false} onNavigate={close}
+                  aria-label={"Chat · "+title+" · "+detail} title={"Chat · "+title}><MessagesSquare size={15} aria-hidden/>{mode==="agents" && "Chat"}</Link>}
+                {pin&&<Pin href={href} label={title+" · "+detail} kind={pin}/>}
+              </div>}
+            </li>)}
+          {work.loading ? <li className={s.empty}>Searching chats and files…</li> :
+            !matches.length && <li className={s.empty}>
+              <span>{query.trim() ? "No matches" : "No available agents"}{team ? " in " + team : ""}.{query.trim() && " Try a name or fewer words."}</span>
+              {team && <button className={s.widen} onClick={()=>{filter("");reset();input.current?.focus();}}>Search all agents</button>}
+            </li>}
+          {work.unavailable && <li className={s.empty}>Couldn’t search {work.unavailable}.</li>}
         </ul>
       </Dialog.Content>
     </Dialog.Portal>

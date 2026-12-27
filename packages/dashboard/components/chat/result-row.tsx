@@ -30,6 +30,7 @@ export function ResultRow({ row, columns, item, href, active, onInspect }: {
 }) {
   // An item can supply context for a row without putting its title in any column.
   const title = item?.title ? row.findIndex((cell, i) => columns[i].type === "text" && cell === item.title) : -1;
+  const latest = item?.contributors.at(-1);
   const link = item && <Link prefetch={false} scroll={false} href={href + "&" + new URLSearchParams({ record: item.id })}
     aria-label={title < 0 ? "Open " + item.title : undefined}>
     {title < 0 ? "Open" : item.title}
@@ -40,5 +41,6 @@ export function ResultRow({ row, columns, item, href, active, onInspect }: {
       display(cell, columns[i])}
     {i === 0 && !item && onInspect && resultUrl(cell) && <> <button type="button" aria-expanded={active} onClick={onInspect}>Open</button></>}
     {i === 0 && title < 0 && link && <> {link}</>}
+    {i === 0 && latest && <small data-contributor="">By {latest.name}</small>}
   </td>)}</tr>;
 }

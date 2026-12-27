@@ -14,7 +14,7 @@ export function saveReturnDraft(draft: Draft | null) {
 export function returnDraft(): Draft | undefined {
   try {
     const draft: Draft | null = JSON.parse(sessionStorage.getItem(pointer) ?? "null");
-    if (draft && /^\/(chat|collections|s|teams)\/[^/\\]+/.test(draft.href) &&
+    if (draft && /^(?:\/(chat|collections|s)\/[^/\\]+|\/workspace\?)/.test(draft.href) &&
       sessionStorage.getItem(draft.key)?.trim()) return draft;
   } catch { /* An older browser session might hold a different draft format. */ }
 }

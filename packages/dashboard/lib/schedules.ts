@@ -1,6 +1,11 @@
 import type { AgentStatus, Definition, ResultTable, ScheduleRun } from "@melon/agent-contract";
 import type { ScheduleRecord } from "eve/schedules";
 
+export function scheduleExample() {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  return `Every Monday at 09:00 (${timezone}), summarize the open questions.`;
+}
+
 export const repeatOptions = new Map([
   ["*", "Daily"], ["1-5", "Weekdays"], ["1", "Mondays"], ["2", "Tuesdays"],
   ["3", "Wednesdays"], ["4", "Thursdays"], ["5", "Fridays"], ["6", "Saturdays"], ["0", "Sundays"],
@@ -78,6 +83,11 @@ export function scheduleHistory(tasks: Task[], history: ScheduleRun[] = []): Sch
       outcome: "unavailable",
     }],
   )];
+}
+
+// Status readers can publish recurring checks without an editable Eve schedule.
+export function offersSchedules(agent: Definition) {
+  return !!(agent.scheduling || agent.workspaceSchedules || agent.hasStatus);
 }
 
 export type ScheduleSource = { agent: string; kind: "checks" | "jobs" | "workspace"; cursor?: string };

@@ -1,18 +1,55 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activityChatHref, recordDraftKey, recordFromHash, chatPath, chatTitle, recentTime, writableConversations } from "../lib/chat-navigation";
+import type { ActivitySummary } from "@melon/agent-contract";
+import {
+  activityChatHref, activityRunHref, recordDraftKey, recordFromHash, chatPath, chatTitle, recentChats,
+  recentTime, scheduleListHref, writableConversations,
+} from "../lib/chat-navigation";
 
-test("activity retains the exact turn and only chooses a team when the membership is unambiguous", () => {
+test("activity retains the exact turn and uses the selected team or the first published group", () => {
   const row = { conversationId: crypto.randomUUID(), turnId: "turn/7" };
   const external = "/s/" + row.conversationId + "#turn-turn%2F7";
-  const team = "/teams/Design%20%26%20Build?tab=chats&chat=" + row.conversationId + "#turn-turn%2F7";
+  const team = "/s/" + row.conversationId + "?team=Design+%26+Build#turn-turn%2F7";
   const groups = ["Field", "Design & Build"];
+  const first = "/s/" + row.conversationId + "?team=Field#turn-turn%2F7";
   assert.equal(activityChatHref(row, ["Design & Build"]), team);
   assert.equal(activityChatHref(row, groups, "Design & Build"), team);
-  assert.equal(activityChatHref(row, groups), external);
-  assert.equal(activityChatHref(row, groups, "Other"), external);
+  assert.equal(activityChatHref(row, groups), first);
+  assert.equal(activityChatHref(row, groups, "Other"), first);
   assert.equal(activityChatHref(row), external);
   assert.equal(activityChatHref({ turnId: "turn" }, groups), undefined);
+});
+
+test("run details and schedule occurrences retain their owner scope from global and team history", () => {
+  const run = { kind: "run", id: "run/7", agentId: "desk" } as const;
+  const occurrence = { ...run, kind: "schedule" } as const;
+  const groups = ["Field", "Design & Build"];
+  assert.equal(activityRunHref(run, groups, ""), "/runs/run%2F7?team=Field");
+  assert.equal(activityRunHref(run, groups, "Design & Build"), "/runs/run%2F7?team=Design+%26+Build");
+  assert.equal(activityRunHref(occurrence, groups), "/schedules?team=Field&agent=desk&occurrence=run%2F7");
+  assert.equal(activityRunHref(occurrence, groups, "Design & Build"), "/schedules?team=Design+%26+Build&agent=desk&occurrence=run%2F7");
+  assert.equal(activityRunHref(occurrence), "/schedules?agent=desk&occurrence=run%2F7");
+});
+
+test("returning to schedules and changing filters retains a standalone owner and allows team-wide lists", () => {
+  assert.equal(scheduleListHref("", "desk", false), "/schedules?agent=desk");
+  assert.equal(scheduleListHref("", "desk", true), "/schedules?agent=desk&view=history");
+  assert.equal(scheduleListHref("", "desk", true, "", "failed"), "/schedules?agent=desk&view=history&status=failed");
+  assert.equal(scheduleListHref("Field", "desk", true), "/schedules?team=Field&view=history");
+  assert.equal(scheduleListHref("Field", "desk", false, "writer"), "/schedules?team=Field&agent=writer");
+});
+
+test("recent chats keep the first five distinct visible conversations in feed order", () => {
+  const chat = (id: string, agentId = "desk"): ActivitySummary => ({
+    kind: "chat", id, conversationId: id, subject: id, agentId, createdAt: "2026-01-01T00:00:00Z",
+  });
+  const rows: ActivitySummary[] = [
+    chat("private", "other"), { ...chat("run"), kind: "run" }, { ...chat("missing"), conversationId: undefined },
+    chat("a"), chat("a", "writer"), chat("b"), chat("c", "writer"), chat("d"), chat("e"), chat("f"),
+  ];
+  assert.deepEqual(recentChats(rows, new Set(["desk", "writer"])), [
+    chat("a"), chat("b"), chat("c", "writer"), chat("d"), chat("e"),
+  ]);
 });
 
 test("sidebar displays readable previews even when the opening message is truncated", () => {

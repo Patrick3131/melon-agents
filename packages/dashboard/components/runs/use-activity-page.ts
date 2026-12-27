@@ -1,30 +1,25 @@
-import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import type { ActivityPage } from "@melon/agent-contract";
 import { api } from "../../lib/api";
 
 type Filters = { type: "all" | "runs" | "chats"; agent: string; team: string; status: string; q: string };
 
-export function useActivitySearch(scope: string, team?: string) {
-  const client = useQueryClient();
-  const key = ["activity-search", scope, team];
-  const [search, setSearch] = useState(() => client.getQueryData<string>(key) ?? "");
-  const [q, setQ] = useState(search.trim());
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(search.trim()), search.trim() ? 200 : 0);
-    return () => clearTimeout(timer);
-  }, [search]);
-  function edit(value: string) {
-    setSearch(value);
-    client.setQueryData(key, value);
-  }
-  return { search, q, edit };
+// History, recent chats and search share the same permission-filtered reader.
+export function activityKey(members: string[], filters: Filters) {
+  const scope = filters.agent ? members.filter(id => id === filters.agent) : members;
+  return ["activity-page", scope, filters] as const;
 }
 
-// Activity and the team sidebar use the same permission-filtered, paginated reader.
-export function useActivityPage(scope: string, filters: Filters, enabled = true) {
+export function refreshHistory(client: QueryClient, agent: string) {
+  void client.invalidateQueries({
+    queryKey: ["activity-page"],
+    predicate: ({ queryKey: [, members] }) => Array.isArray(members) && members.includes(agent),
+  });
+}
+
+export function useActivityPage(scope: string[], filters: Filters, enabled = true) {
   const page = useInfiniteQuery({
-    queryKey: ["activity-page", scope, filters],
+    queryKey: activityKey(scope, filters),
     initialPageParam: "",
     enabled,
     queryFn: ({ pageParam, signal }) => {
@@ -33,7 +28,6 @@ export function useActivityPage(scope: string, filters: Filters, enabled = true)
       return api<ActivityPage>("activity?" + query, { signal });
     },
     getNextPageParam: page => page.next,
-    staleTime: 0,
     refetchInterval: query => {
       const pages = query.state.data?.pages;
       if (!pages || pages.length > 1) return false;

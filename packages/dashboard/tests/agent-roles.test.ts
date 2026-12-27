@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Definition } from "@melon/agent-contract";
-import { accessForRole, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, roleModel, connectedActions, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
+import { accessForRole, profileCounts, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, roleModel, connectedActions, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -191,4 +191,22 @@ test("registered counts stay separate from live discovery and include specialist
   assert.deepEqual(registeredCounts(agent, "editor"), { tools: 2, skills: 0 });
   assert.deepEqual(registeredCounts({ ...def, capabilities: [] }), { tools: 0, skills: 0 });
   assert.equal(registeredCounts({ ...agent, catalogNotice: "Catalog unavailable" }), undefined);
+});
+
+test("profile counts separate direct skills from delegated skills and preserve unavailable counts", () => {
+  const [editor, translator] = def.roles!;
+  const lead = { ...editor, kind: "lead" as const };
+  const helper = { ...translator, skills: ["reply", "reply"] };
+  const agent = { ...def, roles: [lead, helper, { ...translator, id: "peer", kind: "agent" as const }] };
+  const profile = profileCounts(agent, lead);
+  assert.deepEqual(profile.counts, { tools: 2, skills: 0 });
+  assert.equal(profile.delegatedSkills, true);
+  assert.deepEqual(profile.specialists, [{ actor: helper, counts: { tools: 1, skills: 1 } }]);
+  assert.deepEqual(profileCounts(agent, helper), {
+    counts: { tools: 1, skills: 1 }, delegatedSkills: false, specialists: [],
+  });
+  const denied = profileCounts({ ...agent, catalogNotice: "Unavailable" }, lead);
+  assert.equal(denied.counts, undefined);
+  assert.equal(denied.delegatedSkills, false);
+  assert.equal(denied.specialists[0].counts, undefined);
 });

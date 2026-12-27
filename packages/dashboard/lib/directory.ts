@@ -1,5 +1,5 @@
 import type { Definition } from "@melon/agent-contract";
-import { collectionGroups, collectionLink } from "./collections";
+import { collectionGroups } from "./collections";
 import { teamHref, teamLink, teamNames } from "./teams";
 
 export type PinKind = "agent" | "file" | "table";
@@ -75,6 +75,11 @@ function agentHints(agent: Definition): Hint[] {
   return hints;
 }
 
+// A shared member shouldn't bring their other teams into a scoped search.
+export function directoryMembers(agents: Definition[], team: string) {
+  return team ? agents.filter(a => a.groups?.includes(team)).map(a => ({ ...a, groups: [team] })) : agents;
+}
+
 export function directory(agents: Definition[]): Destination[] {
   const people: Destination[] = agents.map(agent => ({
     key: "agent/" + agent.id, name: agent.name, kind: "agent", agent,
@@ -87,7 +92,7 @@ export function directory(agents: Definition[]): Destination[] {
       key: JSON.stringify([group.id, resource.id]),
       kind: resource.folder ? "file" as const : "table" as const,
       name: resource.label ?? resource.name,
-      href: collectionLink(agents, agent, resource.id)!,
+      href: teamLink("", resource.folder ? "files" : "tables", {agent, view:resource.id}),
       groups: agents.find(a => a.id === agent)?.groups ?? [],
       purpose: [group.name, resource.audience].join(" · "),
       resource: { agent, view: resource.id }, hints: [],
@@ -99,51 +104,54 @@ export function directory(agents: Definition[]): Destination[] {
   return [...people, ...teams, ...resources];
 }
 
-// Preserve a known team when possible. A multi-team or standalone result can
-// also open the inspector directly without inventing a team assignment.
-export function destinationLink(match: ReturnType<typeof matchDestination>[number], active?: string, chat = false) {
-  const { item, hint, href } = match;
-  const team = active && item.groups.includes(active) ? active : item.groups.length === 1 ? item.groups[0] : undefined;
-  if (item.agent) {
-    if (!team) return chat ? chatHref(item.agent, hint) : href;
-    return teamLink(team, chat ? "chats" : "members", { agent: item.agent.id, role: hint?.role, skill: hint?.skill });
-  }
-  if (item.resource && team) return teamLink(team, item.kind === "file" ? "files" : "tables", item.resource);
-  return href;
+// The current scope always wins. A global query may name a shared agent's team.
+export function destinationTeam({ item, team }: Match, active = "") {
+  return item.groups.includes(active) ? active : team ?? item.groups[0] ?? "";
 }
 
-// Local pins store destinations only. Reconstruct labels from this viewer's
-// directory and never forward an arbitrary stored URL.
-export function pinnedDestination(href: string, agents: Definition[], items: Destination[]) {
-  const direct = items.find(d => d.kind !== "team" && d.href === href);
-  if (direct) return direct;
-  if (!href.startsWith("/teams/")) return;
-  const [path, query] = href.split("?");
-  const team = items.find(d => d.kind === "team" && d.href === path)?.name;
-  if (!team) return;
-  const params = new URLSearchParams(query);
-  const tab = params.get("tab");
-  const file = params.get("file");
-  const agentId = params.get("agent");
-  const agent = agents.find(a => a.id === agentId && a.groups?.includes(team));
-  if (tab === "files" && !agentId && file === "TEAM.md" && href === teamLink(team, tab, { file })) {
-    return { kind: "file" as const, name: file, href, groups: [team] };
-  }
-  if (!agent) return;
-  const roleId = params.get("role");
-  if (tab === "members") {
-    const role = roleId && agent.roles?.find(r => r.id === roleId);
-    if (roleId && !role) return;
-    if (teamLink(team, tab, {agent: agent.id, role: roleId ?? undefined}) !== href) return;
-    return { kind: "agent" as const, name: role ? role.name + " · " + agent.name : agent.name, href, groups: [team] };
-  }
-  if (tab !== "files" && tab !== "tables") return;
-  const resource = agent.resources?.find(r => r.id === params.get("view"));
-  if (!resource || !!resource.folder !== (tab === "files") || (file && !resource.folder)) return;
-  if (teamLink(team, tab, {agent: agent.id, view: resource.id, file: file ?? undefined}) !== href) return;
-  return { kind: resource.folder ? "file" as const : "table" as const,
-    name: file || resource.label || resource.name, href, groups: [team] };
+export function destinationLink(match: Match, active = "", chat = false) {
+  const { item, hint } = match;
+  const team = destinationTeam(match, active);
+  if (item.agent) return teamLink(team, chat ? "chats" : "members",
+    { agent: item.agent.id, role: hint?.role, skill: hint?.skill });
+  if (item.resource) return teamLink(team, item.kind === "file" ? "files" : "tables", item.resource);
+  return item.href;
 }
+
+// Reconstruct destinations against this viewer's published catalog. Never forward a stored URL.
+export function pinnedDestination(href: string, agents: Definition[], items: Destination[]) {
+  if (!href.startsWith("/agents/") && !href.startsWith("/workspace?")) return;
+  const url = new URL(href, "https://local.invalid");
+  const params = url.searchParams;
+  const team = params.get("team") ?? "";
+  const visibleTeam = (name: string) => items.some(d => d.kind === "team" && d.name === name);
+  if (team && !visibleTeam(team)) return;
+  const members = team ? agents.filter(a => a.groups?.includes(team)) : agents;
+  if (url.pathname.startsWith("/agents/")) {
+    const agent = members.find(a => url.pathname === "/agents/" + encodeURIComponent(a.id));
+    if (!agent) return;
+    const role = url.hash ? agent.roles?.find(r => "#role/" + encodeURIComponent(r.id) === url.hash) : undefined;
+    if (teamLink(team,"members",{agent: agent.id, role: role?.id}) !== href) return;
+    return { kind: "agent" as const, name: role ? role.name + " · " + agent.name : agent.name, href,
+      groups: agent.groups ?? [], agentId: agent.id, role:role?.id };
+  }
+  const tab = params.get("tab");
+  if (tab !== "files" && tab !== "tables") return;
+  const file = params.get("file") ?? undefined;
+  const roster = team;
+  if (tab === "files" && file === "TEAM.md" && visibleTeam(roster) &&
+    href === teamLink(team, tab, { file })) {
+    return { kind: "file" as const, name: file + " · " + roster, href, groups: [roster] };
+  }
+  const agent = members.find(a => a.id === params.get("agent"));
+  const resource = agent?.resources?.find(r => r.id === params.get("view"));
+  if (!agent || !resource || !!resource.folder !== (tab === "files") || (file && !resource.folder)) return;
+  if (teamLink(team, tab, {agent: agent.id, view: resource.id, file}) !== href) return;
+  return { kind: resource.folder ? "file" as const : "table" as const,
+    name: file || resource.label || resource.name, href, groups:agent.groups ?? [] };
+}
+
+type Match = { item: Destination; score: number; href: string; hint?: Hint; related?: string[]; team?: string };
 
 function words(text: string) {
   return text.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[-_]/g, " ").replace(/ies\b/g, "y");
@@ -151,10 +159,11 @@ function words(text: string) {
 
 // Show separate matches for distinct roles and skills, keeping New chat addressed to the parent.
 export function matchDestination(item: Destination, input: string, mode: "browse" | "chat" = "browse") {
-  const terms = words(input).trim().split(/\s+/).filter(Boolean);
+  const terms = words(input).split(/[\s,?!;:.“”"]+/).filter(Boolean);
   const title = words([item.name, ...item.groups, item.agent?.id, item.kind].join(" "));
   const main = title + " " + words(item.purpose);
-  const match = (text: string) => terms.filter(word => text.includes(word)).length;
+  const match = (text: string) => terms.filter(word => word.length > 2
+    ? text.includes(word) : text.split(/[^\p{L}\p{N}]+/u).some(token => token.startsWith(word))).length;
   // A named destination should beat incidental text on a parent, skill or folder.
   const rank = (name: string, person = false) => {
     const label = words(name);
@@ -164,7 +173,7 @@ export function matchDestination(item: Destination, input: string, mode: "browse
   };
   const primary = match(title) * 3 + match(main);
   const weight = 6 * terms.length + 2;
-  const results: { item: Destination; score: number; href: string; hint?: Hint }[] = [];
+  const results: Match[] = [];
   if (match(main) === terms.length)
     results.push({ item, score: weight * rank(item.name, !!item.agent) + primary + match(words(item.name)), href: item.href });
   if (!terms.length) return results;
@@ -202,8 +211,65 @@ export function matchDestination(item: Destination, input: string, mode: "browse
     return namedRole ? results.filter(r => !r.hint || r.hint.role || r.hint.skill) : results;
   }
   if (!results.length) return results;
-  // Keep one recipient, preferring a specific match over a parent's example.
+  // A task the agent advertises shouldn't silently request a specialist just
+  // because the same words also appear somewhere in a role description.
+  const direct = match(main) === terms.length ? results[0] : undefined;
+  if (direct && !results.some(r => r.hint && rank(r.hint.skill ??
+    item.agent?.roles?.find(role => role.id === r.hint?.role)?.name ?? ""))) return [direct];
   results.sort((a,b) => b.score - a.score);
   const best = results[0];
   return [best.hint ? results.find(r => r.hint?.role || r.hint?.skill) ?? best : best];
+}
+
+// A related task is a suggestion, never a request to invoke a particular skill.
+// Look only at the published directory. Keep the operator's original query for display.
+const filler = new Set("a an and are can could do for from help how i in is it me my need of on please someone that the this to want who with would you".split(" "));
+
+function tokens(value: string) {
+  return value.match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+function taskWord(token: string) {
+  return words(token).replace(/(\w{3,}[^s])s$/, "$1");
+}
+
+function relatedAgents(available: Destination[], query: string): Match[] {
+  const terms = new Map<string, string>();
+  for (const word of tokens(query)) {
+    const key = taskWord(word);
+    if (key.length > 1 && !filler.has(key)) terms.set(key, word);
+  }
+  if (!terms.size) return [];
+  const related: Match[] = [];
+  for (const item of available) {
+    if (!item.agent) continue;
+    const main = new Set(tokens(item.name + " " + item.purpose).map(taskWord));
+    const hints = new Set(item.hints.flatMap(h => tokens(h.text).map(taskWord)));
+    const hits = [...terms.keys()].filter(key => main.has(key) || hints.has(key));
+    if (!hits.length) continue;
+    // Prefer coverage first, then words in the agent's own description.
+    const score = hits.length * (terms.size + 1) + hits.filter(key => main.has(key)).length;
+    related.push({ item, score, href: item.href, related: hits.map(key => terms.get(key)!) });
+  }
+  related.sort((a, b) => b.score - a.score);
+  return related.filter(hit => hit.score === related[0].score).slice(0, 3);
+}
+
+export function findDestinations(items: Destination[], query: string, mode: "browse" | "agents" | "chat"): Match[] {
+  const available = items.filter(item => mode === "browse" || (item.agent && (mode !== "chat" || canChat(item.agent))));
+  const direct = available.flatMap(item => matchDestination(item, query, mode === "chat" ? mode : "browse"));
+  // In the chooser, an exact name beats incidental matches in IDs, team names and descriptions.
+  const label = words(query.trim());
+  const exact = mode === "browse" || !label ? [] : direct.filter(({ item, hint }) => {
+    const role = item.agent?.roles?.find(r => r.id === hint?.role);
+    return words(hint?.skill ?? role?.name ?? item.name) === label;
+  });
+  const matches = exact.length ? exact : direct.length ? direct : relatedAgents(available, query);
+  const phrase = " " + tokens(label).join(" ") + " ";
+  for (const match of matches) {
+    if (match.item.groups.length < 2) continue;
+    const named = match.item.groups.filter(group => phrase.includes(" " + tokens(words(group)).join(" ") + " "));
+    if (named.length === 1) match.team = named[0];
+  }
+  return matches.sort((a,b) => b.score - a.score);
 }

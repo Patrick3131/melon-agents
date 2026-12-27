@@ -9,32 +9,47 @@
   gap: 10px;
   font-size: 13px;
 }
-.controls, .actions {
+.controls, .filters, .pagination {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--muted);
 }
-.controls { flex: none; flex-wrap: wrap; gap: 8px 14px; }
-.actions { flex: 1 1 24rem; min-width: 0; }
-.actions [role=status] { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.controls button, .controls input, .controls select {
-  border-radius: var(--control-radius);
+.controls { flex: none; flex-wrap: wrap; gap: 4px 12px; }
+.filters { min-width: 0; flex: 1 1 10rem; }
+.filters:has(select) { flex-basis: 18rem; }
+.filters input, .filters select {
+  min-width: 0;
+  height: 32px;
+  padding: 5px 8px;
   border: 1px solid var(--border);
+  border-radius: var(--control-radius);
   background: var(--card);
   color: var(--ink);
-  padding: 5px 8px;
-  gap: 6px;
-  height: 32px;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
 }
-.controls input { min-width: 0; flex: 1; max-width: 20rem; margin-right: auto; }
-.controls button[aria-pressed=true], .controls button:enabled:hover { background: var(--tint); color: var(--accent); }
-.controls button[aria-pressed=true] { border-color: currentColor; }
-.controls button:disabled { opacity: .45; cursor: default; }
+.filters input { flex: 1; max-width: 20rem; }
+.filters select { width: 7rem; max-width: 56%; text-overflow: ellipsis; }
+.filters select:has(option:checked:not([value=""])) { width: 12rem; border-color: var(--accent); }
+.pagination { margin-inline-start: auto; gap: 2px; }
+.pagination [role=status] { font-variant-numeric: tabular-nums; margin-inline-end: 6px; }
+.format { display: none; }
+@media (hover: none) { .format { display: inline; } }
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: spin 1s linear infinite; }
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+@container (max-width: 32rem) {
+  .filters input { max-width: none; }
+  .filters:has(select) { flex-basis: 100%; }
+  .filters:has(select) + .pagination { width: 100%; }
+  .pagination [role=status] { margin-inline-end: auto; }
+}
 .scroll { overflow: auto; scroll-padding-top: 40px; border: 1px solid var(--border); border-radius: var(--control-radius); }
+.scroll [data-contributor] { display:none; }
+@container (max-width: 580px) {
+  .scroll [data-contributor] { display:block; font-size:12px; color:var(--muted); margin-top:4px; }
+  .scroll[data-more] { mask-image:linear-gradient(to right,black calc(100% - 22px),transparent); }
+}
 .scroll table { width: 100%; background: var(--card); border-collapse: collapse; }
 .scroll th { position: sticky; top: 0; z-index: 1; text-align: left; background: var(--soft); color: var(--muted); }
 .scroll th button { display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 8px 12px; }
@@ -45,43 +60,24 @@
 .scroll td + td, .scroll th + th { border-left: 1px solid var(--border); }
 .scroll tr:hover { background: var(--soft); }
 .scroll a:hover { text-decoration: underline; }
-@media (max-width: 760px) {
-  .controls input { max-width: none; }
-}
-@media (max-width: 480px) {
-  .actions button span { display: none; }
-  .actions { gap: 4px; }
-  .controls button { padding-inline: 6px; }
-}
-
-.controls select { width: 7rem; text-overflow: ellipsis; }
-.controls select:has(option:checked:not([value=""])) { width: 13.5rem; border-color: var(--accent); color: var(--accent); }
 .scroll time { white-space: nowrap; font-size: 12px; }
-@container (max-width: 880px) {
-  .actions:has(select) { flex-basis: 100%; }
-  .actions:has(select) input { max-width: none; }
-}
-@container (max-width: 580px) {
-  .actions:has(select) { flex-wrap: wrap; }
-  .actions:has(select) input { flex-basis: 30%; }
-  .actions:has(select) select { width: 58%; }
-  .actions:has(select) [role=status] { margin-right: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .scroll th[aria-sort=none] button:not(:hover, :focus-visible) svg { opacity: 0; }
 }
 
 .record { background: var(--card); overflow-wrap: anywhere; }
-.record + .record { border-top: 1px solid var(--border); }
 .title {
   display: grid;
   align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  font-size:13px;
+  margin:0;
   width: 100%;
   gap: 6px 10px;
   padding: 14px;
   font-weight: 550;
   text-align: left;
 }
-.title[aria-expanded=true], .title:hover { background: var(--soft); }
-.title[aria-expanded=true] svg { transform: rotate(90deg); }
 .title small, .contribution, .body dt, .footer code { font-size: 12px; font-weight: 400; color: var(--muted); }
 .body { padding: 16px 18px 16px 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .contribution strong { color: var(--ink); }
@@ -98,34 +94,16 @@
 .question label:last-child { display: block; width: 100%; }
 .question input { accent-color: var(--accent); }
 @container (max-width: 680px) {
-  .title { grid-template-columns: auto minmax(0, 1fr); }
-  .title small { grid-column: 2; }
+  .title { grid-template-columns: minmax(0, 1fr); }
   .body { padding: 14px; }
   .question label { flex-basis: 100%; }
   .question select { width: 100%; }
-  .actions:has(select + select) select { width: 40%; }
-  .actions:has(select + select) input { flex-basis: 100%; }
-}
-.pagination { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
-.actions { flex-wrap: wrap; flex: 1 1 100%; }
-.actions input { min-width: min(100%, 12rem); }
-.actions select:has(option:checked:not([value=""])) { width: 10rem; }
-.pagination button { flex-shrink: 0; }
-@container (max-width: 760px) {
-  .actions:has(select + select) input { flex-basis: 100%; max-width: none; }
-  .actions:has(select + select) select { flex: 1 1 0; min-width: 0; }
-  .pagination { flex: 1 1 100%; }
-  .pagination [role=status] { margin-right: auto; }
 }
 
 .row { display: flex; gap: 12px; align-items: center; padding-right: 12px; flex-wrap: wrap; }
-.row:has(.title[aria-expanded=true]), .row:hover { background: var(--soft); }
+.row { background: var(--soft); }
 .title { flex: 1; min-width: 0; line-height: 1.5; padding: 12px; }
 .title span small { display: block; margin-top: 2px; }
-.sources { min-width: 0; text-align: right; }
-.sources summary { cursor: pointer; color: var(--accent); }
-.sources[open] { flex: 1 1 100%; text-align: left; padding: 0 0 12px 38px; }
-.sources div { display: grid; gap: 8px; margin-top: 8px; }
 .ask { flex: none; gap: 5px; padding: 6px 10px; }
 .body { gap: 12px; }
 .body dl { margin: 0; }
@@ -134,9 +112,6 @@
 .question :global(.chat-composer) { width: 100%; }
 @container (max-width: 510px) {
   .row { gap: 8px; padding: 0; }
-  .row:has(.ask,.sources,.source) { padding: 0 10px 10px; }
-  .row:has(.ask,.sources,.source) .title { flex: 1 1 100%; padding: 10px 0 0; }
-  .source, .sources { padding-left: 24px; }
   .ask { margin-left: auto; }
 }
 .scroll tr[data-selected=true] { background: var(--tint); }
@@ -157,26 +132,15 @@
 .inspector .contribution a { font-weight: 550; color: var(--accent); text-underline-offset: 3px; text-decoration: underline; }
 .inspector > .body { padding: 10px 42px 10px 14px; }
 .inspector > p { padding: 14px 42px 14px 14px; }
-.close {
-  position: absolute;
-  inset: 5px 5px auto auto;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--control-radius);
-  color: var(--muted);
-}
-.close:hover { color: var(--accent); background: var(--tint); }
+.close { position: absolute; inset: 5px 5px auto auto; }
 @container (max-width: 580px) {
-  .actions:has(select) input { min-width: 0; flex: 1 1 0; }
-  .actions:has(select) select, .actions select:has(option:checked:not([value=""])) { width: 44%; }
   .inspector .title small { display: none; }
   .inspector .row:has(.ask) { flex-wrap: nowrap; padding: 5px 42px 5px 8px; }
   .inspector .row:has(.ask) .title { flex: 1; padding: 6px 0; }
 }
 @media (pointer: coarse) {
   .results :is(input, select) { font-size: 16px; }
-  .controls :is(button, input, select), .close, .scroll th button { min-height: 44px; }
-  .close { width: 40px; inset: 0 0 auto auto; }
+  .filters :is(input, select), .scroll th button { min-height: 44px; }
+  .close { inset: 0 0 auto auto; outline-offset: -2px; }
+  .inspector .row:has(.ask) { padding-inline-end: 48px; }
 }

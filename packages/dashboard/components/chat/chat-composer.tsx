@@ -4,7 +4,6 @@ import { ChatLoading } from "./chat-loading";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { recordFromHash } from "../../lib/chat-navigation";
 import { returnDraft, saveReturnDraft } from "../../lib/draft-return";
-import { ArrowUp } from "lucide-react";
 
 export function ChatComposer({
   name,
@@ -59,9 +58,7 @@ export function ChatComposer({
       if (!value.trim() && returnDraft()?.key === draftKey) saveReturnDraft(null);
       sessionStorage.setItem(draftKey, value);
       if (draftAgent && value.trim()) {
-        const href = location.pathname.startsWith("/teams/")
-          ? location.pathname + location.search + (context ? location.hash : "")
-          : draft?.href ?? location.pathname;
+        const href = location.pathname + location.search + (context ? location.hash : "");
         saveReturnDraft({ href, agent: draftAgent, key: draftKey });
       }
     }
@@ -176,7 +173,7 @@ export function ChatComposer({
           </button>
         )}
         <button className="chat-send" disabled={!message.trim() || !canSend}>
-          {queue && status === "busy" ? "Queue" : "Send"} <ArrowUp size={15} />
+          {queue && status === "busy" ? "Queue" : "Send"}
         </button>
       </div>
       {(failure || error) && <p role="alert">{failure || error}</p>}

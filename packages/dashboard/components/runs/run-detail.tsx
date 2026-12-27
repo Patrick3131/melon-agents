@@ -10,7 +10,7 @@ import { Launch } from "../launch";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { stamp } from "../../lib/history";
-import { definitionHref } from "../../lib/utils";
+import { scopedPath, teamLink } from "../../lib/teams";
 import { ExecutionView } from "./execution";
 import { RunRecovery } from "./run-recovery";
 import { ActivityView, Progress, type ActivityFocus } from "./activity";
@@ -21,8 +21,9 @@ function Code({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
 
-export function RunDetail({ selected, defs, views, streamActivity, newRunHref, sessionBase }: {
+export function RunDetail({ selected, team, defs, views, streamActivity, newRunHref, sessionBase }: {
   selected: string;
+  team: string;
   defs: Definition[];
   views?: ReadonlyMap<string, AgentView>;
   streamActivity?: boolean;
@@ -102,7 +103,7 @@ export function RunDetail({ selected, defs, views, streamActivity, newRunHref, s
         const run = await api<Run>(path + (streamActivity ? "?summary=1" : ""), { signal });
         if (signal.aborted) return;
         if (run.id !== selected) {
-          router.replace("/runs/" + encodeURIComponent(run.id));
+          router.replace(scopedPath("/runs/" + encodeURIComponent(run.id),team));
           return;
         }
         setCurrent(run);
@@ -135,7 +136,8 @@ export function RunDetail({ selected, defs, views, streamActivity, newRunHref, s
       stream?.close();
       clearTimeout(timer);
     };
-  }, [selected, tracing, rev, streamActivity, router]);
+  }, [selected, tracing, rev, streamActivity, router, team]);
+  if (team && current && !defs.some(d => d.id === current.agentId)) return <p role="status">Run unavailable in this team.</p>;
   return <div className="run-page chosen">
     {error && <p role="alert">{error}</p>}
     <section key={selected} className="inspector">
@@ -149,7 +151,7 @@ export function RunDetail({ selected, defs, views, streamActivity, newRunHref, s
               {defs?.some((d) => d.id === current.agentId) && (
                 <Link
                   className="definition-link"
-                  href={definitionHref(current.agentId)}
+                  href={teamLink(team,"members",{agent:current.agentId})}
                 >
                   {defs.find((d) => d.id === current.agentId)
                     ?.kind === "workflow"
@@ -164,7 +166,7 @@ export function RunDetail({ selected, defs, views, streamActivity, newRunHref, s
               {!current.conversationId && isChat(current) && (
                 <Link
                   className="definition-link"
-                  href={"/s/" + current.id}
+                  href={teamLink(team,"chats",{chat:current.id})}
                 >
                   Open archived report
                 </Link>

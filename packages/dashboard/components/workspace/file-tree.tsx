@@ -2,6 +2,11 @@ import { ChevronRight, Folder } from "lucide-react";
 import type { ReactNode } from "react";
 import s from "./documents.module.css";
 
+export type FolderExpansion = {
+  isOpen: (path: string) => boolean;
+  toggle: (path: string) => void;
+};
+
 type Branch<T> = {
   files: T[];
   folders: Map<string, Branch<T>>;
@@ -14,12 +19,12 @@ function branch<T>(): Branch<T> {
 export function FileTree<T extends { path: string }>({
   files,
   searching,
-  active,
+  expanded,
   renderFile,
 }: {
   files: T[];
   searching: boolean;
-  active?: string;
+  expanded?: FolderExpansion;
   renderFile: (file: T) => ReactNode;
 }) {
   const root = branch<T>();
@@ -42,16 +47,20 @@ export function FileTree<T extends { path: string }>({
         {node.files.map(renderFile)}
         {[...node.folders]
           .sort(([a], [b]) => a.localeCompare(b))
-          .map(([label, child]) => (
-            <details key={label} open={searching || active?.startsWith(prefix + label + "/")}>
-              <summary title={label}>
+          .map(([label, child]) => {
+            const path = prefix + label + "/";
+            return <details key={label} open={searching || expanded?.isOpen(path)}>
+              <summary title={label} onClick={expanded ? event => {
+                event.preventDefault();
+                expanded.toggle(path);
+              } : undefined}>
                 <ChevronRight size={13} />
                 <Folder size={15} />
                 <span>{label}</span>
               </summary>
-              {render(child, depth + 1, prefix + label + "/")}
-            </details>
-          ))}
+              {render(child, depth + 1, path)}
+            </details>;
+          })}
       </div>
     );
   }

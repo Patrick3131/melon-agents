@@ -91,7 +91,7 @@ function UsageSummary({
   return (
     <button className={styles.usage} onClick={onClick} aria-expanded={open}>
       <span>
-        Eve chat total
+        Total chat tokens
         <strong>{m.total ? number(total(m.total)) : "Unavailable"}</strong>
       </span>
       <span>

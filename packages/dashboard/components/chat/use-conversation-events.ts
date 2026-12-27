@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { InspectedConversation, Run } from "@melon/agent-contract";
-import type { Transcript } from "./chat-queries";
+import { refreshAfterWork, type Transcript } from "./chat-queries";
 
 // Eve owns the stream. Browser queries only see authorized snapshots.
 export function useConversationEvents(id: string | undefined, agent: string, inspection?: InspectedConversation, active?: Run) {
@@ -50,12 +50,7 @@ export function useConversationEvents(id: string | undefined, agent: string, ins
           fallback = undefined;
           return;
         }
-        if (event.data === "settled") {
-          void client.invalidateQueries({ queryKey: ["chats", agent] });
-          void client.invalidateQueries({ queryKey: ["activity-page"] });
-          for (const key of ["results", "status", "schedules"])
-            void client.invalidateQueries({ queryKey: [key, agent] });
-        }
+        if (event.data === "settled") refreshAfterWork(client, agent);
         void changed();
       };
     }

@@ -12,7 +12,7 @@
 .chat-composer textarea::placeholder { color: var(--muted); }
 .chat-sendline, .chat-toolbar, .chat-session-title, .chat-toolbar > a, .chat-tabs, .chat-tabs > *, .chat-author, .chat-tool, .chat-recents a { display: flex; align-items: center; gap: var(--control-gap); }
 .chat-sendline { justify-content: space-between; gap: 12px; margin-top: 8px; color: var(--muted); font-size: 12px; }
-.chat-send { display: inline-flex; align-items: center; gap: var(--control-gap); background: var(--ink); color: var(--card); border-radius: var(--control-radius); padding: 8px 13px; font-size: 13px; font-weight: 600; }
+.chat-send { min-height: 32px; background: var(--ink); color: var(--card); border-radius: var(--control-radius); padding: 6px 12px; font-size: 13px; font-weight: 600; }
 .chat-send:disabled { opacity: .48; cursor: default; }
 .chat-recents { margin-top: 34px; padding-bottom: 24px; }
 .chat-recents h2 { font-size: 14px; font-weight: 600; letter-spacing: normal; margin-bottom: 10px; }
@@ -234,7 +234,9 @@
 .chat-pane [data-turn] { scroll-margin-block-start: 10px; }
 .chat-pane .result-link[data-turn] { display: inline-flex; margin-block: 4px 12px; }
 @media (max-width: 600px) {
-  .chat-pane .chat-run-details > span { display: none; }
   .chat-pane .chat-session-title h1 { font-size: 16px; -webkit-line-clamp: 3; }
   .chat-pane .chat-run-details { font-size: 12px; padding-inline: 8px; }
+}
+@media (pointer: coarse) {
+  .chat-send, .chat-toolbar .button { min-height: 44px; }
 }

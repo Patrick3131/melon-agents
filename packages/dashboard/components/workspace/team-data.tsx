@@ -2,41 +2,47 @@
 
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
 import { useQueries } from "@tanstack/react-query";
-import { ChevronRight, Download, FileText, Folder, Table2, Users } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, Table2, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
-import { selectedResource } from "../../lib/collections";
-import { teamLink, teamMarkdown, teamResources } from "../../lib/teams";
+import { revealFolder } from "../../lib/collections";
+import { teamLink, teamMarkdown } from "../../lib/teams";
+import { workspaceSelection, type WorkspaceScope } from "./workspace-selection";
 import { ChatResults } from "../chat/chat-results";
 import { Markdown } from "../markdown";
-import { Pin, TeamList } from "../navigation/team-controls";
-import { Documents } from "./documents";
+import { IconAction } from "../ui/icon-action";
+import { Pin } from "../navigation/team-controls";
+import { TeamFolder } from "./documents";
 import s from "./team-data.module.css";
 
 type Team = { team: string; members: Definition[] };
 
-function Roster({ team, members }: Team) {
+function Roster({ team, members, href }: Team & { href: string }) {
   // The full roster is generated only when explicitly opened.
   const profiles = useQueries({ queries: members.map(member => ({
     queryKey: ["definition", member.id],
     queryFn: ({ signal }: { signal: AbortSignal }) => api<Definition[]>("catalog?agent=" + encodeURIComponent(member.id), { signal }),
-    staleTime: 0,
   })) });
   if (profiles.some(p => p.isError)) return <p role="alert">Team details are unavailable. Reopen to retry.</p>;
-  if (profiles.some(p => p.isFetching)) return <p role="status">Reading team details…</p>;
+  if (profiles.some(p => p.isPending)) return <p role="status">Reading team details…</p>;
   const authorized = profiles.flatMap((p, i) => p.data?.filter(d => d.id === members[i].id) ?? []);
   const text = teamMarkdown(team, authorized);
   return <>
     <header className={s.title}>
       <FileText size={17} aria-hidden />
-      <h2>TEAM.md</h2>
-      <Pin href={teamLink(team, "files", { file: "TEAM.md" })} label="TEAM.md" kind="file" />
-      <span>Generated · Read only</span>
-      <a download="TEAM.md" href={"data:text/markdown;charset=utf-8," + encodeURIComponent(text)}>
-        <Download size={15} aria-hidden /> Download
-      </a>
+      <div className={s.fileName}>
+        <h2>TEAM.md</h2>
+        <span>Generated · Read only</span>
+      </div>
+      <Pin href={href} label="TEAM.md" kind="file" />
+      <IconAction label="Download TEAM.md">
+        <a download="TEAM.md" href={"data:text/markdown;charset=utf-8," + encodeURIComponent(text)}>
+          <Download size={16} aria-hidden />
+        </a>
+      </IconAction>
     </header>
     <div className={s.roster}><Markdown text={text} /></div>
   </>;
@@ -44,69 +50,146 @@ function Roster({ team, members }: Team) {
 
 const label = (r: WorkspaceResource) => r.label ?? r.name;
 
-export function TeamData({ team, members, tab }: Team & { tab: "files" | "tables" }) {
-  const params = useSearchParams();
-  const files = tab === "files";
-  const agent = params?.get("agent") ?? null;
-  const view = params?.get("view") ?? null;
-  const file = params?.get("file") ?? undefined;
-  const resources = teamResources(members).filter(v => !!v.resource.folder === files);
-  const roster = files && agent === null && view === null && file === "TEAM.md";
-  const active = roster ? undefined : selectedResource(members, files, agent, view);
-  const name = roster ? "TEAM.md" : active && label(active.resource);
+export function TeamData({ team, members, tab }: WorkspaceScope) {
+  const { key, resources, folders, sheets, file, record, draft, creating, generated, landing, active } =
+    workspaceSelection({ team, members, tab }, useSearchParams());
+  const rosterLink = teamLink(team, "files", { file: "TEAM.md" });
   const link = (entry: typeof resources[number], file?: string, create?: boolean) =>
-    teamLink(team, tab, { agent: entry.agent, view: entry.resource.id, file, new: create ? "1" : undefined });
+    teamLink(team, entry.resource.folder ? "files" : "tables",
+      { agent: entry.agent, view: entry.resource.id, file, new: create ? "1" : undefined });
+  const [narrow, resize] = useState(() => typeof window !== "undefined" && matchMedia("(max-width: 930px)").matches);
+  const showingIndex = narrow && landing;
+  const current = !showingIndex && active ? link(active) : undefined;
+  const parent = active?.resource.folder ? current : undefined;
 
-  function list(branch?: ReactNode, path?: string) {
-    return <TeamList label={files ? "Files" : "Tables"} current={path?.split("/").pop() || name}>
-      {files && <Link prefetch={false} href={teamLink(team, tab, { file: "TEAM.md" })} aria-current={roster ? "page" : undefined}>
-        <FileText size={15} aria-hidden /> TEAM.md
-      </Link>}
-      {resources.map(entry => {
-        const { resource } = entry;
-        const selected = entry.agent === active?.agent && resource.id === active.resource.id;
-        const duplicate = resources.some(other => other !== entry && label(other.resource) === label(resource));
-        return <div key={link(entry)}>
-          <Link prefetch={false} href={link(entry)} aria-current={selected && !path ? "page" : undefined}>
-            {files ? <><ChevronRight size={13} aria-hidden className={selected ? s.open : undefined} />
-              <Folder size={15} aria-hidden /></> : <Table2 size={15} aria-hidden />}
-            <span>{label(resource)}{duplicate && <small> · {members.find(m => m.id === entry.agent)?.name}</small>}</span>
-          </Link>
-          {selected && branch}
-        </div>;
-      })}
-    </TeamList>;
+  // Persist navigation only. Selections reveal their ancestors without closing other branches.
+  const [expanded, expand] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(sessionStorage.getItem(key) ?? "[]")); }
+    catch { return new Set(); }
+  });
+  useEffect(() => {
+    if (parent) expand(previous => revealFolder(previous, parent, file));
+  }, [parent, file]);
+  useEffect(() => {
+    try { sessionStorage.setItem(key, JSON.stringify([...expanded])); }
+    catch { /* Continue without restoring the tree on a later visit. */ }
+  }, [key, expanded]);
+  function toggle(path: string) {
+    expand(previous => {
+      const next = new Set(previous);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
   }
 
-  if (roster) return <section className={s.page}>{list()}<Roster team={team} members={members} /></section>;
-  if (!active) return <section className={s.page}>{list()}<p role="status">
-    {agent !== null || view !== null ? "Resource unavailable. Choose another item." :
-      files ? "No folders are shared here. Open TEAM.md for the team roster." : "No tables are shared with this team."}
-  </p></section>;
+  const [collapsed, collapse] = useState(false);
+  const [drawer, show] = useState(false);
+  useEffect(() => {
+    const media = matchMedia("(max-width: 930px)");
+    const update = () => { resize(media.matches); show(false); };
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const folderProps = (entry: typeof resources[number]) => ({
+    selected: current === link(entry),
+    file,
+    creating: creating && file === undefined,
+    href: (path?: string, create?: boolean) => link(entry, path, create),
+  });
+  function resourceName(entry: typeof resources[number]) {
+    const title = label(entry.resource);
+    const duplicate = resources.some(v => v !== entry && label(v.resource) === title);
+    return <span>{title}{duplicate && <small> · {members.find(m => m.id === entry.agent)?.name}</small>}</span>;
+  }
+  const tree = <nav aria-label="Workspace explorer" className={s.tree} onClick={event => {
+    if ((event.target as Element).closest("a")) show(false);
+  }}>
+    <h3>Files</h3>
+    {team && <Link prefetch={false} href={rosterLink} aria-current={generated ? "page" : undefined}>
+      <FileText size={15} aria-hidden /> <span>TEAM.md</span>
+    </Link>}
+    {folders.map(entry => {
+      const id = link(entry);
+      const open = expanded.has(id);
+      const Icon = open ? FolderOpen : Folder;
+      return <div key={id}>
+        <button type="button" className={s.folder} aria-expanded={open} onClick={() => toggle(id)}>
+          <ChevronRight size={13} aria-hidden /><Icon size={15} aria-hidden />{resourceName(entry)}
+        </button>
+        {open && <TeamFolder agent={entry.agent} folder={entry.resource.folder!} team={folderProps(entry)}
+          branch={{ isOpen: path => expanded.has(id + "#" + path), toggle: path => toggle(id + "#" + path) }} />}
+      </div>;
+    })}
+    {!folders.length && <p>No folders</p>}
+    <h3>Tables</h3>
+    {sheets.map(entry => <Link key={link(entry)} prefetch={false} href={link(entry)}
+      aria-current={current === link(entry) ? "page" : undefined}>
+      <Table2 size={15} aria-hidden />{resourceName(entry)}
+    </Link>)}
+    {!sheets.length && <p>No tables</p>}
+  </nav>;
 
-  const { resource } = active;
-  const href = link(active);
-  return <section className={s.page} aria-label={label(resource)}>
-    {!files && list()}
-    <header>
-      <div className={s.title}>
-        {files ? <Folder size={17} aria-hidden /> : <Table2 size={17} aria-hidden />}
-        <h2>{label(resource)}</h2>
-        {!files && <Pin href={href} label={label(resource)} kind="table" />}
-      </div>
-      <div className={s.access}>
-        <Users size={14} aria-hidden />
-        <span>{resource.audience} · {resource.actions}</span>
-      </div>
-    </header>
-    {resource.folder ?
-      <div className={s.files} data-workspace="">
-        <Documents agent={active.agent} folder={resource.folder} team={{
-          file, creating: params?.get("new") === "1" && file === undefined,
-          href: (path, create) => link(active, path, create), list,
-        }} />
-      </div> :
-      <ChatResults key={href} agent={active.agent} resource={resource} href={href} team={{ name: team, members }}
-        target={params?.get("record") ?? undefined} draft={params?.get("draft") ?? undefined} />}
+  if (showingIndex) return <section className={s.mobileTree}>
+    <div className={s.top}><h2>Workspace</h2></div>
+    {tree}
   </section>;
+
+  function content() {
+    if (generated) return <Roster team={team} href={rosterLink} members={members} />;
+    if (!active) return <p role="status">{!landing ?
+      "Resource unavailable. Choose another item." : tab === "tables" ?
+      "No tables in this workspace." : team ? "Open TEAM.md in the explorer to see who works here." : "No files or tables in this workspace."}</p>;
+    const { resource } = active;
+    const Icon = resource.folder ? Folder : Table2;
+    const href = link(active);
+    return <>
+      <header>
+        <div className={s.title}>
+          <Icon size={17} aria-hidden />
+          <h2>{label(resource)}</h2>
+          {!resource.folder && <Pin href={href} label={label(resource)} kind="table" />}
+        </div>
+        <div className={s.access}>
+          <Users size={14} aria-hidden />
+          <span>{resource.audience} · {resource.actions}</span>
+        </div>
+      </header>
+      {resource.folder ?
+        <div className={s.files} data-workspace="">
+          <TeamFolder agent={active.agent} folder={resource.folder} team={folderProps(active)} />
+        </div> :
+        <ChatResults key={href} agent={active.agent} resource={resource} href={href} team={{ name: team, members }}
+          target={record} draft={draft} />}
+    </>;
+  }
+  return <div className={s.workspace}>
+    {!narrow && !collapsed && <aside className={s.explorer}>
+      <div className={s.top}>
+        <h2>Workspace</h2>
+        <button type="button" aria-label="Hide explorer" title="Hide explorer" onClick={() => collapse(true)}>
+          <PanelLeftClose size={16} aria-hidden />
+        </button>
+      </div>
+      {tree}
+    </aside>}
+    <section className={s.page} aria-label={active ? label(active.resource) : "Workspace"}>
+      {narrow ? <Dialog.Root open={drawer} onOpenChange={show}>
+        <Dialog.Trigger className={s.trigger}><FolderTree size={16} aria-hidden /> Files &amp; tables</Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className={s.overlay}/>
+          <Dialog.Content className={s.drawer} aria-describedby={undefined}>
+            <div className={s.top}>
+              <Dialog.Title>Workspace</Dialog.Title>
+              <Dialog.Close aria-label="Close explorer"><X size={18} aria-hidden /></Dialog.Close>
+            </div>
+            {tree}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root> : collapsed && <button className={s.trigger} onClick={() => collapse(false)}>
+        <FolderTree size={16} aria-hidden /> Files &amp; tables
+      </button>}
+      {content()}
+    </section>
+  </div>;
 }

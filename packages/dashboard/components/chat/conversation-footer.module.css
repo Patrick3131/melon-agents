@@ -30,3 +30,17 @@
 @media (pointer: coarse) {
   .search, .recipient select { font-size: 16px; height: 44px; }
 }
+.readOnly {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+  padding-block:12px;
+  border-top:1px solid var(--border);
+  color:var(--muted);
+  font-size:13px;
+  overflow-wrap:anywhere;
+}
+.readOnly a { color:var(--accent); font-weight:550; text-decoration:underline; text-underline-offset:3px; }
+.readOnly > a { padding-block:6px; }

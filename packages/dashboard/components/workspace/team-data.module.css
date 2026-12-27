@@ -1,25 +1,83 @@
+.workspace {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.explorer, .drawer, .mobileTree {
+  display: flex;
+  flex-direction: column;
+  width: clamp(204px, 18vw, 260px);
+  flex: none;
+  padding: 12px 10px;
+  background: var(--card);
+  border-right: 1px solid var(--border);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.mobileTree { width:100%; height:100%; border-right:none; padding:16px; }
+.mobileTree .top h2 { font-size:20px; }
+.mobileTree .tree h3 { margin-top:12px; }
+.mobileTree .tree :is(a,button,summary) { min-height:40px; }
+.top, .top button, .trigger, .tree a, .tree button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  font-size: 13px;
+  line-height: 1.4;
+  border-radius: var(--control-radius);
+}
+.top { justify-content: space-between; padding-left: 8px; }
+.top h2 { font-size: 15px; font-weight: 630; letter-spacing: -.025em; }
+.top button, .trigger { color: var(--muted); padding: 6px 8px; }
+.trigger { width: fit-content; color: var(--ink); background: var(--soft); }
+.top button:hover, .trigger:hover, .tree :is(a, button):hover { background: var(--soft); color: var(--ink); }
+.tree {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 0 1px 14px;
+}
+.tree h3 { font-weight: 600; color: var(--muted); font-size: 12px; margin: 18px 7px 5px; }
+.tree p, .tree small { font-size: 12px; color: var(--muted); }
+.tree p { padding: 5px 8px; }
+.tree svg { flex: none; }
+.tree button, .tree a { padding: 6px 8px; text-align: left; }
+.tree > a { padding-left: 26px; }
+.tree .folder { gap: 6px; width: 100%; padding-left: 7px; }
+.folder > svg:first-child { color: var(--muted); }
+.folder[aria-expanded=true] > svg:first-child { transform: rotate(90deg); }
+.tree a[aria-current] { color: var(--accent); background: var(--tint); font-weight: 600; }
+.tree :is(a, button, summary):focus-visible { outline-offset: -2px; }
+.overlay, .drawer { position: fixed; inset: 0; z-index: 8; }
+.overlay { background: #0c15294a; }
+.drawer { width: min(335px, 94vw); }
+@media (pointer: coarse) {
+  .top button, .trigger, .tree a, .tree button { min-height: 44px; min-width: 44px; }
+}
 .page {
   display: flex;
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  width: 100%;
+  min-width: 0;
+  flex: 1;
   padding: clamp(14px, 2vw, 26px);
   gap: 16px;
   overflow: auto;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.title, .access, .title a { display: flex; align-items: center; gap: 8px; }
+.title, .access { display: flex; align-items: center; gap: 8px; }
 .title svg { flex: none; }
 .title { flex-wrap: wrap; }
 .title h2 { font-size: 18px; font-weight: 650; letter-spacing: -.025em; line-height: 1.3; }
-.title a { margin-left: auto; font-size: 13px; font-weight: 550; color: var(--accent); }
-.title a:hover { text-decoration: underline; }
+.fileName { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
 .access, .title span { color: var(--muted); font-size: 13px; }
 .access { margin-top: 6px; align-items: baseline; }
 .access svg { flex: none; align-self: flex-start; margin-top: 3px; }
-.open { transform: rotate(90deg); }
 .files { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .files > section { min-height: 0; flex: 1; }
 .roster { max-width: var(--reading-width); }
