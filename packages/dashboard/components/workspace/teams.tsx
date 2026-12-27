@@ -12,7 +12,7 @@ import { Definitions } from "../agents/definition-detail";
 import { useChatRead } from "../chat/chat-queries";
 import { TeamChats } from "../chat/team-chats";
 import { Launch } from "../launch";
-import { MobilePicker, Pin, TeamControls, TeamList } from "../navigation/team-controls";
+import { TeamPicker, Pin, TeamControls, TeamList } from "../navigation/team-controls";
 import { Button } from "../ui/button";
 import { TeamData } from "./team-data";
 import s from "./teams.module.css";
@@ -115,12 +115,12 @@ export function Teams({ agents, selected, title, views }: {
         </span>;
       })}
     </nav>
-    <MobilePicker.Provider value={{mount, icon:<SelectedIcon size={16} aria-hidden/>}}>
-    <div key={team + "/" + tab} className={s.panel}>
-      {tab === "members" ? <Member team={team} members={members} agents={agents}/> :
-        tab === "chats" ? <TeamChats team={team} members={members} title={title} views={views}/> :
-          <TeamData team={team} members={members} tab={tab}/>}
-    </div>
-    </MobilePicker.Provider>
+    <TeamPicker key={team + "/" + tab} mount={mount} icon={<SelectedIcon size={16} aria-hidden/>}>
+      <div className={s.panel}>
+        {tab === "members" ? <Member team={team} members={members} agents={agents}/> :
+          tab === "chats" ? <TeamChats team={team} members={members} title={title} views={views}/> :
+            <TeamData team={team} members={members} tab={tab}/>}
+      </div>
+    </TeamPicker>
   </section>;
 }
