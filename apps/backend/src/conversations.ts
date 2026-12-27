@@ -1,4 +1,4 @@
-import { workspaceResources } from "@melon/agent-runtime/host";
+import { workspaceResources, type ResolveConversation } from "@melon/agent-runtime/host";
 import { eligibleAddress } from "./scheduled-wake";
 import { scheduledOutcome } from "./scheduled-outcome";
 import { activityContent } from "./activity-content";
@@ -9,7 +9,7 @@ import { sessions } from "eve/server";
 import { readSession, metrics, inspectActivity, toolDetails } from "./inspection";
 import { operatorId, operatorPrefix, isOperator, participantText } from "./speaker";
 import { visibleTool, activityPayload } from "@melon/agent-contract/eve-events";
-import { toolLabel } from "@melon/agent-runtime/inspection";
+import { localToolName, toolLabel } from "@melon/agent-runtime/inspection";
 import { activeTurn, calls, deliveries, position, turns } from "eve/events";
 import { type ResultQuery, resultPage, type ScheduleRun, validateResults, redact, type ChannelConversation, type InspectedConversation } from "@melon/agent-contract";
 import { installations } from "./installation";
@@ -22,19 +22,21 @@ function resolve(row: Record<string, unknown>) {
   const installation = installations.find(
     (i) => i.agent.definition.id === row.agent,
   );
-  if (installation?.delegation && (row.address === "MCP" || row.address === "A2A")) {
-    const parse = (text: string) => text;
+  if (!installation) return;
+  const channel = installation.conversations ?? {};
+  const parse = (text: string) => text;
+  if (row.address === "MCP" || row.address === "A2A") {
+    if (!installation.delegation) return;
     const info: ChannelConversation = { source: row.address, label: row.address + " conversation", readOnly: true };
-    return { installation, parse, info,
-      channel: installation.conversations ?? { participantText: parse, identify: () => undefined, describe: () => undefined } };
+    return { installation, channel, parse, info };
   }
-  const channel = installation?.conversations;
-  const info = row.address === "dashboard" && channel?.dashboardChat
-    ? { source: "Dashboard", label: "Dashboard chat" }
-    : channel?.describe(String(row.address));
-  if (channel && info) return { channel, info, installation,
-    parse: row.address === "dashboard" ? (text: string) => text : channel.participantText,
-  };
+  if (row.address === "dashboard") {
+    if (!channel.dashboardChat) return;
+    const info: ChannelConversation = { source: "Dashboard", label: "Dashboard chat" };
+    return { installation, channel, parse, info };
+  }
+  const info = channel.describe?.(String(row.address));
+  if (info && channel.participantText) return { installation, channel, parse: channel.participantText, info };
 }
 
 /** The feed projects only text already indexed by the channel. Keep the
@@ -130,17 +132,23 @@ export async function sharedResults(request: Request, agentId: string) {
     const audience = entry.sharedWorkspace?.audience;
     const store = documents(async () => audience && operator(request) === "local"
       ? { agent: agentId, audience, author: "dashboard", writable: false } : null);
-    // Give a result provider a dashboard ID only for a currently accessible operator chat.
-    const grants = new Map<string, Promise<string | undefined>>();
-    const resolveSource = (agent: string, session: string) => {
+    // Resolve each contributing session against the viewer's current grants.
+    const grants = new Map<string, ReturnType<ResolveConversation>>();
+    const resolveSource: ResolveConversation = (agent, session) => {
       const key = JSON.stringify([agent, session]);
       if (!grants.has(key)) grants.set(key, (async () => {
         const [row] = await sql(
-          "SELECT * FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2 AND address='dashboard'",
+          `SELECT c.id, c.agent, c.address, EXISTS (
+             SELECT 1 FROM melon_schedule_sessions s WHERE s.agent=c.agent AND s.conversation=c.id
+           ) AS scheduled FROM melon_channel_sessions c
+           WHERE c.agent=$1 AND c.session_id=$2 AND c.address IN ('dashboard','MCP','A2A')`,
           [agent, session],
         );
         const target = row && resolve(row);
-        if (target && await admitted(target.channel, session, request.signal)) return String(row.id);
+        if (!target) return;
+        if (!await admitted(target.channel, session, request.signal)) return;
+        const readOnly = target.info.readOnly || target.info.scheduled || !!row.scheduled;
+        return { conversationId: String(row.id), readOnly };
       })());
       return grants.get(key)!;
     };
@@ -266,7 +274,7 @@ export async function inspectChannel(
         if (part.type === "tool" && !participant) {
           const call = tools.get(part.callId);
           if (!call || !visibleTool(part)) continue;
-          const name = call.name.split("__").at(-1)!;
+          const name = localToolName(call.name, entry.installation.agent.eve?.mount);
           const label = toolLabel(call.name, entry.installation.agent.eve?.mount, entry.channel.toolLabels)
             ?? name.replaceAll("_", " ");
           const { input, output } = activityPayload(call);
@@ -281,10 +289,10 @@ export async function inspectChannel(
               continue;
             }
           }
-          const finding = call.state === "completed" && call.kind === "tool" && !call.inputRef?.withheld && !call.outputRef?.withheld
-            ? entry.channel.finding?.(name, input, output) : undefined;
-          if (finding && workspaceResources(entry.installation.resources)?.some(r => r.id === finding.resource)) {
-            result.messages.push({ author: "agent", text: "", turnId, finding });
+          const recordLink = call.state === "completed" && call.kind === "tool" && !call.inputRef?.withheld && !call.outputRef?.withheld
+            ? entry.channel.recordLink?.(name, input, output) : undefined;
+          if (recordLink && workspaceResources(entry.installation.resources)?.some(r => r.id === recordLink.resource)) {
+            result.messages.push({ author: "agent", text: "", turnId, recordLink });
             continue;
           }
           if (entry.info.source !== "Dashboard") continue;

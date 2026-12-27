@@ -25,6 +25,8 @@ export interface ResultContributor {
   date: string;
   note?: string;
   conversationId?: string;
+  /** The source can be inspected but cannot receive a follow-up from this item. */
+  readOnly?: boolean;
   turnId?: string;
 }
 export interface ResultItem {

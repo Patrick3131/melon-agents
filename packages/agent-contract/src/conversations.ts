@@ -7,6 +7,7 @@ export type ChannelConversation = {
   label: string;
   externalUrl?: string;
 };
+export type RecordLink = { resource: string; record: string; label: string };
 export type InspectedConversation = ChannelConversation & {
   position?: number;
   scheduleDestination?: "Dashboard" | "Slack DM" | "new";
@@ -17,7 +18,7 @@ export type InspectedConversation = ChannelConversation & {
     turnId?: string;
     author: "participant" | "operator" | "agent";
     text: string;
-    finding?: { resource: string; record: string; label: string };
+    recordLink?: RecordLink;
     assignment?: { name: string; question: string; answer?: string; state: string };
     tool?: { name: string; label: string; state: string; summary?: string; serviceId?: string };
   }[];

@@ -1,5 +1,5 @@
 import type { HookContext } from "eve/hooks";
-import type { Agent, AgentStatus, WorkspaceResource, ResultQuery, ResultTable, Assignment, ChannelConversation, ToolInspection } from "@melon/agent-contract";
+import type { Agent, AgentStatus, WorkspaceResource, ResultQuery, ResultTable, Assignment, ChannelConversation, RecordLink, ToolInspection } from "@melon/agent-contract";
 import type { AuthFn } from "eve/channels/auth";
 
 export type Query = (statement: string, args?: (string | number)[]) => Promise<Record<string, unknown>[]>;
@@ -34,7 +34,8 @@ type KnowledgeStorage =
   | { kind: "local"; root: string }
   | { kind: "snapshot"; root: string; revision: string; syncedAt: string; stale?: boolean };
 
-export type ResolveConversation = (agent: string, session: string) => Promise<string | undefined>;
+export type ResolveConversation = (agent: string, session: string) =>
+  Promise<{ conversationId: string; readOnly?: boolean } | undefined>;
 
 export type ResourceReader = WorkspaceResource & {
   available?: () => boolean;
@@ -123,13 +124,14 @@ export type Installation = {
     authorizeSession?(sessionId: string, query: Query, signal: AbortSignal): Promise<boolean>;
     ownerSchedules?: boolean;
     dashboardSession?(conversation: string): Promise<string | undefined>;
-    identify(session: Session): string | undefined;
-    describe(address: string): ChannelConversation | undefined;
+    /** Extra channel hooks. Dashboard chat and delegated conversations are handled by the host. */
+    identify?(session: Session): string | undefined;
+    describe?(address: string): ChannelConversation | undefined;
     assignment?(name: string, message: string, result: unknown): Assignment | undefined;
     /** Link a successful action to an item in this installation's authorized resource. */
-    finding?(name: string, input: unknown, output: unknown): { resource: string; record: string; label: string } | undefined;
+    recordLink?(name: string, input: unknown, output: unknown): RecordLink | undefined;
     tool?(name: string, input: unknown, output: unknown): Pick<ToolInspection, "summary" | "request" | "result"> | undefined;
-    participantText(text: string): string | undefined;
+    participantText?(text: string): string | undefined;
   };
   sharedWorkspace?: {
     id: string; label: string; audience: string;

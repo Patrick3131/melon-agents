@@ -2,7 +2,7 @@ import { a2aChannel } from "eve/channels/a2a";
 import { defineChannel, GET, POST, DELETE, type HttpRouteDefinition } from "eve/channels";
 import { installations } from "../../src/installation";
 import { grants, skills, type Grant } from "../../src/delegation";
-import { studioMcp } from "../../src/conversation-mcp";
+import { conversationMcp } from "../../src/conversation-mcp";
 
 // Use Eve's public channel handlers in-process so both clients share the same
 // owner checks and task lifecycle. No HTTP callback or forwarded credentials.
@@ -12,7 +12,7 @@ function native(grant: Grant, source: "MCP" | "A2A", method: "POST" | "GET") {
     auth: () => ({ ...grant.auth, attributes: { ...grant.auth.attributes, delegationSource: source } }),
     route: "/eve/v1/studio/a2a/" + agent.id,
     uploadPolicy: "disabled",
-    failureText: () => "The task failed. Inspect its activity in Studio.",
+    failureText: () => "The task failed. Inspect its activity in the dashboard.",
     card: { name: agent.name, description: agent.description, skills: skills([grant]) },
   });
   const route = channel.routes.find(r => r.transport === "http" && r.method === method);
@@ -29,7 +29,7 @@ const direct: HttpRouteDefinition["handler"] = async (request, ctx) => {
   return response;
 };
 
-const mcp = studioMcp(installations, grant => native(grant, "MCP", "POST"));
+const mcp = conversationMcp(installations, grant => native(grant, "MCP", "POST"));
 const path = "/eve/v1/studio/mcp";
 export default defineChannel({
   uploadPolicy: "disabled",

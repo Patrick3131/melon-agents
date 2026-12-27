@@ -227,7 +227,7 @@ test("a new agent uses the shared surfaces without a dashboard registration", as
   const { makeCatalog } = await import("../../apps/backend/src/catalog");
   const { agentViews } = await import("../agent-views.config");
   const { slackConversations } = await import("@melon/agent-runtime/slack");
-  const { toolLabel } = await import("@melon/agent-runtime/inspection");
+  const { localToolName, toolLabel } = await import("@melon/agent-runtime/inspection");
   const { z } = await import("zod");
   const input = z.object({ sku: z.string() });
   const sample = defineAgent({
@@ -269,12 +269,15 @@ test("a new agent uses the shared surfaces without a dashboard registration", as
   assert.equal(catalogEntry(projected, { ...checks, status }, true).scheduling?.state, "checks_only");
   assert.equal(catalogEntry(projected, { ...checks, status }, false).scheduling, undefined);
   assert.equal(catalogEntry(projected, { ...entry, scheduleTool: undefined, status }, true).scheduling, undefined);
-  assert.equal(entry.conversations!.describe("T111/C222/1234567890.123/U111")?.source, "Slack");
+  assert.equal(entry.conversations?.describe?.("T111/C222/1234567890.123/U111")?.source, "Slack");
   assert.ok(def.roles?.some(role => role.id === "reader"));
   const lookup = def.capabilities?.find(tool => tool.name === "inventory__lookup");
   assert.equal(lookup?.label, "Stock");
   assert.deepEqual(lookup?.roleIds, ["coordinator"]);
   assert.deepEqual(lookup?.schema, z.toJSONSchema(input, { io: "input" }));
+  assert.equal(localToolName("inventory__lookup", "inventory"), "lookup");
+  assert.equal(localToolName("inventory__remote__lookup", "inventory"), "remote__lookup");
+  assert.equal(localToolName("elsewhere__lookup", "inventory"), "elsewhere__lookup");
   assert.equal(toolLabel("inventory__lookup", "inventory", { lookup: "Stock" }), "Stock");
   assert.equal(toolLabel("elsewhere__lookup", "inventory", { lookup: "Stock" }), undefined);
   const history: string[] = [];

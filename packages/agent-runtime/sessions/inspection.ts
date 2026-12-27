@@ -26,7 +26,11 @@ export function toolPreview(_name: string, input: unknown, output: unknown) {
 }
 
 // Local overrides belong to one installation. Never match another mount by suffix.
+export function localToolName(fullName: string, mount?: string) {
+  return mount && fullName.startsWith(mount + "__") ? fullName.slice(mount.length + 2) : fullName;
+}
+
 export function toolLabel(fullName: string, mount?: string, labels?: Record<string, string>) {
-  const local = mount && fullName.startsWith(mount + "__") ? fullName.slice(mount.length + 2) : fullName;
+  const local = localToolName(fullName, mount);
   return labels && Object.hasOwn(labels, local) ? labels[local] : undefined;
 }

@@ -216,15 +216,15 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
         activity={<ChannelActivity id={id} />}
       >
         {!messages.length && <p>No visible messages yet.</p>}
-        {messages.map(({ author, text, tool, turnId, assignment, finding }, i) => {
+        {messages.map(({ author, text, tool, turnId, assignment, recordLink }, i) => {
           if (assignment) return <details className={styles.assignment} data-turn={turnId} key={i}>
             <summary>{assignment.name} · {assignment.answer ? "View exchange" : assignment.state}</summary>
             <strong>Assignment</strong><p>{assignment.question}</p>
             {assignment.answer && <><strong>Response</strong><p>{assignment.answer}</p></>}
           </details>;
-          if (finding) {
-            const href = collectionLink([agent], agent.id, finding.resource, finding.record);
-            return href ? <Link className="result-link" href={href} data-turn={turnId} key={i}>{finding.label}</Link> : null;
+          if (recordLink) {
+            const href = collectionLink([agent], agent.id, recordLink.resource, recordLink.record);
+            return href ? <Link className="result-link" href={href} data-turn={turnId} key={i}>{recordLink.label}</Link> : null;
           }
           if (tool) {
             const failed = tool.state === "failed" || tool.state === "rejected" || tool.state === "blocked";

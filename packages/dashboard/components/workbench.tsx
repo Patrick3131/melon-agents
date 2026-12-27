@@ -18,7 +18,7 @@ import { RunDetail } from "./runs/run-detail";
 import { CollectionPage } from "./workspace/collection-page";
 import { Teams } from "./workspace/teams";
 import { Navigation, type FinderMode } from "./navigation/navigation";
-import { canChat, chatHref } from "../lib/directory";
+import { canChat, chatHref, conversationChoices } from "../lib/directory";
 
 export default function Workbench(props: Parameters<typeof Workspace>[0]) {
   const [client] = useState(createChatClient);
@@ -61,8 +61,7 @@ function Workspace({
     : <ChatLoading>Opening dashboard…</ChatLoading>;
   const defs = agent ? agents.map(d => d.id === agent.id ? agent : d) : agents;
   const jobs = agents.filter(d => !canChat(d) && !d.channelOnly);
-  const choices = defs.filter(d => canChat(d) || d.channelOnly);
-  const chat = choices.filter(canChat);
+  const chat = defs.filter(canChat);
   const schedules = agents.filter(d => d.scheduling || d.workspaceSchedules);
   const start = <>
     {!!schedules.length && <Button asChild><Link href="/schedules"><CalendarClock size={15} aria-hidden /> Schedules</Link></Button>}
@@ -86,7 +85,7 @@ function Workspace({
     if (section === "agents" && agent) return <Definitions defs={defs} selected={selected}
       action={canChat(agent) ? <Button variant="primary" asChild><Link href={chatHref(agent)}>New chat</Link></Button>
         : agent.channelOnly ? <Button asChild><Link href={chatHref(agent)}>View chats</Link></Button> : <Launch defs={[agent]} />} />;
-    if (selected && (section === "chat" || section === "s")) return <Conversation choices={choices} query={query}
+    if (selected && (section === "chat" || section === "s")) return <Conversation choices={conversationChoices(defs, section)} query={query}
       id={section === "s" ? selected : undefined} initial={section === "chat" ? selected : undefined} title={title} views={views} />;
     return <ActivityFeed agents={defs} start={start} />;
   }

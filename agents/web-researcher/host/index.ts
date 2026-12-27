@@ -7,9 +7,5 @@ export const installation: Installation = {
   conversations: {
     dashboardChat: true,
     assignment,
-    // The host registers dashboard conversations itself. No external channels.
-    identify: () => undefined,
-    describe: () => undefined,
-    participantText: text => text,
   },
 };

@@ -29,8 +29,8 @@ export default defineHook({
         )
           return;
         const matches = installations.flatMap(({ agent, conversations }) => {
-          const address = conversations?.identify(ctx.session);
-          return address && conversations?.describe(address)
+          const address = conversations?.identify?.(ctx.session);
+          return address && conversations?.describe?.(address)
             ? [{ agent: agent.definition.id, address }]
             : [];
         });

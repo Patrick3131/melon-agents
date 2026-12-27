@@ -68,8 +68,8 @@
   .actions:has(select) [role=status] { margin-right: auto; }
 }
 
-.finding { background: var(--card); overflow-wrap: anywhere; }
-.finding + .finding { border-top: 1px solid var(--border); }
+.record { background: var(--card); overflow-wrap: anywhere; }
+.record + .record { border-top: 1px solid var(--border); }
 .title {
   display: grid;
   align-items: center;

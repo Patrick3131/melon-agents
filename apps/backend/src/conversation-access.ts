@@ -15,7 +15,7 @@ export async function admitted(channel: Installation["conversations"], id: unkno
 
 // Only called with the result of a successful, owner-checked Eve A2A dispatch.
 // The dashboard independently checks the person opening the link.
-export async function studioTurnUrl(
+export async function dashboardTurnUrl(
   entry: Installation,
   task: { contextId: string; id: string },
   requestSignal: AbortSignal,
@@ -23,12 +23,25 @@ export async function studioTurnUrl(
   const origin = dashboardOrigin();
   if (!origin || !entry.delegation || !task.contextId || requestSignal.aborted) return;
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(1500)]);
+  // A slow store or custom authorizer must never stall an MCP command.
+  return Promise.race([
+    lookupTurn(entry, task, origin, signal),
+    new Promise<undefined>(done => signal.addEventListener("abort", () => done(undefined), { once: true })),
+  ]);
+}
+
+async function lookupTurn(
+  entry: Installation,
+  task: { contextId: string; id: string },
+  origin: string,
+  signal: AbortSignal,
+) {
   try {
     const [row] = await sql(
       "SELECT id FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2 AND address IN ('MCP','A2A')",
       [entry.agent.definition.id, task.contextId],
     );
-    if (!row || !await admitted(entry.conversations, task.contextId, signal)) return;
+    if (!row || !await admitted(entry.conversations, task.contextId, signal) || signal.aborted) return;
     for await (const event of sessions.attach(task.contextId).stream({ follow: false, signal })) {
       if (event.type !== "delivery.consumed") continue;
       // Eve 1.20/1.21 keys A2A tasks by session and delivery. Match the actual

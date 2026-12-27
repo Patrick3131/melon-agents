@@ -20,7 +20,7 @@ export function slackConversations(
     dms?: boolean | "only";
   },
   mount: string,
-): NonNullable<Installation["conversations"]> {
+) {
   return {
     identify(session) {
       const caller = session.auth.current;
@@ -65,7 +65,7 @@ export function slackConversations(
         .exec(text)?.[1]
         ?.replace(/^<@[A-Z0-9]+>\s*/, "");
     },
-  };
+  } satisfies NonNullable<Installation["conversations"]>;
 }
 
 export function ownerReportAddress(team: string, dm: string, user: string) {

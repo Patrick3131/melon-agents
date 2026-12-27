@@ -98,7 +98,7 @@ export async function acceptWake(request: Request, attach: (id: string) => Sessi
   const [row] = await sql("SELECT * FROM melon_channel_sessions WHERE id=$1 AND agent=$2", [conversation, agent]);
   const address = String(row?.address);
   if (!row || !eligibleAddress(address, team, user, dm) ||
-      !(address === "dashboard" ? channel.dashboardChat : channel.describe(address))) return skip("access");
+      !(address === "dashboard" ? channel.dashboardChat : channel.describe?.(address))) return skip("access");
   const [previous] = await sql("SELECT delivery FROM melon_schedule_sessions WHERE agent=$1 AND occurrence=$2 AND conversation=$3",
     [agent, occurrence, conversation]);
   if (previous) return Response.json({ deliveryId: previous.delivery });

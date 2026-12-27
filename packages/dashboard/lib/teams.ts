@@ -22,7 +22,7 @@ export function teamMarkdown(name: string, agents: Definition[]) {
     const tools = new Set((agent.capabilities ?? []).map(t => t.service || t.label || t.name.replaceAll("_", " ")));
     const services = agent.behaviors?.filter(b => b.kind === "integration").map(b => b.name) ?? [];
     lines.push("", "## " + agent.name, agent.description);
-    if (agent.dashboardChat || agent.conversation) lines.push("Ask directly in Studio.");
+    if (agent.dashboardChat || agent.conversation) lines.push("Ask directly in the dashboard.");
     else if (agent.channelOnly) lines.push("Reach via " + agent.channelOnly.channel + ".");
     for (const role of agent.roles ?? []) {
       if (role.kind !== "delegate") continue;

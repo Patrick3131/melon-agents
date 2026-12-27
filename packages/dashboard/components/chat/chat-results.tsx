@@ -1,36 +1,14 @@
-import Link from "next/link";
-import { Finding, resultsPath } from "./result-item";
+import { RecordDetail, resultsPath } from "./result-item";
+import { isDate, ResultRow } from "./result-row";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChatLoading } from "./chat-loading";
-import type { ResultCell, ResultColumn, ResultTable, WorkspaceResource } from "@melon/agent-contract";
+import type { ResultColumn, ResultTable, WorkspaceResource } from "@melon/agent-contract";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { downloadCsv, resultUrl } from "../../lib/results-csv";
+import { downloadCsv } from "../../lib/results-csv";
 import { dateRanges, dateWindow } from "../../lib/result-dates";
 import styles from "./chat-results.module.css";
-
-
-function label(cell: ResultCell) {
-  return cell && typeof cell === "object" ? cell.label : String(cell ?? "");
-}
-
-const shortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-
-const isDate = (column: ResultColumn) => column.type === "datetime" || column.type === "date";
-function timestamp(value: string) {
-  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T00:00:00" : value);
-}
-
-function display(cell: ResultCell, column: ResultColumn) {
-  if (isDate(column) && typeof cell === "string" && Number.isFinite(timestamp(cell))) {
-    const time = new Date(timestamp(cell));
-    return <time dateTime={cell} title={column.type === "date" ? column.help : time.toLocaleString()}>{shortDate.format(time)}</time>;
-  }
-  const href = resultUrl(cell);
-  if (href) return <a href={href} target="_blank" rel="noopener noreferrer">{label(cell)}</a>;
-  return label(cell) || "—";
-}
 
 type ViewState = {
   query: string; page: number; filter: string; expanded?: string; ask?: string; top?: number;
@@ -173,7 +151,7 @@ export function ChatResults({ agent, target, resource, href, draft }: {
         <p role="status">{target !== undefined ? "Item unavailable." : filter || needle ? "No matches. Change your search or filters." : "Nothing here yet."}</p> :
         <div ref={scroll} className={styles.scroll} onScroll={event => { top.current = event.currentTarget.scrollTop; }}>
           {table.items && target !== undefined ? table.items.map(item => (
-            <Finding key={item.id} agent={agent} table={table} item={item} open={expanded === item.id}
+            <RecordDetail key={item.id} agent={agent} table={table} item={item} open={expanded === item.id}
               asking={ask === item.id} href={itemHref}
               onAsk={() => update({ ...view, expanded: item.id, ask: ask === item.id ? undefined : item.id })}
               toggle={() => update({ ...view, expanded: expanded === item.id ? undefined : item.id, ask: undefined })} />
@@ -188,12 +166,7 @@ export function ChatResults({ agent, target, resource, href, draft }: {
               </th>;
             })}</tr></thead>
             <tbody>{table.rows.map((row, i) =>
-              <tr key={table.items?.[i]?.id ?? i}>{row.map((cell, j) => <td key={j}>
-                {j === 0 && table.items?.[i] ?
-                  <Link prefetch={false} href={href + "&" + new URLSearchParams({ record: table.items[i].id })}>
-                    {table.items[i].title}
-                  </Link> : display(cell, table.columns[j])}
-              </td>)}</tr>
+              <ResultRow key={table.items?.[i]?.id ?? i} row={row} columns={table.columns} item={table.items?.[i]} href={href} />
             )}</tbody>
           </table>}
         </div>}

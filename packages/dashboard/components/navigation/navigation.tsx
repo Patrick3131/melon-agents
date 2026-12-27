@@ -52,7 +52,8 @@ export function Navigation({ agents, title, section, selected, current, mode, fi
   const active = section === "teams" && selected ? "team/" + selected : section === "collections" ? "collection/" + selected : current && "agent/" + current.id;
   const allowed = pins.filter(pin => items.some(item => item.key === pin));
   const teams = items.filter(item => item.kind === "team");
-  const visible = shortcuts(items.filter(item => allowed.includes(item.key) || recent.includes(item.key)), allowed, recent, limit);
+  // Teams already has a permanent link. Suggest individual agents and collections.
+  const visible = shortcuts(items.filter(item => item.kind !== "team" || allowed.includes(item.key) || recent.includes(item.key)), allowed, recent, limit);
   const recipient = agents.find(agent => agent.id === draft?.agent);
   const location = draft && new URL(draft.href, "https://local.invalid");
   const collection = location?.pathname.startsWith("/collections/") && items.some(item =>

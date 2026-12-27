@@ -14,7 +14,7 @@ function readable(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? "";
 }
 
-function ResearchTurn({
+function AgentTurn({
   child,
   agents,
   runsHref,
@@ -119,7 +119,7 @@ export function ChatCall({
         <div>
           {childrenSent.length ? (
             childrenSent.map((child) => (
-              <ResearchTurn
+              <AgentTurn
                 key={child.sessionId}
                 child={child}
                 agents={agents}

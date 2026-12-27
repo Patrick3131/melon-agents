@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findingDraftKey, recordFromHash, chatPath, chatTitle, recentTime } from "../lib/chat-navigation";
+import { recordDraftKey, recordFromHash, chatPath, chatTitle, recentTime, writableConversations } from "../lib/chat-navigation";
 
 test("sidebar displays readable previews even when the opening message is truncated", () => {
   assert.equal(chatTitle("Review @**[@demo](https://example.org/demo)**\n tomorrow"), "Review @demo tomorrow");
@@ -9,7 +9,7 @@ test("sidebar displays readable previews even when the opening message is trunca
   assert.equal(chatTitle("<https://example.org|Example>"), "Example");
 });
 
-test("linked finding previews omit the ID in the header and flattened sidebar", () => {
+test("linked record previews omit the ID in the header and flattened sidebar", () => {
   const title = "Review the interview";
   const linked = title + "\n\nShared work ID: " + crypto.randomUUID();
   assert.equal(chatTitle(linked), title);
@@ -36,9 +36,21 @@ test("record links accept an opaque ID and reject appended instructions", () => 
   assert.equal(recordFromHash("#conversation/record/" + id + "\nextra"), undefined);
 });
 
-test("a private finding draft cannot follow the operator to a different recipient or session", () => {
-  const initial = findingDraftKey("monitor", "episodes", "item", "editor", "");
-  assert.notEqual(initial, findingDraftKey("monitor", "episodes", "item", "author", ""));
-  assert.notEqual(initial, findingDraftKey("monitor", "episodes", "item", "editor", "thread"));
-  assert.notEqual(findingDraftKey("a", "x:y", "b", "c", ""), findingDraftKey("a", "x", "y:b", "c", ""));
+test("a private record draft cannot follow the operator to a different recipient or session", () => {
+  const initial = recordDraftKey("monitor", "episodes", "item", "editor", "");
+  assert.notEqual(initial, recordDraftKey("monitor", "episodes", "item", "author", ""));
+  assert.notEqual(initial, recordDraftKey("monitor", "episodes", "item", "editor", "thread"));
+  assert.notEqual(recordDraftKey("a", "x:y", "b", "c", ""), recordDraftKey("a", "x", "y:b", "c", ""));
+});
+
+test("a record can only continue writable conversations of the selected recipient", () => {
+  const contributor = { agent: "editor", name: "Editor", date: "2026-03-01", conversationId: "chat", readOnly: false };
+  const item = { id: "episode", title: "Guest", contributors: [
+    contributor,
+    { ...contributor, conversationId: "external", readOnly: true },
+    { ...contributor, conversationId: "other-chat", agent: "writer" },
+  ] };
+  assert.deepEqual([...writableConversations(item, "editor").keys()], ["chat"]);
+  contributor.readOnly = true;
+  assert.equal(writableConversations(item, "editor").has("chat"), false);
 });

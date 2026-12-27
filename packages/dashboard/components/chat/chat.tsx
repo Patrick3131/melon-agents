@@ -256,7 +256,7 @@ function EveChat(props: Options) {
 
 export function ChatSurface({
   sessionId,
-  title = "Projects",
+  title = "Melon Agents",
   recipient,
   recipients = [],
   sessionBase = "/s",

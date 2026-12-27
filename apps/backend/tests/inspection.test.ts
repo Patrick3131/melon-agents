@@ -93,9 +93,6 @@ test("failed calls expose actionable diagnostics without raw provider data", asy
 
 test("delegated calls show the authorized question while running and the reply once settled", () => {
   const channel = {
-    identify: () => undefined,
-    describe: () => undefined,
-    participantText: () => undefined,
     assignment: (_name: string, question: string, answer: unknown) => ({
       question, answer: typeof answer === "string" ? answer : undefined,
     }),
@@ -112,9 +109,6 @@ test("delegated calls show the authorized question while running and the reply o
 
 test("local tool activity includes supplied crawl scripts and keeps delegation routing private", () => {
   const channel = {
-    identify: () => undefined,
-    describe: () => undefined,
-    participantText: () => undefined,
     assignment,
   };
   const pending = toolDetails("web_researcher", { message: "Review this site", taskId: "private" }, undefined, channel, "agent");
@@ -154,9 +148,6 @@ test("crawl previews retain supplied options, including nested false and zero va
 
 test("running calls show supplied parameters without registering tools or fields", () => {
   const channel = {
-    identify: () => undefined,
-    describe: () => undefined,
-    participantText: () => undefined,
   };
   const input = { action: "set", profiles: ["https://www.linkedin.com/company/example"] };
   const manage = toolDetails("manage", input, undefined, channel);

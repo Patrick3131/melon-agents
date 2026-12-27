@@ -1,5 +1,5 @@
 import { activityPayload, coordinatorLabel, delegatedTurns, sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
-import { toolLabel } from "@melon/agent-runtime/inspection";
+import { localToolName, toolLabel } from "@melon/agent-runtime/inspection";
 import { sessions } from "eve/server";
 import { conversationOf, type SessionStreamEvent } from "eve/client";
 import {
@@ -42,6 +42,17 @@ export async function readSession(id: string, signal: AbortSignal) {
   if (!events.length) return;
   const { view, messages } = conversationOf(events);
   return { view, messages, compactions };
+}
+
+/** Read the latest completed local call in a session supplied by the owning extension. */
+export function lastToolOutput(mount: string, name: string) {
+  return async (id: string, signal: AbortSignal) => {
+    const snapshot = await readSession(id, signal);
+    if (!snapshot) return;
+    const call = calls(snapshot.view, { kind: "tool" }).findLast(c =>
+      c.state === "completed" && localToolName(c.name, mount) === name);
+    return call?.outputRef?.withheld ? undefined : call?.output;
+  };
 }
 
 type Snapshot = NonNullable<Awaited<ReturnType<typeof readSession>>>;
@@ -88,7 +99,7 @@ export function toolDetails(
 function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
   const visible = calls(view).filter(visibleTool);
   const tools = visible.map((c) => {
-    const name = c.name.split("__").at(-1)!;
+    const name = localToolName(c.name, channel.mount);
     const { input, output } = activityPayload(c);
     const details = toolDetails(name, input, output, channel, c.kind);
     return {
@@ -170,7 +181,7 @@ export async function inspectActivity(
           if (seen.has(child.sessionId)) continue;
           seen.add(child.sessionId);
           if (seen.size > 33) { omitted++; continue; }
-          next.push({ id: child.sessionId, name: child.name.split("__").at(-1)!, parent: { id, name, view } });
+          next.push({ id: child.sessionId, name: localToolName(child.name, channel.mount), parent: { id, name, view } });
         }
       }
     }

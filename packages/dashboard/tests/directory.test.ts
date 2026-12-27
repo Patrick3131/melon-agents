@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Definition } from "@melon/agent-contract";
-import { agentLabels, chatDraft, chatHref, directory, matchDestination, shortcuts } from "../lib/directory";
+import { agentLabels, canChat, chatDraft, chatHref, conversationChoices, directory, matchDestination, shortcuts } from "../lib/directory";
 
 function definition(id: string): Definition {
   return { id, name: "Analyst", version: "1", description: "Service desk",
@@ -9,6 +9,16 @@ function definition(id: string): Definition {
     examples: ["Draft replies to support tickets"], skills: ["escalation"],
     resources: [{ id: "cases", name: "Case files", storage: "Local", audience: "Desk", actions: "Read" }] };
 }
+
+test("external transcripts can open without offering a new dashboard chat", () => {
+  const external = definition("external");
+  const channel = { ...definition("channel"), channelOnly: { channel: "Slack", examples: [] } };
+  const chat = { ...definition("chat"), dashboardChat: true };
+  const agents = [external, channel, chat];
+  assert.deepEqual(conversationChoices(agents, "s"), agents);
+  assert.deepEqual(conversationChoices(agents, "chat"), [channel, chat]);
+  assert.deepEqual(agents.filter(canChat), [chat]);
+});
 
 test("search matches published tasks and groups while retaining separate IDs and private collections", () => {
   const items = directory([definition("east"), definition("west")]);

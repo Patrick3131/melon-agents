@@ -8,6 +8,34 @@ import { mcpService } from "@melon/agent-runtime/mcp-service";
 import { callPeer } from "@melon/agent-runtime/peer-client";
 import type { Query } from "@melon/agent-runtime/host";
 
+test("an extension can read only its own latest completed action, respecting withheld results", async t => {
+  const { sessions } = await import("eve/server");
+  const { lastToolOutput } = await import("../../apps/backend/src/inspection");
+  const events: { type: string; data: object }[] = [];
+  function record(name: string, output: string, withheld = false) {
+    const callId = "call-" + events.length;
+    events.push(
+      { type: "call.requested", data: { callId, owner: { turnId: "t" }, capability: { kind: "tool", name } } },
+      { type: "call.settled", data: { callId, outcome: "completed", output, outputRef: withheld ? { withheld } : undefined } },
+    );
+  }
+  t.mock.method(sessions, "attach", () => ({
+    async *stream() {
+      for (const [line, event] of events.entries())
+        yield { ...event, meta: { position: { line, index: 0 }, at: "2026-12-01T10:00:00Z", endOfLine: true } };
+    },
+  }));
+  const read = lastToolOutput("shelf", "save");
+  const signal = new AbortController().signal;
+  record("save", "first");
+  record("shelf__save", "second");
+  record("shelf__service__save", "remote");
+  record("other__save", "other");
+  assert.equal(await read("own-session", signal), "second");
+  record("shelf__save", "private", true);
+  assert.equal(await read("own-session", signal), undefined);
+});
+
 test("discovery separates missing, ambiguous and connected grants with no permitted actions", async t => {
   const temp = mkdtempSync(join(tmpdir(), "service-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));

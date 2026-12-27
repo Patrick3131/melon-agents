@@ -6,7 +6,7 @@ import { saveReturnDraft } from "../../lib/draft-return";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { resultUrl } from "../../lib/results-csv";
-import { findingDraftKey } from "../../lib/chat-navigation";
+import { recordDraftKey, writableConversations } from "../../lib/chat-navigation";
 import { ChatComposer } from "./chat-composer";
 import s from "./chat-results.module.css";
 
@@ -33,7 +33,7 @@ function FollowUp({ agent, table, item, href }: { agent: string; table: ResultTa
   });
   const [recipient, choose] = useState(initial.recipient);
   const [resume, setResume] = useState(initial.resume);
-  const draftKey = findingDraftKey(agent, table.id, item.id, recipient, resume);
+  const draftKey = recordDraftKey(agent, table.id, item.id, recipient, resume);
   const referenceKey = draftKey + ":reference";
   const [detachments, remember] = useState<Record<string, boolean>>({});
   const attach = !(detachments[referenceKey] ?? (sessionStorage.getItem(referenceKey) === "off"));
@@ -48,8 +48,8 @@ function FollowUp({ agent, table, item, href }: { agent: string; table: ResultTa
   const [pending, setPending] = useState(false);
   const retry = useRef<{ request: string; key: string } | null>(null);
   const to = recipients.find(r => r.id === recipient);
-  const chats = new Map(item.contributors.flatMap(c =>
-    c.agent === recipient && c.conversationId ? [[c.conversationId, c.date] as const] : []));
+  const chats = writableConversations(item, recipient);
+  const newChat = attach ? "New linked chat" : "New chat";
   const available = !!to && (!resume || chats.has(resume));
   return <section ref={composer} className={s.question} aria-label={"Ask about " + item.title}
     onChange={event => {
@@ -68,14 +68,14 @@ function FollowUp({ agent, table, item, href }: { agent: string; table: ResultTa
           {recipients.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
       </label>
-      <label>Conversation
+      {chats.size || resume ? <label>Conversation
         <select value={resume} onChange={event => setResume(event.target.value)}>
-          <option value="">{attach ? "New linked chat" : "New chat"}</option>
+          <option value="">{newChat}</option>
           {resume && !chats.has(resume) && <option value={resume}>Chat unavailable</option>}
           {[...chats].map(([id, date]) =>
             <option key={id} value={id}>Continue · {new Date(date).toLocaleString()} · {id.slice(-6)}</option>)}
         </select>
-      </label>
+      </label> : <span>{newChat}</span>}
       <label><input type="checkbox" checked={attach} onChange={e => {
         sessionStorage.setItem(referenceKey, e.target.checked ? "on" : "off");
         remember({ ...detachments, [referenceKey]: !e.target.checked });
@@ -92,8 +92,8 @@ function FollowUp({ agent, table, item, href }: { agent: string; table: ResultTa
           const latest = tables.find(t => t.id === table.id);
           const current = latest?.items?.find(i => i.id === item.id);
           if (!current || !latest?.recipients?.some(r => r.id === recipient) ||
-              (resume && !current.contributors.some(c => c.agent === recipient && c.conversationId === resume)))
-            throw new Error("The finding or destination is no longer available. Refresh results and try again.");
+              (resume && !writableConversations(current, recipient).has(resume)))
+            throw new Error("The record or destination is no longer available. Refresh results and try again.");
           const message = attach ? text + "\n\n" + latest.name + " ID: " + current.id : text;
           const path = resume ? "/" + encodeURIComponent(resume) + "?action=send" : "?agent=" + encodeURIComponent(recipient);
           const request = JSON.stringify([path, message]);
@@ -117,31 +117,38 @@ function FollowUp({ agent, table, item, href }: { agent: string; table: ResultTa
   </section>;
 }
 
-export function Finding({ item, table, agent, open, toggle, asking, onAsk, href }: {
+function sourceHref(conversationId: string, turnId?: string) {
+  return "/s/" + encodeURIComponent(conversationId) + (turnId ? "#turn-" + encodeURIComponent(turnId) : "");
+}
+
+function SourceLinks({ item }: { item: ResultItem }) {
+  const links = new Map<string, string>();
+  for (const c of item.contributors) {
+    if (c.conversationId) links.set(sourceHref(c.conversationId, c.turnId), c.name + " · " + new Date(c.date).toLocaleString());
+  }
+  if (!links.size) return null;
+  const sources = [...links];
+  if (sources.length === 1) return <Link prefetch={false} href={sources[0][0]} className={s.source}>Source</Link>;
+  return <details className={s.sources}>
+    <summary>{sources.length} sources</summary>
+    <div>{sources.map(([url, label]) => <Link prefetch={false} key={url} href={url}>{label}</Link>)}</div>
+  </details>;
+}
+
+export function RecordDetail({ item, table, agent, open, toggle, asking, onAsk, href }: {
   item: ResultItem; table: ResultTable; agent: string; open: boolean; toggle: () => void;
   asking: boolean; onAsk: () => void; href?: string;
 }) {
   const latest = item.contributors.at(-1);
-  const links = new Map<string, string>();
-  for (const c of item.contributors) {
-    if (!c.conversationId) continue;
-    const url = "/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "");
-    links.set(url, c.name + " · " + new Date(c.date).toLocaleString());
-  }
-  const sources = [...links];
   const resume = typeof window !== "undefined" && sessionStorage.getItem(questionKey(agent, table.id, item.id));
-  return <article className={s.finding}>
+  return <article className={s.record}>
     <div className={s.row}>
       <button className={s.title} type="button" onClick={toggle} aria-expanded={open}>
         <ChevronRight size={16} aria-hidden />
         <span>{item.title}{item.subtitle && <small>{item.subtitle}</small>}</span>
         {latest && <small>{latest.name} · <time dateTime={latest.date}>{new Date(latest.date).toLocaleDateString()}</time></small>}
       </button>
-      {sources.length === 1 && <Link prefetch={false} href={sources[0][0]} className={s.source}>Source</Link>}
-      {sources.length > 1 && <details className={s.sources}>
-        <summary>{sources.length} sources</summary>
-        <div>{sources.map(([url, label]) => <Link prefetch={false} key={url} href={url}>{label}</Link>)}</div>
-      </details>}
+      {!open && <SourceLinks item={item} />}
       {!!table.recipients?.length && <button className={s.ask} type="button" aria-expanded={asking} onClick={onAsk}>
         <MessageSquarePlus size={15} aria-hidden/> {asking ? "Close" : resume ? "Resume" : "Ask"}
       </button>}
@@ -151,7 +158,7 @@ export function Finding({ item, table, agent, open, toggle, asking, onAsk, href 
       {item.contributors.map((c, i) => <div key={i} className={s.contribution}>
         <strong>{c.name}</strong> · <time dateTime={c.date}>{new Date(c.date).toLocaleString()}</time>
         {c.conversationId && <> · <Link prefetch={false}
-          href={"/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "")}>Open conversation</Link></>}
+          href={sourceHref(c.conversationId, c.turnId)}>Open conversation</Link></>}
         {c.note && <p>{c.note}</p>}
       </div>)}
       {!!item.details?.length && <dl>{item.details.map(({ label, value }, i) => {

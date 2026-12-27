@@ -12,7 +12,7 @@ function install(id: string): Installation {
         groups: ["North", "South"], agentIds: ["shipping"], examples: ["Find a parcel"],
         skills: ["lookup"], roles: [{
           id: "staff", kind: "delegate", name: "Staff", description: "Inspect orders",
-          activation: "As needed", systemInstructions: "profile-only instructions",
+          activation: "As needed", skills: ["parcel-triage"], systemInstructions: "profile-only instructions",
         }],
         conversation: { field: "prompt", placeholder: "Ask" },
         example: { prompt: "profile-only input" }, inputSchema: { name: "profile-only schema" }, outputSchema: {},
@@ -63,6 +63,7 @@ test("summary uses published search metadata and live grants without opening pri
   assert.deepEqual(summary.agentIds, ["shipping"]);
   assert.deepEqual(summary.skills, ["lookup", "receiving"]);
   assert.equal(summary.roles?.[0].name, "Staff");
+  assert.deepEqual(summary.roles?.[0].skills, ["parcel-triage"]);
   assert.deepEqual(summary.resources?.map(r => r.name), ["Local list", "Local files"]);
   assert.doesNotMatch(JSON.stringify(summaries), /profile-only/);
   assert.equal(checks, 1);

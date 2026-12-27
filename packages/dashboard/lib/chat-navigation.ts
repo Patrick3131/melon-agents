@@ -1,3 +1,5 @@
+import type { ResultItem } from "@melon/agent-contract";
+
 export function chatTitle(text: string) {
   // Linked messages end in a collection reference. Rail subjects may have already
   // collapsed the line break or truncated the UUID. Never change the message.
@@ -31,7 +33,13 @@ export function recordFromHash(hash: string) {
   return /^#conversation\/record\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(hash)?.[1];
 }
 
-// Two questions on the same finding may have different audiences and source threads.
-export function findingDraftKey(agent: string, table: string, item: string, recipient: string, conversation: string) {
+// Apply the same destination check when opening a draft and immediately before sending.
+export function writableConversations(item: ResultItem, recipient: string) {
+  return new Map(item.contributors.flatMap(c =>
+    c.agent === recipient && c.conversationId && !c.readOnly ? [[c.conversationId, c.date] as const] : []));
+}
+
+// Two questions on the same record may have different audiences and source threads.
+export function recordDraftKey(agent: string, table: string, item: string, recipient: string, conversation: string) {
   return JSON.stringify(["result-draft", agent, table, item, recipient, conversation]);
 }

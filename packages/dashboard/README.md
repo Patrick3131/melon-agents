@@ -13,7 +13,7 @@ Import `@melon/dashboard/styles.css`. Add `@melon/dashboard/chat.css` for conver
 
 The full dashboard opens Activity at `/activity`. Filter by `?type=chats` or `?type=runs`. Open `/teams` to browse the directory and `/teams/<group>` for members, generated `TEAM.md`, files and tables. Link directly to `/agents/<id>`, `/chat/<id>`, `/s/<session>#turn-<id>`, `/runs/<id>`, `/schedules` or `/collections/<id>?view=<resource>&record=<item>`. Register optional groups and examples on the definition. Only an explicit shared collection joins resources across agents. Chat access, collaboration and file rights remain separate.
 
-Set `MELON_DASHBOARD_ORIGIN` on the backend to the trusted operator origin for exact-turn links in MCP responses. An unresolved turn or unavailable origin omits the link. External conversations continue through the originating client.
+Set `MELON_DASHBOARD_ORIGIN` on the backend to the trusted operator origin for exact-turn `dashboardUrl` links in MCP responses. An unresolved turn or unavailable origin omits the link. External conversations continue through the originating client. For a dashboard-only chat, set `conversations.dashboardChat` to `true`. Supply `conversations.recordLink` to link a completed local action to a record in one of the agent’s published resources.
 
 The host serves a single operator per origin. Finder uses `/api/catalog?summary=1` and loads `?agent=<id>` on demand. Only shortcut IDs and theme persist across sessions. Draft text and local searches stay in the tab. Separate operators need isolated sessions and origins. Provide an optional `dashboardTitle` alongside `agentViews` for installation branding.
 
@@ -97,9 +97,9 @@ While a turn runs, follow-ups wait locally in the open conversation. Select an i
 
 ## Shared results and workspace schedules
 
-A result provider can publish an optional audience and one item per row in the same order. Give each item a stable ID, title and chronological contributions. Resolve source conversations through the supplied dashboard resolver. Leave restricted conversation and turn IDs out. CSV contains the display columns only.
+A result provider can publish an optional audience and one item per row in the same order. Give each item a stable ID, title and chronological contributions. For each contribution, call the dashboard resolver with its agent and session. Include the returned `conversationId` and `readOnly` alongside the exact `turnId`. If access is denied, omit all three fields. CSV contains the display columns only.
 
-With recipients configured, **Ask about this** opens a draft for the last contributor. The operator can change agents, start a new linked chat, continue an accessible conversation or remove the reference. The question and selection stay together in tab storage. The dashboard re-reads the collection before sending. Only the typed message and optional collection name and item ID go to the recipient. The receiving agent needs read access to that collection.
+With recipients configured, **Ask about this** opens a draft for the last contributor. The operator can change agents, start a new linked chat, continue a writable dashboard conversation or remove the reference. External and scheduled sources open for inspection only. The question and selection stay together in tab storage. The dashboard re-reads the collection before sending. Only the typed message and optional collection name and item ID go to the recipient. The receiving agent needs read access to that collection.
 
 An installation can register a workspace schedule adapter and audience alongside an owner reminder adapter. Scope them separately. Dashboard mutations use the selected collection, name and immutable schedule ID. A run can link a contributing turn to its exact result. Runtime clocks stay in **Agent → How it works → Runtime settings**.
 

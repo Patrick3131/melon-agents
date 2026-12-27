@@ -16,6 +16,12 @@ export type Destination = {
 };
 
 export const canChat = (agent: Definition) => Boolean(agent.dashboardChat || agent.conversation);
+
+// An authorized transcript can belong to an agent that only accepts external requests.
+export function conversationChoices(agents: Definition[], section: "s" | "chat") {
+  return section === "s" ? agents : agents.filter(agent => canChat(agent) || agent.channelOnly);
+}
+
 export function chatHref(agent: Definition, hint?: Pick<Hint, "role" | "skill">) {
   const query = new URLSearchParams();
   if (hint?.role) query.set("role", hint.role);
