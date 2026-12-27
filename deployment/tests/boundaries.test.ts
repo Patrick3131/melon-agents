@@ -5,7 +5,7 @@ import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { stageApp } from "../../apps/backend/scripts/stage";
+import { shareRegistry, stageApp } from "../../apps/backend/scripts/stage";
 import { installations } from "../../apps/backend/src/installation";
 import { agentViews } from "../agent-views.config";
 
@@ -49,6 +49,19 @@ test("portable packages only depend on platform modules, even outside the instal
         assert.doesNotMatch(target, /(?:^|\/)melon-studio(?:\/|$)/, file);
       }
     }
+  }
+});
+
+test("a shared build registry still loads the selected deployment", async () => {
+  const app = mkdtempSync(join(root, "deployment/.eve-host-"));
+  try {
+    stageApp(join(root, "apps/backend"), app, installations);
+    shareRegistry(app);
+    const staged = await import(join(app, "src/registry.mjs"));
+    const deployment = await import("../agents.config");
+    assert.equal(staged.install, deployment.install);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
   }
 });
 

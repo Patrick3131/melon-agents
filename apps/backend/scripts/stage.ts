@@ -1,4 +1,4 @@
-import { constants, copyFileSync, cpSync, existsSync, globSync, mkdirSync } from "node:fs";
+import { constants, copyFileSync, cpSync, existsSync, globSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Installation } from "@melon/agent-runtime/host";
@@ -25,4 +25,16 @@ export function stageApp(root: string, app: string, entries: Installation[]) {
       throw Error("Missing Eve extension mount for " + agent.definition.id);
     for (const file of globSync("**/*.ts", { cwd: overlay })) stage(join(overlay, file), file);
   }
+}
+
+// Eve inlines relative imports for every tool. A package import lets Eve
+// share this build's registry until Nitro bundles the final server. Leave
+// the original beside its entry point so relative imports keep resolving.
+export function shareRegistry(app: string) {
+  const registry = join(app, "src/registry.mjs");
+  const shared = join(app, "node_modules/@melon/registry");
+  mkdirSync(shared, { recursive: true });
+  renameSync(registry, join(app, "src/installation-registry.mjs"));
+  writeFileSync(join(shared, "index.mjs"), 'export { install } from "../../../src/installation-registry.mjs";\n');
+  writeFileSync(registry, 'export { install } from "@melon/registry/index.mjs";\n');
 }

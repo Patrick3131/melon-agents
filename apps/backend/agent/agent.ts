@@ -20,6 +20,8 @@ export default defineAgent({
   // Local Eve evals otherwise try to parse the native zstd binary as JavaScript.
   build: { externalDependencies: [...new Set([
     "@mongodb-js/zstd",
+    // Share the scheduler parser and its time-zone library across extension mounts.
+    "cron-parser",
     ...installations.flatMap(entry => entry.build?.externalDependencies ?? []),
   ])] },
   experimental: {
