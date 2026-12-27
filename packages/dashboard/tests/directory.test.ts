@@ -112,6 +112,8 @@ test("a named specialist ranks above folders and broad skill matches collapse by
     roles: [{ id: "writer", kind: "delegate", name: "Outreach Specialist", description: "Draft replies",
       activation: "As needed", skills: ["outreach-writing", "proposal-writing", "outreach-analysis"] }] };
   const find = (q: string) => directory([agent]).flatMap(d => matchDestination(d,q)).sort((a,b) => b.score - a.score);
+  assert.equal(find("outreach")[0].href, "/agents/east#role/writer");
+  assert.equal(find("outreach").filter(row => row.hint?.skill).length, 0);
   assert.equal(find("outreach specialist")[0].href, "/agents/east#role/writer");
   assert.deepEqual(find("writing specialist").map(r => r.href), ["/agents/east#role/writer"]);
   assert.equal(find("outreach writing")[0].hint?.skill, "outreach-writing");

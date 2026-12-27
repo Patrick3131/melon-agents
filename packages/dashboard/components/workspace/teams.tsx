@@ -36,6 +36,7 @@ function Member({ team, members, agents }: { team: string; members: Definition[]
   useEffect(() => {
     if (id) setBranches(prev => ({ ...prev, [id]: true }));
   }, [id, role]);
+  const roles = members.flatMap(agent => agent.roles?.filter(r => r.kind === "delegate") ?? []);
   const list = <TeamList label="Members" current={specialist ? specialist.name + " · " + lead?.name : lead?.name}>
     {members.map(agent => {
       const current = agent.id === id;
@@ -57,7 +58,10 @@ function Member({ team, members, agents }: { team: string; members: Definition[]
             const active = current && role === child.id;
             const target = teamLink(team, "members", { agent: agent.id, role: child.id });
             return <div key={child.id}>
-              <Link href={target} prefetch={false} aria-current={active ? "page" : undefined}>{child.name}</Link>
+              <Link href={target} prefetch={false} aria-current={active ? "page" : undefined}
+                aria-label={roles.some(r => r !== child && r.name === child.name) ? child.name + " · " + name : undefined}>
+                {child.name}
+              </Link>
               {active && <Pin href={target} kind="agent" label={child.name + " · " + name}/>}
             </div>;
           })}
@@ -87,14 +91,18 @@ export function Teams({ agents, selected, title, views }: {
   const [mount, attach] = useState<HTMLSpanElement | null>(null);
   const [SelectedIcon] = sections[tab];
   if (!members.length) return <p role="status">{selected ? "Team unavailable." : "No teams available."} <Link href="/agents">Browse agents</Link></p>;
-  return <section className={s.space} aria-label={team}>
-    <nav className={s.tabs} aria-label={team + " workspace"} onKeyDown={event => {
-      const links = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("a,button")).filter(el => el.offsetWidth);
+  return <section className={s.space} aria-label={team} onKeyDown={event => {
+      // The active mobile button is portalled from the panel, so handle its
+      // arrow keys at the common React ancestor of the panel and tab links.
+      const bar = (event.target as Element).closest("nav");
+      if (!bar?.classList.contains(s.tabs)) return;
+      const links = Array.from(bar.querySelectorAll<HTMLElement>("a,button")).filter(el => el.offsetWidth);
       const i = links.indexOf((event.target as Element).closest<HTMLElement>("a,button")!);
       const next = event.key === "ArrowRight" ? (i + 1) % links.length : event.key === "ArrowLeft" ?
         (i + links.length - 1) % links.length : event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : -1;
       if (next >= 0) { event.preventDefault(); links[next].focus(); }
     }}>
+    <nav className={s.tabs} aria-label={team + " workspace"}>
       {teamTabs.map(key => {
         const [Icon, label] = sections[key];
         const current = tab === key;

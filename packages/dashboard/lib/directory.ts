@@ -156,17 +156,17 @@ export function matchDestination(item: Destination, input: string, mode: "browse
   const main = title + " " + words(item.purpose);
   const match = (text: string) => terms.filter(word => text.includes(word)).length;
   // A named destination should beat incidental text on a parent, skill or folder.
-  const rank = (name: string) => {
+  const rank = (name: string, person = false) => {
     const label = words(name);
     if (!terms.length) return 0;
-    if (label === terms.join(" ")) return 4;
-    return match(label) === terms.length ? 3 : 0;
+    if (label === terms.join(" ")) return 5;
+    return match(label) === terms.length ? (person ? 4 : 3) : 0;
   };
   const primary = match(title) * 3 + match(main);
   const weight = 6 * terms.length + 2;
   const results: { item: Destination; score: number; href: string; hint?: Hint }[] = [];
   if (match(main) === terms.length)
-    results.push({ item, score: weight * rank(item.name) + primary + match(words(item.name)), href: item.href });
+    results.push({ item, score: weight * rank(item.name, !!item.agent) + primary + match(words(item.name)), href: item.href });
   if (!terms.length) return results;
   for (const hint of item.hints) {
     const role = item.agent?.roles?.find(r => r.id === hint.role);
@@ -176,7 +176,8 @@ export function matchDestination(item: Destination, input: string, mode: "browse
     const skill = hint.skill ? (role ? "/skills/" + encodeURIComponent(hint.skill) : "#skills") : "";
     const href = hint.href ?? item.href + hash + skill;
     const label = hint.skill ?? role?.name ?? "";
-    const score = weight * rank(label) + primary + match(value) + (hint.skill ? 1 : 0);
+    if (mode === "browse" && role?.kind === "delegate" && hint.skill && rank(role.name) && rank(label) < 5) continue;
+    const score = weight * rank(label, !!role && !hint.skill) + primary + match(value) + (hint.skill ? 1 : 0);
     const same = results.find(r => r.href === href);
     if (!same) results.push({ item, score, hint, href });
     else if (same.score < score) Object.assign(same, { score, hint });
@@ -197,7 +198,8 @@ export function matchDestination(item: Destination, input: string, mode: "browse
         if (words(skill.hint!.skill!) !== terms.join(" ")) results.splice(results.indexOf(skill), 1);
       }
     }
-    return results;
+    const namedRole = results.some(r => r.hint?.role && !r.hint.skill && r.score >= weight * 4);
+    return namedRole ? results.filter(r => !r.hint || r.hint.role || r.hint.skill) : results;
   }
   if (!results.length) return results;
   // Keep one recipient, preferring a specific match over a parent's example.
