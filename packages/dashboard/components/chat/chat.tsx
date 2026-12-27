@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { AgentMark } from "../../compact/agent-mark";
 import {
   useEffect,
@@ -432,11 +433,14 @@ export function ChatSurface({
             <div className="chat-session-title">
               <AgentMark name={recipient.name} />
               <div className="chat-identity">
-                <h1>{subject || recipient.name}</h1>
-                {subject && <small>{recipient.name}</small>}
+                <h1>{subject || (agentId ? <Link href={"/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name)}</h1>
+                {subject && <small>{agentId ? <Link href={"/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name}</small>}
               </div>
             </div>
             {turnControl}
+            {agentId && tab !== "conversation" && <button className="button secondary" onClick={() => selectTab("conversation")}>Back to chat</button>}
+            {agentId && tab === "conversation" && workspace && <button className="button secondary" onClick={() => selectTab("workspace")}>Files</button>}
+            {agentId && tab === "conversation" && hasActivity && <button className="button secondary" onClick={() => selectTab("activity")}>Run details {activityLabel}</button>}
             {accessHref && <a href={accessHref}>View access</a>}
             {started && !agentId && <a href={newSessionHref}>
               {recipient.channelOnly
@@ -444,7 +448,7 @@ export function ChatSurface({
                 : <><Plus size={16} /> New chat</>}
             </a>}
           </div>
-          <nav className="chat-tabs" aria-label="Session views">
+          {!agentId && <nav className="chat-tabs" aria-label="Session views">
             <button
               aria-pressed={tab === "conversation"}
               onClick={() => selectTab("conversation")}
@@ -468,7 +472,7 @@ export function ChatSurface({
                 <Bot size={15} aria-hidden /> Agent
               </button>
             )}
-          </nav>
+          </nav>}
           <div className="chat-content" data-view={tab === "workspace" && files ? "files" : tab}>
             {!started ? (
               <div className="chat-thread">

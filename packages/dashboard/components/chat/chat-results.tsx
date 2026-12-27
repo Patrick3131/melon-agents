@@ -1,16 +1,14 @@
 import { Finding, resultsPath } from "./result-item";
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChatLoading } from "./chat-loading";
 import type { ResultCell, ResultColumn, ResultTable, WorkspaceResource } from "@melon/agent-contract";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Table2 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useChatRead } from "./chat-queries";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../lib/api";
 import { downloadCsv, resultUrl } from "../../lib/results-csv";
 import { dateRanges, dateWindow } from "../../lib/result-dates";
 import styles from "./chat-results.module.css";
 
-const pageSize = 20;
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 function label(cell: ResultCell) {
   return cell && typeof cell === "object" ? cell.label : String(cell ?? "");
@@ -34,87 +32,117 @@ function display(cell: ResultCell, column: ResultColumn) {
 }
 
 type ViewState = {
-  query: string; page: number; filter: string; expanded: string; top: number;
-  sort: { column?: string; direction: number };
+  query: string; page: number; filter: string; expanded?: string; ask?: string; top?: number;
+  sort?: ResultTable["defaultSort"];
 };
 
-function ResultsTable({ table, children, agent, target, inChat }: {
-  table: ResultTable; children: ReactNode; agent: string; target?: string; inChat?: boolean;
+function initialState(key: string, target?: string, draft?: string): ViewState {
+  const empty = { query: "", page: 0, filter: "", expanded: target };
+  if (typeof window === "undefined") return empty;
+  try {
+    const snapshot = draft && sessionStorage.getItem(JSON.stringify([key, draft]));
+    return JSON.parse(snapshot || sessionStorage.getItem(key) || "null") ?? empty;
+  }
+  catch { return empty; }
+}
+
+export function ChatResults({ agent, target, resource, href, draft }: {
+  agent: string; resource: WorkspaceResource; target?: string; href: string; draft?: string;
 }) {
-  const key = ["result-view", agent, table.id].join(":");
-  const [saved] = useState<ViewState | undefined>(() => {
-    if (target || typeof window === "undefined") return;
-    try { return JSON.parse(sessionStorage.getItem(key) ?? "null"); } catch { return; }
+  const key = JSON.stringify(["result-view", agent, resource.id, target]);
+  const [view, update] = useState<ViewState>(() => {
+    const saved = initialState(key, target, draft);
+    return draft ? { ...saved, expanded: draft, ask: draft } : saved;
   });
-  const [expanded, expand] = useState(target ?? saved?.expanded ?? "");
-  const [query, search] = useState(saved?.query ?? "");
-  const [page, go] = useState(saved?.page ?? 0);
-  const [filter, setFilter] = useState(saved?.filter ?? "");
-  const [sort, order] = useState(saved?.sort ?? { column: table.defaultSort?.column, direction: table.defaultSort?.direction === "asc" ? 1 : -1 });
-  const sortIndex = table.columns.findIndex(c => c.id === sort.column);
-  const [range, dateId] = [filter.slice(0, filter.indexOf(":")), filter.slice(filter.indexOf(":") + 1)];
-  const index = table.columns.findIndex(c => c.id === dateId && isDate(c));
-  const [from, until] = dateWindow(range);
+  const { expanded, page, query, filter, ask } = view;
+  const [needle, search] = useState(query);
+  const [exporting, setExporting] = useState(false);
+  const [failed, setFailed] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
-  const restore = useRef(saved?.top ?? 0);
+  const top = useRef(view.top ?? 0);
+  function change(next: Partial<ViewState>) {
+    top.current = 0;
+    setFailed(false);
+    update(previous => ({ ...previous, page: 0, expanded: undefined, ask: undefined, ...next }));
+  }
   useEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = restore.current;
-    restore.current = 0;
-  }, [page, query, sort, filter]);
+    if (needle === query) return;
+    const timer = setTimeout(() => change({ query: needle }), 200);
+    return () => clearTimeout(timer);
+  }, [needle, query]);
   useEffect(() => {
-    if (target) return;
-    const element = scroll.current;
     const save = () => {
       try {
-        sessionStorage.setItem(key, JSON.stringify({
-          query, page, filter, expanded, sort, top: element?.scrollTop ?? 0,
-        }));
-      } catch { /* Storage may be disabled. Keep navigation available. */ }
+        const state = JSON.stringify({ ...view, query: needle, top: top.current });
+        sessionStorage.setItem(key, state);
+        if (ask && needle === view.query) sessionStorage.setItem(JSON.stringify([key, ask]), state);
+      }
+      catch { /* Navigation still works without storage. */ }
     };
-    // A hard reload can skip React's cleanup.
     window.addEventListener("pagehide", save);
-    return () => {
-      window.removeEventListener("pagehide", save);
-      save();
-    };
-  }, [query, page, filter, expanded, sort, key, target]);
-  const items = new Map(table.rows.map((row, i) => [row, table.items?.[i]]));
-  const needle = query.trim().toLowerCase();
-  const rows = table.rows.filter(row => {
-    if (target) return items.get(row)?.id === target;
-    if (index >= 0) {
-      const time = timestamp(label(row[index]));
-      if (!(time >= from && time < until)) return false;
-    }
-    const item = items.get(row);
-    return !needle || item?.contributors.some(c => [c.name, c.note].join(" ").toLowerCase().includes(needle)) ||
-      item?.details?.some(d => [d.label, d.value].join(" ").toLowerCase().includes(needle)) ||
-      item?.id.toLowerCase().includes(needle) || row.some(cell =>
-      label(cell).toLowerCase().includes(needle) ||
-      (cell && typeof cell === "object" && cell.href.toLowerCase().includes(needle))
-    );
+    return () => { window.removeEventListener("pagehide", save); save(); };
+  }, [view, needle, key, ask]);
+
+  const params = new URLSearchParams();
+  if (target !== undefined) params.set("record", target);
+  if (query) params.set("search", query);
+  if (view.sort) {
+    params.set("sort", view.sort.column);
+    params.set("direction", view.sort.direction);
+  }
+  if (filter) {
+    const [range, column] = filter.split(":");
+    const [from, until] = dateWindow(range);
+    params.set("date", column);
+    if (Number.isFinite(from)) params.set("from", String(from));
+    if (Number.isFinite(until)) params.set("until", String(until));
+  }
+  const exportPath = resultsPath(agent, resource.id) + (params.size ? "&" + params : "");
+  const path = exportPath + "&page=" + page;
+  const result = useQuery({
+    queryKey: ["results", agent, resource.id, path],
+    queryFn: ({ signal }) => api<ResultTable[]>(path, { signal }),
+    placeholderData: keepPreviousData,
+    staleTime: 0, gcTime: 0, refetchInterval: 30000,
+    retry: false,
   });
-  if (sortIndex >= 0) rows.sort((a, b) => {
-    const x = a[sortIndex], y = b[sortIndex];
-    if (x == null || y == null) return Number(x == null) - Number(y == null);
-    if (isDate(table.columns[sortIndex])) return sort.direction * (timestamp(label(x)) - timestamp(label(y)));
-    return sort.direction * (typeof x === "number" && typeof y === "number"
-      ? x - y : collator.compare(label(x), label(y)));
-  });
-  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
-  useEffect(() => { if (page > lastPage) go(lastPage); }, [page, lastPage]);
-  const start = Math.min(page, lastPage) * pageSize;
-  const end = Math.min(start + pageSize, rows.length);
+  const table = result.error ? undefined : result.data?.[0];
+  const pending = result.isPlaceholderData || needle !== query;
+  useEffect(() => {
+    if (scroll.current && !pending) scroll.current.scrollTop = top.current;
+  }, [pending, path, table]);
+  if (!table) return <div role="status">{result.error ?
+    <>Collection unavailable. <button className="result-link" onClick={() => void result.refetch()}>Retry</button></> :
+    result.isPending ? <ChatLoading>Opening collection…</ChatLoading> : "No results yet."}</div>;
+
+  const sort = table.columns.some(c => c.id === view.sort?.column) ? view.sort : table.defaultSort;
+  const { total, size, index } = table.page ?? { total: table.rows.length, size: table.rows.length, index: 0 };
+  const start = index * size;
+  const end = start + table.rows.length;
+  const sortBy = (column: ResultColumn) => change({ sort: {
+    column: column.id,
+    direction: sort?.column === column.id ? sort.direction === "asc" ? "desc" : "asc" : isDate(column) ? "desc" : "asc",
+  } });
+  async function exportAll() {
+    setFailed(false);
+    setExporting(true);
+    try {
+      const [all] = await api<ResultTable[]>(exportPath);
+      if (!all || all.id !== table?.id || all.page) throw Error();
+      downloadCsv(all, all.rows);
+    } catch { setFailed(true); }
+    finally { setExporting(false); }
+  }
+  const itemHref = target === undefined ? href : href + "&" + new URLSearchParams({ record: target });
   return (
-    <>
-      <div className={styles.controls}>
-        {children}
-        {!target && table.rows.length > 0 && <div className={styles.actions}>
+    <section className={styles.results} aria-label={resource.name}>
+      {target === undefined && <div className={styles.controls}>
+        <div className={styles.actions}>
           <input type="search" aria-label={"Search " + table.name} placeholder="Search"
-            value={query} onChange={event => { search(event.target.value); go(0); }} />
+            value={needle} onChange={event => search(event.target.value)} />
           {table.columns.some(isDate) && (
             <select aria-label="Filter by date" value={filter}
-              onChange={event => { setFilter(event.target.value); go(0); }}>
+              onChange={event => change({ filter: event.target.value })}>
               <option value="">All dates</option>
               {table.columns.filter(isDate).map(({ id, label: name }) => (
                 <optgroup key={id} label={name}>
@@ -125,97 +153,53 @@ function ResultsTable({ table, children, agent, target, inChat }: {
               ))}
             </select>
           )}
-          {table.items && <select aria-label="Sort results" value={sort.column ?? ""}
-            onChange={e => { order({ column: e.target.value, direction: isDate(table.columns.find(c => c.id === e.target.value)!) ? -1 : 1 }); go(0); }}>
-            {!sort.column && <option disabled value="">Sort by</option>}
+          {table.items && <select aria-label="Sort results" value={sort?.column ?? ""}
+            onChange={event => sortBy(table.columns.find(c => c.id === event.target.value)!)}>
+            {!sort && <option disabled value="">Sort by</option>}
             {table.columns.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>}
-          {table.items && sort.column && <button aria-label={sort.direction === 1 ? "Sort descending" : "Sort ascending"}
-            onClick={() => { order({ ...sort, direction: -sort.direction }); go(0); }}>
-            {sort.direction === 1 ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+          {table.items && sort && <button aria-label={sort.direction === "asc" ? "Sort descending" : "Sort ascending"}
+            onClick={() => sortBy(table.columns.find(c => c.id === sort.column)!)}>
+            {sort.direction === "asc" ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
           </button>}
-          <div className={styles.pagination}><span role="status">{rows.length ? (start + 1) + "–" + end + " of " + rows.length : "0 results"}</span>
-          {rows.length > pageSize && <>
-            <button aria-label="Previous page" disabled={!page} onClick={() => go(page - 1)}><ChevronLeft size={16} /></button>
-            <button aria-label="Next page" disabled={end === rows.length} onClick={() => go(page + 1)}><ChevronRight size={16} /></button>
-          </>}
-          <button aria-label="Export CSV" disabled={!rows.length} title={"Export all " + rows.length + " matching rows"}
-            onClick={() => downloadCsv(table, rows)}>
-            <Download size={15} aria-hidden /><span>Export CSV</span>
-          </button></div>
-        </div>}
-      </div>
-      {!table.rows.length && table.items && table.recipients?.some(recipient => recipient.id === agent) ?
-        <p>No shared findings yet. Ask this agent to research a topic and save its findings here.{" "}
-          <a className="result-link" href={inChat ? "#conversation" : "/chat/" + encodeURIComponent(agent)}>
-            {inChat ? "Return to chat" : "Start a chat"}
-          </a>
-        </p> :
-      !rows.length ? <p>{filter ? "No matches. Change the date filter or search." : needle ? "No matches. Try another search." : "No results saved yet."}</p> :
-        <div ref={scroll} className={styles.scroll}>
-          {table.items ? rows.slice(start, end).map(row => {
-            const item = items.get(row)!;
-            return <Finding key={item.id} agent={agent} table={table} item={item} open={expanded === item.id}
-              toggle={() => expand(expanded === item.id ? "" : item.id)} />;
-          }) : <table aria-label={table.name}>
+          <div className={styles.pagination}>
+            <span role="status">{pending ? "Searching…" : total > size ? (start + 1) + "–" + end + " of " + total :
+              total === 1 ? "1 result" : total + " results"}</span>
+            {total > size && <>
+              <button aria-label="Previous page" disabled={pending || !index} onClick={() => change({ page: index - 1 })}><ChevronLeft size={16} /></button>
+              <button aria-label="Next page" disabled={pending || end >= total} onClick={() => change({ page: index + 1 })}><ChevronRight size={16} /></button>
+            </>}
+            <button aria-label="Export CSV" disabled={pending || exporting || !total} title={"Export all " + total + " matching rows"}
+              onClick={() => void exportAll()}>
+              <Download size={15} aria-hidden /><span>{exporting ? "Exporting…" : "Export CSV"}</span>
+            </button>
+          </div>
+        </div>
+      </div>}
+      {failed && <p role="alert">Couldn’t export this view. Refresh the collection and try again.</p>}
+      {pending ? null : !table.rows.length ?
+        <p role="status">{target !== undefined ? "Item unavailable." : filter || needle ? "No matches. Change your search or filters." : "Nothing here yet."}</p> :
+        <div ref={scroll} className={styles.scroll} onScroll={event => { top.current = event.currentTarget.scrollTop; }}>
+          {table.items ? table.items.map(item => (
+            <Finding key={item.id} agent={agent} table={table} item={item} open={expanded === item.id}
+              asking={ask === item.id} href={itemHref}
+              onAsk={() => update({ ...view, expanded: item.id, ask: ask === item.id ? undefined : item.id })}
+              toggle={() => update({ ...view, expanded: expanded === item.id ? undefined : item.id, ask: undefined })} />
+          )) : <table aria-label={table.name}>
             <thead><tr>{table.columns.map(column => {
-              const active = sort.column === column.id;
-              const Icon = !active ? ArrowUpDown : sort.direction === 1 ? ArrowUp : ArrowDown;
-              return <th key={column.id} scope="col" aria-sort={!active ? "none" : sort.direction === 1 ? "ascending" : "descending"}>
-                <button title={column.help} onClick={() => { order({ column: column.id, direction: active ? -sort.direction : isDate(column) ? -1 : 1 }); go(0); }}>
+              const active = sort?.column === column.id;
+              const Icon = !active ? ArrowUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
+              return <th key={column.id} scope="col" aria-sort={!active ? "none" : sort.direction === "asc" ? "ascending" : "descending"}>
+                <button title={column.help} onClick={() => sortBy(column)}>
                   {column.label} <Icon size={13} aria-hidden />
                 </button>
               </th>;
             })}</tr></thead>
-            <tbody>{rows.slice(start, end).map((row, i) =>
+            <tbody>{table.rows.map((row, i) =>
               <tr key={i}>{row.map((cell, j) => <td key={j}>{display(cell, table.columns[j])}</td>)}</tr>
             )}</tbody>
           </table>}
         </div>}
-    </>
-  );
-}
-
-export function ChatResults({ agent, target, inChat, resource }: { agent: string; resource?: WorkspaceResource; target?: string; inChat?: boolean }) {
-  const client = useQueryClient();
-  const [selected, select] = useState(() => client.getQueryData<string>(["selected-results", agent]) ?? "");
-  const { data: tables, error, refetch } = useChatRead<ResultTable[]>(
-    resource ? ["results", agent, resource.id] : ["results", agent], resultsPath(agent, resource?.id),
-    { refetchInterval: 30000 },
-  );
-  const pointed = target && tables?.find(t => t.items?.some(i => encodeURIComponent(i.id) === target));
-  const current = pointed || tables?.find(t => t.id === selected) || tables?.[0];
-  const focus = target && current?.items?.find(i => encodeURIComponent(i.id) === target)?.id;
-  const tools = (
-    <div className={styles.datasets}>
-      {resource ? <details className={styles.access}>
-        <summary>{resource.name} · Who has access?</summary>
-        <strong>{resource.audience}</strong><p>{resource.actions}</p><small>{resource.storage}</small>
-      </details> : <span className={styles.scope} title="Shared across conversations">
-        <Table2 size={15} aria-hidden /> {tables?.length === 1 && <strong>{current?.name}</strong>} {current?.audience ?? "Across conversations"}
-      </span>}
-      {target && tables && <a className="result-link" href={resource ? "#workspace/data/" + resource.id : "#workspace/results"}>
-        {focus ? "View all" : "Item unavailable · View all"}
-      </a>}
-      {!target && tables && tables.length > 1 && tables.map(table => (
-        <button key={table.id} aria-pressed={table === current} onClick={() => { select(table.id); client.setQueryData(["selected-results", agent], table.id); }}>
-          {table.name} · {table.rows.length}
-        </button>
-      ))}
-      {error && <button onClick={() => void refetch()}>Retry loading results</button>}
-    </div>
-  );
-  return (
-    <section className={styles.results} aria-label={resource?.name ?? "Results shared across conversations"}>
-      {current && (!target || focus) ? (
-        <ResultsTable agent={agent} table={current} target={focus} inChat={inChat} key={agent + current.id + target}>{tools}</ResultsTable>
-      ) : (
-        <>
-          <div className={styles.controls}>{tools}</div>
-          {target && tables ? null : !tables && !error ? <ChatLoading>Opening collection…</ChatLoading> :
-            <p role="status">{error ? "This collection is unavailable. Try again or open another collection." : "No results saved yet."}</p>}
-        </>
-      )}
     </section>
   );
 }

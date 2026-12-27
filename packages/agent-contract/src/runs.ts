@@ -38,6 +38,27 @@ export interface Activity {
   data?: Json;
 }
 
+/** One authorized row. Channel sessions need not have a recorded run status. */
+export interface ActivitySummary {
+  kind: "chat" | "run" | "schedule";
+  id: string;
+  agentId: string;
+  subject: string;
+  createdAt: string;
+  status?: Status | import("./results.ts").ScheduleRun["outcome"];
+  conversationId?: string;
+  turnId?: string;
+  source?: string;
+  readOnly?: boolean;
+  scheduled?: boolean;
+}
+
+export interface ActivityPage {
+  rows: ActivitySummary[];
+  next?: string;
+  schedulesUnavailable?: boolean;
+}
+
 export function itemEvent(item: Pick<import("./agent.ts").Item, "phase">, status: "running" | "completed" | "failed") {
   return { kind: "item" as const, phase: item.phase ?? "run", status };
 }

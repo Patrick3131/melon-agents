@@ -1,0 +1,42 @@
+import type { Definition, WorkspaceResource } from "@melon/agent-contract";
+
+type Collection = {
+  id: string;
+  name: string;
+  audience: string;
+  agents: string[];
+  views: { agent: string; resource: WorkspaceResource }[];
+};
+
+function collectionId(agent: string, resource: WorkspaceResource) {
+  return resource.collection?.shared ? resource.collection.id : agent + ":" + (resource.collection?.id ?? resource.id);
+}
+
+/** An explicit shared collection and equal local view IDs refer to one registration. */
+export function collectionGroups(agents: Definition[]) {
+  const groups = new Map<string, Collection>();
+  for (const agent of agents) {
+    for (const resource of agent.resources ?? []) {
+      const id = collectionId(agent.id, resource);
+      let group = groups.get(id);
+      if (!group) {
+        group = { id, name: resource.collection?.name ?? resource.name, audience: resource.audience, agents: [], views: [] };
+        groups.set(id, group);
+      }
+      if (!group.agents.includes(agent.id)) group.agents.push(agent.id);
+      const view = group.views.find(v => v.resource.id === resource.id);
+      if (!view) group.views.push({ agent: agent.id, resource });
+      // Reordering the installation must not change the backing reader for an existing view.
+      else if (agent.id < view.agent) Object.assign(view, { agent: agent.id, resource });
+    }
+  }
+  return [...groups.values()];
+}
+
+export function collectionLink(agents: Definition[], agent: string, resourceId: string, item?: string) {
+  const resource = agents.find(a => a.id === agent)?.resources?.find(r => r.id === resourceId);
+  if (!resource) return;
+  const query = new URLSearchParams({ view: resource.id });
+  if (item !== undefined) query.set("record", item);
+  return "/collections/" + encodeURIComponent(collectionId(agent, resource)) + "?" + query;
+}

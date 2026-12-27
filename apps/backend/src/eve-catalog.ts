@@ -1,5 +1,5 @@
 import { toolLabel } from "@melon/agent-runtime/inspection";
-import { workspaceResources, type Installation } from "@melon/agent-runtime/host";
+import { workspaceFolders, workspaceResources, type Installation } from "@melon/agent-runtime/host";
 import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent, Definition } from "@melon/agent-contract";
@@ -40,10 +40,11 @@ export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, 
   return project(def, options, info, def.workspace === false ? undefined : workspaceTools);
 }
 
-export async function publicDefinition(agent: Agent): Promise<Definition> {
+export async function publicDefinition(agent: Agent, view: "profile" | "directory" = "profile"): Promise<Definition> {
   if (!agent.eve) return agent.definition;
   try {
-    return projectEve(agent.definition, agent.eve, await inspect());
+    return project(agent.definition, agent.eve, await inspect(),
+      agent.definition.workspace === false ? undefined : workspaceTools, view);
   } catch {
     console.warn("Eve catalog inspection unavailable for", agent.definition.id);
     return {
@@ -53,15 +54,40 @@ export async function publicDefinition(agent: Agent): Promise<Definition> {
   }
 }
 
+// Recompute viewer grants on every read. Only Eve's installation info is cached.
+export function catalogServices(entry: Installation, mode: "local" | "private" | undefined) {
+  const local = mode === "local";
+  const resources = [
+    ...(local ? workspaceResources(entry.resources) ?? [] : []),
+    ...(mode ? workspaceFolders(entry, mode) : []),
+  ];
+  return {
+    ...(local && entry.connections && { hasProviderTools: true }),
+    ...(mode && entry.sharedWorkspace && { workspace: true }),
+    sharedWorkspace: !!mode && !!entry.sharedWorkspace,
+    hasStatus: !!entry.status,
+    workspaceSchedules: local && entry.workspaceSchedules ? {
+      audience: entry.workspaceSchedules.audience,
+      ownerReminders: !!entry.scheduleTool && entry.scheduling?.state === "ready",
+    } : undefined,
+    scheduling: !local ? undefined
+      : entry.workspaceSchedules ? { state: "ready" }
+      : entry.scheduling?.state === "checks_only" ? (entry.status ? entry.scheduling : undefined)
+      : entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
+    hasResults: local && !!(entry.results || resources.some(resource => !resource.folder)),
+    resources: resources.length ? resources : undefined,
+    dashboardChat: local && !!entry.conversations?.dashboardChat,
+  } satisfies Partial<Definition>;
+}
+
 // Project only services the current workbench can use. Routes still authorize each request.
 export function catalogEntry(
   definition: Definition,
   entry: Installation,
-  local: boolean,
+  access: boolean | "private",
   installed: readonly Installation[] = [entry],
 ): Definition {
   // Static scheduler adapters belong to dashboard channels, regardless of which agent registered them.
-  const resources = local ? workspaceResources(entry.resources) : undefined;
   const transports = new Set(installed.flatMap(i => [i.scheduleTool, i.workspaceSchedules?.adapter]));
   return {
     ...definition,
@@ -70,19 +96,6 @@ export function catalogEntry(
       return label ? { ...tool, label } : tool;
     }),
     ...(entry.skillBundles && { skillBundles: entry.skillBundles }),
-    ...(local && entry.connections && { hasProviderTools: true }),
-    ...(entry.sharedWorkspace && { workspace: true, sharedWorkspace: true }),
-    hasStatus: !!entry.status,
-    ...(local && entry.workspaceSchedules && { workspaceSchedules: {
-      audience: entry.workspaceSchedules.audience,
-      ownerReminders: !!entry.scheduleTool && entry.scheduling?.state === "ready",
-    } }),
-    scheduling: !local ? undefined
-      : entry.workspaceSchedules ? { state: "ready" }
-      : entry.scheduling?.state === "checks_only" ? (entry.status ? entry.scheduling : undefined)
-      : entry.scheduleTool ? entry.scheduling ?? { state: "ready" } : undefined,
-    hasResults: local && !!(entry.results || resources?.length),
-    ...(resources?.length && { resources }),
-    dashboardChat: local && !!entry.conversations?.dashboardChat,
+    ...catalogServices(entry, access === true ? "local" : access || undefined),
   };
 }

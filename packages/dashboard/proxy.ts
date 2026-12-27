@@ -13,7 +13,8 @@ async function forward(
   if (
     !(
       request.method === "GET" &&
-      (path === "conversations" ||
+      (path === "activity" ||
+        path === "conversations" ||
         /^conversations\/[a-f0-9-]{36}$/.test(path) ||
         evidence ||
         /^runs\/[\w-]+\/(stream|event)$/.test(path) ||

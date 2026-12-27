@@ -11,7 +11,7 @@ import { operatorId, operatorPrefix, isOperator, participantText } from "./speak
 import { visibleTool, activityPayload } from "@melon/agent-contract/eve-events";
 import { toolLabel } from "@melon/agent-runtime/inspection";
 import { activeTurn, calls, deliveries, position, turns } from "eve/events";
-import { type ScheduleRun, validateResults, redact, type ChannelConversation, type InspectedConversation } from "@melon/agent-contract";
+import { type ResultQuery, resultPage, type ScheduleRun, validateResults, redact, type ChannelConversation, type InspectedConversation } from "@melon/agent-contract";
 import { installations } from "./installation";
 import { registerConversation, sql } from "./store";
 import { operator } from "./operator";
@@ -44,6 +44,16 @@ function resolve(row: Record<string, unknown>) {
   if (channel && info) return { channel, info, installation,
     parse: row.address === "dashboard" ? (text: string) => text : channel.participantText,
   };
+}
+
+/** The feed projects only text already indexed by the channel. Keep the
+ * same per-session checks as the transcript, even for read-only channels. */
+export async function visibleChannel(request: Request, row: Record<string, unknown>) {
+  if (operator(request) !== "local") return;
+  const entry = resolve(row);
+  if (!entry || !await admitted(entry.channel, row.session_id, request.signal)) return;
+  if (row.origin === "channel" && !row.subject) cacheSubjects([{ row, parse: entry.parse }], request.signal);
+  return entry.info;
 }
 
 // Cache only a redacted subject. Never use scheduled instructions as a title.
@@ -96,9 +106,18 @@ export async function channelList(request: Request, agentId: string) {
     const allowed = await Promise.all(group.map(({channel, row}) => admitted(channel, row.session_id, request.signal)));
     visible.push(...group.filter((_, n) => allowed[n]));
   }
-  // Legacy subjects require an Eve stream. Return authorized summaries immediately
-  // and let the next sidebar refresh pick up bounded, redacted backfills.
-  if (!fillingSubjects && !request.signal.aborted) {
+  cacheSubjects(visible, request.signal);
+  return visible.map(({row, info}) => ({
+    id: String(row.id), conversationId: String(row.id), agentId,
+    source: info.source, scheduled: !!row.title || info.scheduled, label: info.label,
+    subject: String(row.subject || row.title || info.label), createdAt: String(row.updated),
+  }));
+}
+
+// Return summaries immediately and let the next refresh pick up bounded,
+// redacted backfills for authorized channels missing their opening subject.
+function cacheSubjects(visible: { row: Record<string, unknown>; parse: (text: string) => string | undefined }[], requestSignal: AbortSignal) {
+  if (!fillingSubjects && !requestSignal.aborted) {
     const missing = visible.filter(({row}) => !row.subject && !row.title).slice(0, 6);
     if (missing.length) {
       const signal = AbortSignal.timeout(2500);
@@ -109,11 +128,6 @@ export async function channelList(request: Request, agentId: string) {
       })).finally(() => { fillingSubjects = false; });
     }
   }
-  return visible.map(({row, info}) => ({
-    id: String(row.id), conversationId: String(row.id), agentId,
-    source: info.source, scheduled: !!row.title || info.scheduled, label: info.label,
-    subject: String(row.subject || row.title || info.label), createdAt: String(row.updated),
-  }));
 }
 
 export async function sharedResults(request: Request, agentId: string) {
@@ -140,15 +154,38 @@ export async function sharedResults(request: Request, agentId: string) {
       return grants.get(key)!;
     };
     const index = workspaceResources(entry.resources);
-    const requested = new URL(request.url).searchParams.get("resource");
+    const params = new URL(request.url).searchParams;
+    const requested = params.get("resource");
     const id = requested ?? index?.[0]?.id;
     if (index && !index.some(r => r.id === id)) return;
     const reader = entry.resources?.find(r => r.id === id);
-    const tables = reader
-      ? [await reader.read(resolveSource)]
-      : await entry.results!(sql, audience ? { list: store.names } : undefined, resolveSource);
+    const page = params.has("page") ? Number(params.get("page")) : undefined;
+    if (page !== undefined && (!Number.isSafeInteger(page) || page < 0))
+      return Response.json({ error: "Invalid page" }, { status: 400, headers });
+    const query: ResultQuery = {
+      page,
+      search: params.get("search") ?? undefined,
+      record: params.get("record") ?? undefined,
+      sort: params.has("sort") ? {
+        column: params.get("sort")!, direction: params.get("direction") === "desc" ? "desc" : "asc",
+      } : undefined,
+      date: params.has("date") ? {
+        column: params.get("date")!,
+        from: params.has("from") ? Number(params.get("from")) : undefined,
+        until: params.has("until") ? Number(params.get("until")) : undefined,
+      } : undefined,
+    };
+    const tables = reader?.query ? [await reader.query(query, resolveSource)]
+      : validateResults(reader ? [await reader.read(resolveSource)]
+        : await entry.results!(sql, audience ? { list: store.names } : undefined, resolveSource))
+        .map(table => resultPage(table, query));
     if (reader && (tables[0]?.id !== id || reader.available?.() === false)) return;
-    return Response.json(validateResults(tables), { headers });
+    const visible = validateResults(tables).map(table => table.recipients ? {
+      ...table,
+      recipients: table.recipients.filter(recipient => installations.some(i =>
+        i.agent.definition.id === recipient.id && i.agent.eve?.mount && i.conversations?.dashboardChat)),
+    } : table);
+    return Response.json(visible, { headers });
   } catch {
     return Response.json({ error: "Results unavailable" }, { status: 503, headers });
   }
@@ -318,6 +355,8 @@ export async function startChat(request: Request, from: (address: string) => Sen
     auth: operatorAuth(mount, "dashboard"), idempotencyKey: key,
   });
   const id = await registerConversation(agentId, receipt.sessionId, "dashboard");
+  await sql("UPDATE melon_channel_sessions SET subject=$1 WHERE id=$2 AND subject IS NULL",
+    [String(redact(text)).replace(/\s+/g, " ").slice(0, 100), id]);
   return Response.json({ id }, { status: 202 });
 }
 

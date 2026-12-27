@@ -77,6 +77,10 @@ export interface AgentBehavior {
 }
 
 export interface Definition {
+  /** Optional directory facets. Access is resolved independently for each resource. */
+  groups?: string[];
+  /** Short published examples for local directory search. */
+  examples?: string[];
   resources?: import("./results.ts").WorkspaceResource[];
   behaviors?: AgentBehavior[];
   schedules?: { name: string; cron: string; timezone?: string }[];

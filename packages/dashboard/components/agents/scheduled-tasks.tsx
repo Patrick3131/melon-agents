@@ -1,30 +1,21 @@
+"use client";
 import { Fragment, useEffect, useState } from "react";
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { ScheduleRecord } from "eve/schedules";
 import { api } from "../../lib/api";
 import { Button } from "../ui/button";
-import { useChatRead } from "../chat/chat-queries";
+import { useSearchParams } from "next/navigation";
+import { collectionLink } from "../../lib/collections";
+import { canChat } from "../../lib/directory";
+import { humanize, duration } from "../../lib/activity";
 import { resultsPath } from "../chat/result-item";
 import type { ResultTable, AgentStatus, Definition, ScheduleRun } from "@melon/agent-contract";
 import Link from "next/link";
-import { Ellipsis, MessageSquare } from "lucide-react";
-import { repeatOptions, simpleCron, scheduleLabel, scheduleHistory, scheduleRows, type Task, type ScheduleRow } from "../../lib/schedules";
+
+import { repeatOptions, simpleCron, scheduleLabel, scheduleSources, scheduleBatch, scheduleGroup, attributedOutputs, type Task, type ScheduleRow } from "../../lib/schedules";
 import { definitionHref } from "../../lib/utils";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from "../ui/dialog";
 import styles from "./scheduled-tasks.module.css";
-
-function RunFindings({ agent, run }: { agent: Definition; run: ScheduleRun }) {
-  const resource = agent.resources?.find(r => r.highlights);
-  const { data } = useChatRead<ResultTable[]>(
-    resource ? ["results", agent.id, resource.id] : ["results", agent.id], resultsPath(agent.id, resource?.id),
-    { staleTime: 30000, enabled: !agent.resources || !!resource },
-  );
-  const items = data?.flatMap(table => table.items?.filter(item =>
-    item.contributors.some(c => c.conversationId === run.conversationId && (!run.turnId || c.turnId === run.turnId))
-  ) ?? []);
-  return items?.map(item => <Link className="result-link" key={item.id}
-    href={definitionHref(agent.id) + "#workspace/results/" + encodeURIComponent(item.id)}>View finding · {item.title}</Link>);
-}
 
 type Page = { data: Task[]; history?: ScheduleRun[]; cursor: string | null };
 type Action = {
@@ -120,25 +111,6 @@ function Timing({
   );
 }
 
-async function listTasks(agent: Definition, signal: AbortSignal) {
-  const tasks: Task[] = [];
-  const history: ScheduleRun[] = [];
-  const jobs = agent.workspaceSchedules;
-  const collections = jobs ? (jobs.ownerReminders ? [true, false] : [true]) : [false];
-  for (const workspace of collections) {
-    const info = workspace ? { workspace, managedBy: agent.name, destination: jobs?.audience } :
-      jobs ? { managedBy: "Owner", destination: "Private reminder" } : {};
-    let cursor: string | undefined;
-    do {
-      const page: Page = await request<Page>(agent.id, { action: "list", cursor, workspace }, signal);
-      tasks.push(...page.data.map(task => ({ ...task, ...info })));
-      history.push(...(page.history ?? []).map(run => ({ ...run, ...info })));
-      cursor = page.cursor ?? undefined;
-    } while (cursor);
-  }
-  return { tasks, history: scheduleHistory(tasks, history) };
-}
-
 function Actions({ task, title, agent }: Pick<ScheduleRow, "title" | "agent"> & { task: Task }) {
   const client = useQueryClient();
   const [open, show] = useState(false);
@@ -147,7 +119,7 @@ function Actions({ task, title, agent }: Pick<ScheduleRow, "title" | "agent"> & 
     mutationFn: (action: Omit<Action, "name" | "scheduleId">) => request(agent.id, { ...action, name: task.name, scheduleId: task.scheduleId, workspace: task.workspace }),
     onSuccess: async () => {
       show(false);
-      await client.invalidateQueries({ queryKey: ["schedules", agent.id] });
+      await client.invalidateQueries({ queryKey: ["schedules"] });
     },
   });
   return (
@@ -161,8 +133,8 @@ function Actions({ task, title, agent }: Pick<ScheduleRow, "title" | "agent"> & 
         }
       }}
     >
-      <DialogTrigger className="icon" disabled={change.isPending} aria-label={["Manage " + title, task.managedBy, task.destination].filter(Boolean).join(" · ")}>
-        <Ellipsis size={18} />
+      <DialogTrigger className={styles.manage} disabled={change.isPending} aria-label={["Manage " + title, task.managedBy, task.destination].filter(Boolean).join(" · ")}>
+        Manage
       </DialogTrigger>
       <DialogContent>
         <DialogTitle>{title}</DialogTitle>
@@ -223,258 +195,246 @@ function RunTime({ at, zone }: { at?: number; zone: string }) {
   </time>;
 }
 
-function RunStatus({ run, agent }: { run: ScheduleRun; agent: string }) {
-  const { issues } = run;
-  if (!issues?.length) return <span data-state={run.outcome}>{run.outcome}</span>;
-  const count = issues.length + (issues.length === 1 ? " issue" : " issues");
-  return (
-    <Dialog>
-      <DialogTrigger className={styles.issueButton} data-state="blocked" aria-label={count + " for " + run.name}>
-        {count}
-      </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>{run.name} · {count}</DialogTitle>
-        <DialogDescription>
-          {agent} · <RunTime at={run.ranAt} zone={run.timezone} /> · {run.timezone}
-        </DialogDescription>
-        <ol className={styles.issues}>
-          {issues.map(({ message, source }, index) => (
-            <li key={index}>
-              {message}
-              {source && /^https?:\/\//i.test(source.href) && (
-                <a className="result-link" href={source.href} target="_blank" rel="noopener noreferrer">
-                  {source.label} ↗
-                </a>
-              )}
-            </li>
-          ))}
-        </ol>
-      </DialogContent>
-    </Dialog>
-  );
+function Issues({ run }: { run: ScheduleRun }) {
+  return run.issues?.length ? <ul className={styles.issues}>
+    {run.issues.map(({ message, source }, index) => (
+      <li key={index}>
+        {message}
+        {source && /^https?:\/\//i.test(source.href) && (
+          <a className="result-link" href={source.href} target="_blank" rel="noopener noreferrer">
+            {source.label} ↗
+          </a>
+        )}
+      </li>
+    ))}
+  </ul> : null;
 }
 
-export function ScheduledTasks({
-  agents,
-  global = false,
-  inChat = false,
-  conversationId,
-}: {
-  agents: Definition[];
-  global?: boolean;
-  inChat?: boolean;
-  conversationId?: string;
-}) {
-  const [past, showPast] = useState(false);
-  useEffect(() => {
-    if (!global) return;
-    const sync = () => showPast(location.hash === "#history");
-    sync();
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
-  }, [global]);
-  function selectHistory(value: boolean) {
-    showPast(value);
-    if (global) window.history.replaceState(window.history.state, "", location.pathname + location.search + (value ? "#history" : ""));
-  }
-  const [filter, select] = useState("");
-  const selected = agents.find((agent) => agent.id === filter);
-  const visible = selected ? [selected] : agents;
-  const options = { staleTime: 0, refetchInterval: 60000 };
-  const tasks = useQueries({
-    queries: visible.map(agent => ({
-      enabled: agent.scheduling?.state === "ready",
-      ...options,
-      queryKey: ["schedules", agent.id],
-      queryFn: ({ signal }: { signal: AbortSignal }) => listTasks(agent, signal),
+function Outputs({ agent, run }: { agent: Definition; run: ScheduleRun }) {
+  const sources = !run.outputs && run.conversationId && run.turnId ?
+    agent.resources?.filter(resource => resource.highlights) ?? [] : [];
+  const queries = useQueries({
+    queries: sources.map(resource => ({
+      queryKey: ["scheduled-outputs", agent.id, resource.id, run.id],
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const tables = await api<ResultTable[]>(resultsPath(agent.id, resource.id), { signal });
+        return attributedOutputs(agent.id, run, tables)
+          .map(item => ({ resource: resource.id, record: item.id }));
+      },
+      gcTime: 0,
     })),
   });
-  const checks = useQueries({
-    queries: visible.map(({ id, hasStatus }) => ({
-      ...options,
-      enabled: !!hasStatus,
-      queryKey: ["status", id],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api<AgentStatus>("catalog/" + encodeURIComponent(id) + "/status", { signal }),
-    })),
+  const outputs = run.outputs ?? queries.flatMap(query => query.error ? [] : query.data ?? []);
+  return <>
+    {queries.some(query => query.isPending) && <small role="status">Loading linked records…</small>}
+    {queries.some(query => query.error) && <small role="status">Some records are unavailable.</small>}
+    {outputs.map(({ resource, record }) => {
+      const href = collectionLink([agent], agent.id, resource, record);
+      const name = agent.resources?.find(item => item.id === resource)?.name;
+      return href && <Link prefetch={false} key={href} className="result-link" href={href}>
+        {name} · {record}
+      </Link>;
+    })}
+  </>;
+}
+
+function scheduleLink(agent: string, params: { job: string } | { occurrence: string } | { view: string }) {
+  return "/schedules?" + new URLSearchParams({ agent, ...params });
+}
+
+function ScheduleDetails({ agent, run, row }: { agent: Definition; run: ScheduleRun; row?: ScheduleRow }) {
+  return <section className={styles.occurrence} aria-label="Scheduled run details">
+    <h2>{run.name}</h2>
+    <p>{agent.name} · <strong data-state={run.outcome}>{run.outcome}</strong></p>
+    <Issues run={run} />
+    <dl>
+      {run.managedBy && <div><dt>Managed by</dt><dd>{run.managedBy === agent.name ? "This agent" : run.managedBy}</dd></div>}
+      {run.destination && <div><dt>Delivery</dt><dd>{run.destination}</dd></div>}
+      {run.scheduledAt != null && <div><dt>Scheduled for</dt><dd><RunTime at={run.scheduledAt} zone={run.timezone} /> · {run.timezone}</dd></div>}
+      <div><dt>{run.startedAt ? "Started" : "Recorded"}</dt><dd><RunTime at={run.startedAt ?? run.ranAt} zone={run.timezone} /> · {run.timezone}</dd></div>
+      {run.durationMs != null && <div><dt>Duration</dt><dd>{duration(run.durationMs)}</dd></div>}
+    </dl>
+    <div className={styles.links}>
+      {row?.task && <Link className="result-link" href={scheduleLink(agent.id, { job: row.task.scheduleId })}>View schedule</Link>}
+      {run.conversationId && <Link prefetch={false} className="result-link"
+        href={"/s/" + encodeURIComponent(run.conversationId) + (run.turnId ? "#turn-" + encodeURIComponent(run.turnId) : "")}>
+        {run.turnId ? "Open source turn" : "Open conversation"}
+      </Link>}
+      {run.externalUrl && /^https?:\/\//i.test(run.externalUrl) &&
+        <a className="result-link" href={run.externalUrl} target="_blank" rel="noreferrer">Open source ↗</a>}
+      <Outputs agent={agent} run={run} />
+    </div>
+  </section>;
+}
+
+function Tasks({ rows }: { rows: ScheduleRow[] }) {
+  return <table className={styles.table} aria-label="Schedules">
+    <thead><tr>
+      <th>Task</th><th>Agent</th><th>Timing</th><th>Next run</th><th>Status</th><th aria-label="Actions" />
+    </tr></thead>
+    <tbody>{rows.map(row => {
+      const zone = row.expression.timezone ?? "UTC";
+      return <tr key={row.key}>
+        <th scope="row">
+          {row.task ? <Link className="result-link" prefetch={false} href={scheduleLink(row.agent.id, { job: row.task.scheduleId })}>
+            {row.title}
+          </Link> : row.title}
+          {row.task?.managedBy && <small>{row.task.managedBy === row.agent.name ? "Managed by agent" : "Managed by " + row.task.managedBy}</small>}
+          {row.destination && <small>Delivery · {row.destination}</small>}
+        </th>
+        <td><Link prefetch={false} className="result-link" href={definitionHref(row.agent.id)}>{row.agent.name}</Link></td>
+        <td>{timing(row.expression)}<small>{zone}</small></td>
+        <td data-next><RunTime at={row.next ?? undefined} zone={zone} /></td>
+        <td data-status><span data-state={row.state}>{row.state}</span></td>
+        <td data-actions>
+          {row.task ? <Actions title={row.title} agent={row.agent} task={row.task} /> :
+            (row.agent.dashboardChat || row.agent.conversation) &&
+              <Link className={styles.manage} href={"/chat/" + encodeURIComponent(row.agent.id)}>Ask in chat</Link>}
+        </td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+function History({ history }: { history: { run: ScheduleRun; agent: Definition }[] }) {
+  return <table className={styles.table} aria-label="Recent scheduled runs">
+    <thead><tr><th>Task</th><th>Agent</th><th>Scheduled for</th><th>Started</th><th>Duration</th><th>Status</th></tr></thead>
+    <tbody>{history.map(({ agent, run }) => (
+      <tr key={JSON.stringify([agent.id, run.workspace, run.id])}>
+        <th scope="row">
+          <Link className="result-link" prefetch={false} href={scheduleLink(agent.id, { occurrence: run.id })}>
+            {run.name}
+          </Link>
+          <small>{run.timezone}</small>
+          {run.managedBy && <small>{run.managedBy === agent.name ? "Managed by agent" : "Managed by " + run.managedBy}</small>}
+          {run.destination && <small>Delivery · {run.destination}</small>}
+        </th>
+        <td>{agent.name}</td>
+        <td data-due data-empty={run.scheduledAt == null || undefined}><RunTime at={run.scheduledAt} zone={run.timezone} /></td>
+        <td data-ran={run.startedAt ? "Started" : "Recorded"}><RunTime at={run.startedAt ?? run.ranAt} zone={run.timezone} />
+          {!run.startedAt && <small>Recorded</small>}
+        </td>
+        <td data-duration data-empty={run.durationMs == null || undefined}>{run.durationMs == null ? "—" : duration(run.durationMs)}</td>
+        <td data-status>
+          <Link className={styles.issueButton} data-state={run.outcome} prefetch={false}
+            href={scheduleLink(agent.id, { occurrence: run.id })}>
+            {run.outcome}{!!run.issues?.length && " · " + run.issues.length + (run.issues.length === 1 ? " issue" : " issues")}
+          </Link>
+        </td>
+      </tr>
+    ))}</tbody>
+  </table>;
+}
+
+export function ScheduledTasks({ agents }: { agents: Definition[]; global?: boolean }) {
+  const params = useSearchParams();
+  const filter = params?.get("agent") || "";
+  const status = params?.get("status") || "";
+  const occurrence = params?.get("occurrence");
+  const job = params?.get("job");
+  const past = params?.get("view") === "history" || !!occurrence;
+  const detail = !!(job || occurrence);
+  const visible = filter ? agents.filter(agent => agent.id === filter) : detail ? [] : agents;
+  const sources = scheduleSources(visible);
+  const query = useInfiniteQuery({
+    queryKey: ["schedules", filter, sources],
+    initialPageParam: sources,
+    enabled: !!sources.length,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: 60_000,
+    queryFn: ({ pageParam, signal }) => scheduleBatch(pageParam, async source => {
+      if (source.kind === "checks") {
+        const result = await api<AgentStatus>("catalog/" + encodeURIComponent(source.agent) + "/status", { signal });
+        return { data: [], checks: result.schedules, history: result.scheduleHistory };
+      }
+      return request<Page>(source.agent, {
+        action: "list", cursor: source.cursor, workspace: source.kind === "workspace",
+      }, signal);
+    }),
+    getNextPageParam: page => page.next,
   });
-  const groups = visible.map((agent, i) => {
-    const reports = agent.scheduling?.state === "ready" ? tasks[i] : undefined;
-    const status = agent.hasStatus ? checks[i] : undefined;
-    const sources = [reports, status];
-    return {
-      agent,
-      pending: sources.some(source => source?.isPending),
-      failed: sources.filter(source => source?.error),
-      rows: scheduleRows(agent, reports?.data?.tasks ?? [], status?.data?.schedules),
-      history: [...(reports?.data?.history ?? []), ...(status?.data?.scheduleHistory ?? [])],
-    };
-  });
-  const rows = groups.flatMap(group => group.rows).filter(row => row.state !== "completed");
+  const pages = query.data?.pages.flatMap(page => page.batch) ?? [];
+  const groups = visible.map(agent => scheduleGroup(agent, pages));
+  const jobs = groups.flatMap(group => group.rows);
+  const matches = job ? jobs.filter(row => row.task?.scheduleId === job) : [];
+  const rows = job ? matches : jobs.filter(row => row.state !== "completed" && (!status || status === row.state))
+    .sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity));
   const history = groups.flatMap(({ agent, history }) => history.map(run => ({ agent, run })))
+    .filter(({ run }) => occurrence ? run.id === occurrence : job ?
+      matches.length === 1 && run.scheduleId === job && !!run.workspace === !!matches[0].task?.workspace :
+      !status || run.outcome === status)
     .sort((a, b) => b.run.ranAt - a.run.ranAt);
-  const pending = groups.some(group => group.pending);
-  const empty = !rows.length && !pending && groups.every(group => !group.failed.length && group.agent.scheduling?.state !== "setup_required");
-  const chat = (id: string) =>
-    inChat ? "#conversation" : "/chat/" + encodeURIComponent(id) + "#conversation";
-  return (
-    <section className={global ? styles.global : styles.scoped} aria-label="Scheduled tasks">
-      {global && (
-        <div className="title">
-          <h1>Schedules</h1>
-          {agents.length > 1 && (
-            <select
-              aria-label="Filter by agent"
-              value={selected?.id ?? ""}
-              onChange={(event) => select(event.target.value)}
-            >
-              <option value="">All agents</option>
-              {agents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
-      {!!agents.length && (
+  const related = history.length === 1 && history[0].run.scheduleId
+    ? jobs.filter(row => row.task?.scheduleId === history[0].run.scheduleId &&
+      !!row.task?.workspace === !!history[0].run.workspace) : [];
+
+  const looking = !!query.hasNextPage && ((!!job && !rows.length) || (!!occurrence &&
+    (!history.length || (!!history[0].run.scheduleId && !related.length))));
+  const { fetchNextPage, isFetching, isError } = query;
+  useEffect(() => {
+    if (looking && !isFetching && !isError) void fetchNextPage();
+  }, [looking, isFetching, isError, fetchNextPage]);
+  function filterBy(agent: string, history: boolean, value = "") {
+    const next = new URLSearchParams();
+    if (agent) next.set("agent", agent);
+    if (history) next.set("view", "history");
+    if (value) next.set("status", value);
+    window.history.replaceState(null, "", "/schedules" + (next.size ? "?" + next : ""));
+  }
+  const pending = (sources.length > 0 && query.isPending) || looking;
+  const empty = !pending && !isError && !groups.some(group => group.failed);
+  const states = past ? ["failed", "completed", "dispatched", "running", "waiting", "cancelled", "refused", "ignored", "unavailable"]
+    : ["active", "paused", "blocked"];
+  return <section className={styles.global} aria-label="Scheduled tasks">
+    <div className={styles.heading}>
+      <h1>Schedules</h1>
+      {detail ? <Link href={filter ? scheduleLink(filter, { view: past ? "history" : "current" }) : "/schedules"}
+        className="result-link">{past ? "Run history" : "Agent schedules"}</Link> : <>
         <div className={styles.switcher} role="group" aria-label="Schedule view">
-          <button type="button" aria-pressed={!past} onClick={() => selectHistory(false)}>Current · {rows.length}</button>
-          <button type="button" aria-pressed={past} onClick={() => selectHistory(true)}>History · {history.length}</button>
+          <button type="button" aria-pressed={!past} onClick={() => filterBy(filter, false)}>Current</button>
+          <button type="button" aria-pressed={past} onClick={() => filterBy(filter, true)}>History</button>
         </div>
-      )}
-      {groups.map(({ agent, failed }) => (
-        <Fragment key={agent.id}>
-          {agent.scheduling?.state === "setup_required" && <p role="status">{global && agent.name + " · "}{agent.scheduling.message || "Setup required for scheduled tasks."}</p>}
-          {!!failed.length && <p role="alert">
-            Some schedules for {agent.name} are unavailable.{" "}
-            <button className="retry" onClick={() => failed.forEach(source => void source?.refetch())}>Retry</button>
-          </p>}
-        </Fragment>
-      ))}
-      {pending && <p role="status">Loading schedules…</p>}
-      {past && !!agents.length && (
-        history.length ? (
-          <table className={styles.table} aria-label="Recent scheduled runs">
-            <thead>
-              <tr><th>Task</th>{global && <th>Agent</th>}<th>Scheduled for</th><th>Started</th><th>Duration</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {history.map(({ agent, run }) => (
-                <tr key={JSON.stringify([agent.id, run.id])}>
-                  <th scope="row">
-                    {run.name}<small>{run.timezone}</small>
-                    {run.managedBy && <small>Managed by {run.managedBy} · {run.destination}</small>}
-                    {run.workspace && run.conversationId && agent.hasResults && <RunFindings agent={agent} run={run} />}
-                    {run.conversationId && <a className="result-link" href={
-                      (run.conversationId === conversationId ? "" : "/s/" + encodeURIComponent(run.conversationId)) +
-                      (run.turnId ? "#turn-" + encodeURIComponent(run.turnId) : "#conversation")
-                    }>Open conversation</a>}
-                    {run.externalUrl && <a className="result-link" href={run.externalUrl} target="_blank" rel="noreferrer">Open in Slack ↗</a>}
-                  </th>
-                  {global && <td>{agent.name}</td>}
-                  <td data-due><RunTime at={run.scheduledAt} zone={run.timezone} /></td>
-                  <td data-ran>{run.startedAt ? <RunTime at={run.startedAt} zone={run.timezone} /> :
-                    <><RunTime at={run.ranAt} zone={run.timezone} /><small>Recorded</small></>}</td>
-                  <td data-duration>{run.durationMs == null ? "—" : (run.durationMs < 60000 ? Math.ceil(run.durationMs / 1000) + "s" :
-                    Math.floor(run.durationMs / 60000) + "m " + Math.floor(run.durationMs / 1000 % 60) + "s")}</td>
-                  <td data-status>
-                    <RunStatus run={run} agent={agent.name} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : !pending && groups.every(group => !group.failed.length) && (
-          <p className={styles.empty}>No scheduled runs recorded yet.</p>
-        )
-      )}
-      {!agents.length ? (
-        <p className={styles.empty}>Schedules are unavailable in this workspace.</p>
-      ) : (
-        !past && empty && (
-          <div className={styles.empty}>
-            <strong>No current schedules</strong>
-            <p>
-              Ask an agent in{" "}
-              <a className="result-link" href={visible.length === 1 ? chat(visible[0].id) : "/chat"}>
-                chat
-              </a>{" "}
-              to schedule a task.
-            </p>
-          </div>
-        )
-      )}
-      {!past && !!rows.length && (
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Task</th>
-              {global && <th>Agent</th>}
-              <th>Schedule</th>
-              <th>Next run</th>
-              <th>Status</th>
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const zone = row.expression.timezone ?? "UTC";
-              return (
-                <tr key={row.key}>
-                  <th scope="row">{row.title}
-                    {row.task?.managedBy && <small>Managed by {row.task.managedBy} · {row.task.destination}</small>}
-                  </th>
-                  {global && (
-                    <td>
-                      <Link className="result-link" href={definitionHref(row.agent.id) + "#schedules"}>
-                        {row.agent.name}
-                      </Link>
-                    </td>
-                  )}
-                  <td>
-                    {timing(row.expression)}
-                    <small>{zone}</small>
-                  </td>
-                  <td data-next>
-                    {row.next != null ? (
-                      <time dateTime={new Date(row.next).toISOString()}>
-                        {new Intl.DateTimeFormat("en-GB", {
-                          day: "numeric",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          timeZone: zone,
-                        }).format(row.next)}
-                      </time>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td data-status>
-                    <span data-state={row.state}>{row.state}</span>
-                  </td>
-                  <td data-actions>
-                    {row.task ? (
-                      <Actions title={row.title} agent={row.agent} task={row.task} />
-                    ) : (
-                      <a
-                        className="icon"
-                        title="Manage in chat"
-                        aria-label={"Manage " + row.title + " in chat"}
-                        href={chat(row.agent.id)}
-                      >
-                        <MessageSquare size={16} />
-                      </a>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-    </section>
-  );
+        <div className={styles.filters}>
+          {(agents.length > 1 || filter) && <select aria-label="Filter by agent" value={filter}
+            onChange={event => filterBy(event.target.value, past, status)}>
+            <option value="">All agents</option>
+            {filter && !visible.length && <option value={filter}>Unavailable</option>}
+            {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+          </select>}
+          <select aria-label="Filter by status" value={status} onChange={event => filterBy(filter, past, event.target.value)}>
+            <option value="">All statuses</option>
+            {states.map(state => <option key={state} value={state}>{humanize(state)}</option>)}
+          </select>
+        </div>
+      </>}
+    </div>
+    {groups.map(({ agent, failed }) => <Fragment key={agent.id}>
+      {agent.scheduling?.state === "setup_required" && <p role="status">{agent.name} · {agent.scheduling.message || "Setup required for scheduled tasks."}</p>}
+      {failed && <p role="alert">Some schedules for {agent.name} are unavailable.{" "}
+        <button className="retry" onClick={() => void query.refetch()}>Retry</button>
+      </p>}
+    </Fragment>)}
+    {isError && <p role="alert">Couldn’t load schedules. <button className="retry" onClick={() => void query.refetch()}>Retry</button></p>}
+    {pending && <p role="status">Loading schedules…</p>}
+    {empty && (!visible.length || (occurrence && history.length !== 1) || (job && rows.length !== 1))
+      ? <p className={styles.empty}>{detail ? "Schedule or run unavailable." : "Schedules unavailable."}</p>
+      : occurrence ? history.length === 1 && <ScheduleDetails {...history[0]} row={related.length === 1 ? related[0] : undefined} />
+      : <>
+        {(!past || job) && !!rows.length && <Tasks rows={rows} />}
+        {job && !!rows.length && <h2>Run history</h2>}
+        {(past || job) && !!history.length && <History history={history} />}
+        {empty && !(past || job ? history.length : rows.length) && <p className={styles.empty}>
+          {status || query.hasNextPage ? "No matches in the loaded schedules." :
+            past || job ? "No scheduled runs recorded yet." : "No current schedules."}
+          {!past && !job && !status && !query.hasNextPage && visible.length === 1 && canChat(visible[0]) &&
+            visible[0].scheduling?.state === "ready" && <>{" "}<Link className="result-link"
+              href={"/chat/" + encodeURIComponent(visible[0].id)}>Schedule in chat</Link></>}
+        </p>}
+      </>}
+    {query.hasNextPage && !looking && !occurrence && <Button className={styles.more}
+      disabled={isFetching} onClick={() => void fetchNextPage()}>
+      {query.isFetchingNextPage ? "Loading…" : "Load more"}
+    </Button>}
+  </section>;
 }

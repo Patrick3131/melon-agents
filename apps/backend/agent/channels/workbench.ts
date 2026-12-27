@@ -2,7 +2,9 @@ import { defineChannel, GET as get, POST as post } from "eve/channels";
 import { getRun, start } from "eve/workflow/api";
 import { z } from "zod";
 import { historyQuery, runHistory } from "../../src/runs/history";
-import { linkScheduledChats, channelList, inspectChannel, controlChannel, startChat, sharedResults } from "../../src/conversations";
+import { activityPage, activityQuery } from "../../src/runs/activity";
+import { scheduleSummaries } from "../../src/runs/activity-schedules";
+import { linkScheduledChats, channelList, inspectChannel, controlChannel, startChat, sharedResults, visibleChannel } from "../../src/conversations";
 import { workspaceRequest } from "../../src/workspace/api";
 import { mountedName } from "@melon/agent-contract/eve";
 import { installations } from "../../src/installation";
@@ -11,6 +13,7 @@ import { clockRequest } from "../../src/scheduled-tools";
 import { dashboardRequest, operator } from "../../src/operator";
 import { workbenchMode } from "../../src/config";
 import { sql } from "../../src/store";
+import { readCatalog } from "../../src/directory";
 import { catalogEntry, publicDefinition } from "../../src/eve-catalog";
 import { catalog, recordedAgent } from "../../src/catalog";
 import { recoverReport } from "../../src/runs/reviews";
@@ -72,10 +75,10 @@ export default defineChannel({
       }
       return json(result.output);
     }),
-    GET("/api/catalog", async () =>
-      json(await Promise.all(installations.map(async entry =>
-        catalogEntry(await publicDefinition(entry.agent), entry, workbenchMode() === "local", installations)))),
-    ),
+    GET("/api/catalog", async req => {
+      const entries = await readCatalog(req, installations);
+      return entries ? json(entries) : json({ error: "Agent unavailable" }, 404);
+    }),
     GET("/api/catalog/:id/status", async (req, { params }) => {
       if (!["private", "local"].includes(workbenchMode() ?? "")) return missing();
       const entry = installations.find(({ agent }) => agent.definition.id === params.id);
@@ -92,12 +95,13 @@ export default defineChannel({
       const entry = installations.find(i => i.agent.definition.id === params.id);
       if (!entry) return json({ error: "Definition unavailable" }, 404);
       const { agent } = entry;
+      const access = operator(req);
       const signal = AbortSignal.any([req.signal, AbortSignal.timeout(15000)]);
       const [providers, connections] = await Promise.all([
         agent.providerTools?.(signal),
-        workbenchMode() === "local" ? entry.connections?.(signal) : undefined,
+        access === "local" ? entry.connections?.(signal) : undefined,
       ]);
-      const definition = catalogEntry(await publicDefinition(agent), entry, workbenchMode() === "local", installations);
+      const definition = catalogEntry(await publicDefinition(agent), entry, access === "private" ? access : !!access, installations);
       return json({
         tools: [...(connections?.tools ?? []), ...(definition.capabilities ?? []), ...(providers?.tools ?? []).map(tool => ({
           ...tool, name: mountedName(agent.eve?.mount, tool.name),
@@ -105,6 +109,21 @@ export default defineChannel({
         connections: [...(connections?.connections ?? []), ...(providers?.connections ?? [])],
         notices: [...(connections?.notices ?? []), ...(definition.catalogNotice ? [definition.catalogNotice] : []), ...(providers?.notices ?? [])],
       });
+    }),
+    GET("/api/activity", async (req, { invokeTool }) => {
+      const query = activityQuery.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+      if (!query.success) return json({ error: "Invalid activity filters" }, 400);
+      const local = operator(req) === "local";
+      const schedules = await scheduleSummaries(query.data, local ? installations : [], req.signal, async tool => {
+        const result = await invokeTool(tool, { action: "list" }, { auth: {
+          authenticator: "schedule-adapter", principalId: tool, principalType: "service", attributes: { clock: "false" },
+        } });
+        if (result.outcome !== "completed") throw Error("Schedule history unavailable");
+        return (result.output as { history?: import("@melon/agent-contract").ScheduleRun[] }).history ?? [];
+      });
+      const page = await activityPage(query.data, installations.map(entry => entry.agent.definition),
+        schedules.rows, local ? row => visibleChannel(req, row) : undefined, req.signal);
+      return json({ ...page, schedulesUnavailable: schedules.unavailable });
     }),
     GET("/api/runs", async req => {
       const params = new URL(req.url).searchParams;
@@ -116,9 +135,9 @@ export default defineChannel({
     }),
     GET("/api/conversations", async req=>{
       const agent=catalog.get(new URL(req.url).searchParams.get("agent") ?? "")?.definition;
-      if (!agent || (!agent.conversation && !agent.channelOnly && !installations.some(i => i.delegation && i.agent.definition.id === agent.id))) return missing();
-      if (new URL(req.url).searchParams.get("results") === "1")
+      if (agent && new URL(req.url).searchParams.get("results") === "1")
         return await sharedResults(req, agent.id) ?? missing();
+      if (!agent || (!agent.conversation && !agent.channelOnly && !installations.some(i => i.delegation && i.agent.definition.id === agent.id))) return missing();
       const rows = agent.conversation ? await listConversations(agent.id,agent.conversation.field) : [];
       const channels = await channelList(req, agent.id);
       return json([...rows, ...channels].sort((a,b) =>

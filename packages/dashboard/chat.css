@@ -214,3 +214,9 @@
 .chat-choose a:hover { background:var(--tint); }
 .chat-choose strong { display:block; font-size:16px; color:var(--ink); margin-bottom:4px; }
 .chat-choose svg { flex:none; color:var(--accent); }
+
+.chat-pane { height: 100%; min-height: 0; }
+.chat-pane .chat-toolbar { border-bottom: 1px solid var(--border); padding-block: 10px; }
+.chat-pane .chat-session-title a:hover { text-decoration: underline; }
+.chat-pane .chat-start > a { display: block; margin: 15px auto; text-align: center; }
+.chat-pane .chat-thread:has(.chat-start) { overflow: auto; }

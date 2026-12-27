@@ -27,10 +27,11 @@ export function projectEve(
     string,
     { description?: string; inputSchema: unknown }
   >,
+  view: "profile" | "directory" = "profile",
 ): Definition {
   // Only project public descriptors. Never serialize the raw inspection response,
   // unapproved prompts, connection URLs, resolver state or model credentials.
-  const systemInstructions = info.instructions.static
+  const systemInstructions = view === "directory" ? undefined : info.instructions.static
     .filter(
       (entry) =>
         options.publicSystemPaths?.includes(entry.logicalPath) &&
@@ -67,6 +68,11 @@ export function projectEve(
       };
     }),
   ];
+  const workspace = !!workspaceTools && info.tools.dynamic.some(({ slug }) => slug === "files");
+  const skills = info.skills.static.map(skill => skill.name);
+  // The host still applies the directory's response allowlist. Skip schema
+  // conversion and tool inspection when only the live roster is requested.
+  if (view === "directory") return { ...def, roles, workspace, skills };
   // Eve lists root tools only. Registered children bind the same workspace tools.
   const workspaceRoles = roles.map(role => role.id).filter(id => !options.workspaceRoles || options.workspaceRoles.includes(id));
   const tools = new Map<string, Capability>();
@@ -180,9 +186,7 @@ export function projectEve(
       .filter(s => !options.mount || s.name === options.mount || s.name.startsWith(prefix))
       .map(({ name, cron, timezone }) => ({ name, cron, timezone })),
     roles,
-    workspace:
-      !!workspaceTools &&
-      info.tools.dynamic.some(({ slug }) => slug === "files"),
+    workspace,
     delegation: roles.length > 1,
     capabilities: [...tools.values()],
     // Resolve local declarations while the installation mount is known. A lead
@@ -199,7 +203,7 @@ export function projectEve(
       return { ...item, tools: [...new Set(keys)] };
     }) }),
     model: options.models?.lead ?? info.agent.model.id ?? def.model,
-    skills: info.skills.static.map((s) => s.name),
+    skills,
   };
 }
 

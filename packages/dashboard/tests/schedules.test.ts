@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scheduleLabel, simpleCron, scheduleHistory, scheduleRows, type Task } from "../lib/schedules";
+import type { Definition, ScheduleRun } from "@melon/agent-contract";
+import { scheduleBatch, scheduleGroup, scheduleSources, attributedOutputs, scheduleLabel, simpleCron, scheduleHistory, scheduleRows, type Task } from "../lib/schedules";
 
 const agent = { id: "one", name: "One" };
 const task: Task = {
@@ -68,4 +69,55 @@ test("history includes older completed tasks once and skips active schedules", (
   const history = scheduleHistory([task, completed]);
   assert.deepEqual(history.map(run => run.id), ["done"]);
   assert.deepEqual(scheduleHistory([completed], history), history);
+});
+
+test("schedule batches limit reads and continue a busy adapter after untouched agents", async () => {
+  const sources = scheduleSources(Array.from({ length: 10 }, (_, i) => ({
+    ...agent, id: String(i), version: "1", description: "", inputSchema: {}, outputSchema: {},
+    example: null, scheduling: { state: "ready" },
+  })));
+  const seen: string[] = [];
+  let queue: typeof sources | undefined = sources;
+  for (let batch = 0; queue && batch < 4; batch++) {
+    const page = await scheduleBatch(queue, async source => {
+      seen.push(source.agent + (source.cursor ?? ""));
+      return { data: [], cursor: source.cursor || source.agent !== "0" ? null : "later" };
+    });
+    assert.ok(page.batch.length <= 4);
+    queue = page.next;
+  }
+  assert.deepEqual(seen, [...sources.map(source => source.agent), "0later"]);
+  assert.equal(queue, undefined);
+});
+
+test("workspace jobs, owner reminders and checks stay separate across adapters and failed pages", () => {
+  const installed: Definition = {
+    ...agent, version: "1", description: "", inputSchema: {}, outputSchema: {}, example: null,
+    scheduling: { state: "ready" }, workspaceSchedules: { ownerReminders: true, audience: "Group" }, hasStatus: true,
+  };
+  const [workspace, jobs, checks] = scheduleSources([installed]);
+  const pages = [
+    { source: workspace, data: [task] },
+    { source: jobs, data: [{ ...task, displayName: "Personal" }] },
+    { source: checks, data: [], checks: [{ name: "Monitor", cron: "* * * * *", timezone: "UTC", state: "paused" as const, next: null, destination: "On-call" }] },
+    { source: { ...jobs, agent: "two" }, data: [task] },
+  ];
+  const all = scheduleGroup(installed, pages);
+  assert.deepEqual(all.rows.map(row => [row.title, row.destination]), [
+    ["Monitor", "On-call"], ["Personal", "Private reminder"], ["Digest", "Group"],
+  ]);
+  assert.equal(new Set(all.rows.map(row => row.key)).size, 3);
+  const revoked = scheduleGroup(installed, [...pages, { source: jobs, data: [], failed: true }]);
+  assert.ok(revoked.failed);
+  assert.deepEqual(revoked.rows.map(row => row.title), ["Monitor", "Digest"]);
+});
+
+test("only records explicitly attributed to the same agent, chat and turn appear as scheduled outputs", () => {
+  const receipt: ScheduleRun = { id: "run", name: "Update", timezone: "UTC", ranAt: 1, outcome: "completed", conversationId: "chat", turnId: "target" };
+  const values = [["a", "chat", "target"], ["b", "chat", "target"], ["a", "chat", "other"], ["a", "else", "target"]];
+  const tables = [{ id: "notes", name: "Notes", columns: [], rows: [], items: values.map(([agent, conversationId, turnId], i) => ({
+    id: "note-" + i, title: "Test", contributors: [{ agent, name: agent, conversationId, turnId, date: "" }],
+  })) }];
+  assert.deepEqual(attributedOutputs("a", receipt, tables).map(item => item.id), ["note-0"]);
+  assert.deepEqual(attributedOutputs("a", { ...receipt, turnId: undefined }, tables), []);
 });

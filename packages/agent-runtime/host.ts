@@ -1,5 +1,5 @@
 import type { HookContext } from "eve/hooks";
-import type { Agent, AgentStatus, WorkspaceResource, ResultTable, Assignment, ChannelConversation, ToolInspection } from "@melon/agent-contract";
+import type { Agent, AgentStatus, WorkspaceResource, ResultQuery, ResultTable, Assignment, ChannelConversation, ToolInspection } from "@melon/agent-contract";
 import type { AuthFn } from "eve/channels/auth";
 
 export type Query = (statement: string, args?: (string | number)[]) => Promise<Record<string, unknown>[]>;
@@ -20,6 +20,7 @@ export type KnowledgeCaller =
   | { kind: "agent"; session: Session; author: string; audience: string };
 
 export type KnowledgeSource = {
+  collection?: WorkspaceResource["collection"];
   /** Optional dashboard restriction for a single protected document. */
   document?: { file: string; maxLength: number };
   id: string;
@@ -38,14 +39,40 @@ export type ResolveConversation = (agent: string, session: string) => Promise<st
 export type ResourceReader = WorkspaceResource & {
   available?: () => boolean;
   read: (resolve?: ResolveConversation) => Promise<ResultTable>;
+  /** Optional native reader for large tables. Apply filters before slicing. */
+  query?: (query: ResultQuery, resolve: ResolveConversation) => Promise<ResultTable>;
 };
+
+function publicCollection(collection: WorkspaceResource["collection"]) {
+  if (!collection) return;
+  const { id, name, shared } = collection;
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || !name.trim()) throw Error("Invalid collection");
+  return { id, name, shared };
+}
+
+/** Project grants without opening a mount. Recheck effective writability when opening it. */
+export function workspaceFolders(entry: Installation, mode: "local" | "private" = "local"): WorkspaceResource[] {
+  return entry.sharedWorkspace?.knowledge?.flatMap(source => {
+    if (source.document) return [];
+    const grant = source.access({ kind: "dashboard", mode });
+    if (grant !== "read" && grant !== "write") return [];
+    return [{
+      id: "folder-" + source.id, folder: source.id, name: source.label,
+      audience: source.audience ?? entry.sharedWorkspace!.label,
+      actions: grant === "read" ? "Read only" : "Can edit local files", storage: "Files",
+      collection: publicCollection(source.collection) ?? { id: "files", name: "Files" },
+    }];
+  }) ?? [];
+}
 
 export function workspaceResources(entries?: readonly ResourceReader[]): WorkspaceResource[] | undefined {
   const seen = new Set<string>();
-  return entries?.flatMap(({ id, name, audience, actions, storage, highlights, available }) => {
+  return entries?.flatMap(({ id, name, audience, actions, storage, highlights, available, collection, label }) => {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(id) || seen.has(id)) throw Error("Invalid workspace resource");
     seen.add(id);
-    return available && !available() ? [] : [{ id, name, audience, actions, storage, highlights }];
+    return available && !available() ? [] : [{
+      id, name, audience, actions, storage, highlights, label, collection: publicCollection(collection),
+    }];
   });
 }
 

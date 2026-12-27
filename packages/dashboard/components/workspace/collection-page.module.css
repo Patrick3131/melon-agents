@@ -1,0 +1,35 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  max-width: 90rem;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 26px);
+  gap: 16px;
+  overflow: auto;
+  color: var(--ink);
+  font-size: 14px;
+}
+.unavailable { padding: 20px; color: var(--muted); }
+.heading, .views { display: flex; align-items: center; flex-wrap: wrap; }
+.heading { gap: 10px 24px; justify-content: space-between; }
+.heading > div { min-width: 0; overflow-wrap: anywhere; }
+.heading h1 { font-size: 20px; line-height: 1.3; letter-spacing: -.035em; font-weight: 650; margin: 0 0 3px; }
+.access { color: var(--muted); font-size: 13px; }
+.access summary { cursor: pointer; list-style-type: disclosure-closed; }
+.access[open] summary { list-style-type: disclosure-open; }
+.access summary:hover { color: var(--accent); }
+.access div { margin-block: 8px; line-height: 1.5; max-width: 52ch; }
+.access small { display: block; font-size: 12px; }
+.views { padding: 3px; border-radius: 8px; background: var(--soft); gap: 3px; }
+.views button, .all { padding: 6px 10px; font-size: 13px; font-weight: 500; border-radius: 6px; color: var(--muted); }
+.views button[aria-pressed=true] { color: var(--ink); background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+.views button:hover, .all { color: var(--accent); }
+.files { min-height: 0; flex: 1; }
+@media (max-width: 540px) {
+  .page { gap: 12px; }
+  .views { width: 100%; }
+  .views button { flex: 1; font-size: 12px; padding: 7px; }
+}

@@ -1,6 +1,8 @@
 import type { ResultItem, ResultTable } from "@melon/agent-contract";
 import { ChevronRight, MessageSquarePlus } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { saveReturnDraft } from "../../lib/draft-return";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { resultUrl } from "../../lib/results-csv";
@@ -12,10 +14,14 @@ export const resultsPath = (agent: string, resource?: string) =>
   "conversations?agent=" + encodeURIComponent(agent) + "&results=1" +
   (resource ? "&resource=" + encodeURIComponent(resource) : "");
 
-function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; item: ResultItem }) {
+function questionKey(agent: string, table: string, item: string) {
+  return JSON.stringify(["result-destination", agent, table, item]);
+}
+
+function FollowUp({ agent, table, item, href }: { agent: string; table: ResultTable; item: ResultItem; href?: string }) {
   const router = useRouter();
   const recipients = table.recipients ?? [];
-  const destinationKey = JSON.stringify(["result-destination", agent, table.id, item.id]);
+  const destinationKey = questionKey(agent, table.id, item.id);
   const [initial] = useState(() => {
     try {
       const value = JSON.parse(sessionStorage.getItem(destinationKey) ?? "null");
@@ -31,16 +37,30 @@ function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; i
   const referenceKey = draftKey + ":reference";
   const [detachments, remember] = useState<Record<string, boolean>>({});
   const attach = !(detachments[referenceKey] ?? (sessionStorage.getItem(referenceKey) === "off"));
+  const composer = useRef<HTMLElement>(null);
   useEffect(() => {
-    sessionStorage.setItem(destinationKey, JSON.stringify({ recipient, resume }));
-  }, [destinationKey, recipient, resume]);
+    const field = composer.current?.querySelector("textarea");
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => field.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [draftKey]);
   const [pending, setPending] = useState(false);
   const retry = useRef<{ request: string; key: string } | null>(null);
   const to = recipients.find(r => r.id === recipient);
   const chats = new Map(item.contributors.flatMap(c =>
     c.agent === recipient && c.conversationId ? [[c.conversationId, c.date] as const] : []));
   const available = !!to && (!resume || chats.has(resume));
-  return <section className={s.question} aria-label={"Ask about " + item.title}>
+  return <section ref={composer} className={s.question} aria-label={"Ask about " + item.title}
+    onChange={event => {
+      if (!(event.target instanceof HTMLTextAreaElement)) return;
+      if (!event.target.value.trim()) {
+        sessionStorage.removeItem(destinationKey);
+        return;
+      }
+      sessionStorage.setItem(destinationKey, JSON.stringify({ recipient, resume }));
+      if (href) saveReturnDraft({ href: href + "&" + new URLSearchParams({ draft: item.id }), agent: recipient, key: draftKey });
+    }}>
     <fieldset disabled={pending}>
       <label>Ask
         <select value={recipient} onChange={event => { choose(event.target.value); setResume(""); }}>
@@ -68,7 +88,7 @@ function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; i
       send={async text => {
         setPending(true);
         try {
-          const tables = await api<ResultTable[]>(resultsPath(agent, table.id));
+          const tables = await api<ResultTable[]>(resultsPath(agent, table.id) + "&" + new URLSearchParams({ record: item.id }));
           const latest = tables.find(t => t.id === table.id);
           const current = latest?.items?.find(i => i.id === item.id);
           if (!current || !latest?.recipients?.some(r => r.id === recipient) ||
@@ -97,52 +117,48 @@ function FollowUp({ agent, table, item }: { agent: string; table: ResultTable; i
   </section>;
 }
 
-export function Finding({ item, table, agent, open, toggle }: {
+export function Finding({ item, table, agent, open, toggle, asking, onAsk, href }: {
   item: ResultItem; table: ResultTable; agent: string; open: boolean; toggle: () => void;
+  asking: boolean; onAsk: () => void; href?: string;
 }) {
   const latest = item.contributors.at(-1);
-  const [asking, ask] = useState(false);
-  const card = useRef<HTMLElement>(null);
-  const returnKey = JSON.stringify(["result-return", agent, table.id, item.id]);
-  useEffect(() => {
-    if (!open) return;
-    const saved = sessionStorage.getItem(returnKey);
-    if (!saved) return;
-    sessionStorage.removeItem(returnKey);
-    const links = card.current?.querySelectorAll<HTMLAnchorElement>("a[data-source]") ?? [];
-    for (const link of links) {
-      if (saved !== link.href && saved !== "ask:" + link.href) continue;
-      if (saved.startsWith("ask:")) ask(true);
-      link.focus({ preventScroll: true });
-      break;
-    }
-  }, [open, returnKey]);
-  return <article ref={card} className={s.finding}>
-    <button className={s.title} type="button" onClick={toggle} aria-expanded={open}>
-      <ChevronRight size={16} aria-hidden />
-      <span>{item.title}</span>
-      {latest && <small>{latest.name} · <time dateTime={latest.date}>{new Date(latest.date).toLocaleDateString()}</time></small>}
-    </button>
+  const links = new Map<string, string>();
+  for (const c of item.contributors) {
+    if (!c.conversationId) continue;
+    const url = "/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "");
+    links.set(url, c.name + " · " + new Date(c.date).toLocaleString());
+  }
+  const sources = [...links];
+  const resume = typeof window !== "undefined" && sessionStorage.getItem(questionKey(agent, table.id, item.id));
+  return <article className={s.finding}>
+    <div className={s.row}>
+      <button className={s.title} type="button" onClick={toggle} aria-expanded={open}>
+        <ChevronRight size={16} aria-hidden />
+        <span>{item.title}{item.subtitle && <small>{item.subtitle}</small>}</span>
+        {latest && <small>{latest.name} · <time dateTime={latest.date}>{new Date(latest.date).toLocaleDateString()}</time></small>}
+      </button>
+      {sources.length === 1 && <Link prefetch={false} href={sources[0][0]} className={s.source}>Source</Link>}
+      {sources.length > 1 && <details className={s.sources}>
+        <summary>{sources.length} sources</summary>
+        <div>{sources.map(([url, label]) => <Link prefetch={false} key={url} href={url}>{label}</Link>)}</div>
+      </details>}
+      {!!table.recipients?.length && <button className={s.ask} type="button" aria-expanded={asking} onClick={onAsk}>
+        <MessageSquarePlus size={15} aria-hidden/> {asking ? "Close" : resume ? "Resume" : "Ask"}
+      </button>}
+    </div>
     {open && <div className={s.body}>
+      {asking && !!table.recipients?.length && <FollowUp agent={agent} item={item} table={table} href={href} />}
       {item.contributors.map((c, i) => <div key={i} className={s.contribution}>
         <strong>{c.name}</strong> · <time dateTime={c.date}>{new Date(c.date).toLocaleString()}</time>
-        {c.conversationId && <> · <a data-source="" onClick={event => {
-          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
-            sessionStorage.setItem(returnKey, (asking ? "ask:" : "") + event.currentTarget.href);
-        }} href={"/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "")}>Open conversation</a></>}
+        {c.conversationId && <> · <Link prefetch={false}
+          href={"/s/" + encodeURIComponent(c.conversationId) + (c.turnId ? "#turn-" + encodeURIComponent(c.turnId) : "")}>Open conversation</Link></>}
         {c.note && <p>{c.note}</p>}
       </div>)}
       {!!item.details?.length && <dl>{item.details.map(({ label, value }, i) => {
         const url = resultUrl({ label, href: value });
         return <div key={i}><dt>{label}</dt><dd>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{value}</a> : value}</dd></div>;
       })}</dl>}
-      <div className={s.footer}>
-        {!!table.recipients?.length && <button type="button" aria-expanded={asking} onClick={() => ask(!asking)}>
-          <MessageSquarePlus size={15} aria-hidden/> {asking ? "Close question" : "Ask about this"}
-        </button>}
-        <details><summary>Reference</summary><code>{item.id}</code></details>
-      </div>
-      {asking && !!table.recipients?.length && <FollowUp agent={agent} item={item} table={table} />}
+      <details className={s.footer}><summary>Reference</summary><code>{item.id}</code></details>
     </div>}
   </article>;
 }

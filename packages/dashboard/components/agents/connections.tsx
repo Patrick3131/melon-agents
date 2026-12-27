@@ -1,4 +1,6 @@
 import type { Definition, ToolCatalog } from "@melon/agent-contract";
+import Link from "next/link";
+import { definitionHref } from "../../lib/utils";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { toolsForRole } from "./agent-roles";
@@ -53,8 +55,8 @@ export function Connections({ def, defs, discovery, prefix, target }: {
   def: Definition; discovery: ReturnType<typeof useConnections>; prefix: string;
 }) {
   const { catalog, refresh } = discovery;
-  const local = def.workspace || def.hasResults;
-  const others = defs.filter(item => item.hasProviderTools && item.dashboardChat && item.id !== def.id);
+  const others = defs.filter(item => item.hasProviderTools && item.id !== def.id);
+  const [query, search] = useState("");
   const selected = catalog?.connections?.find(s => encodeURIComponent(s.id) === target);
   const services = selected ? [selected] : catalog?.connections;
   const actions = toolsForRole(catalog?.tools ?? []).filter(t => t.service && (!selected || t.service === selected.name));
@@ -91,9 +93,13 @@ export function Connections({ def, defs, discovery, prefix, target }: {
       ))}
       {!!catalog?.notices.length && <div role="status">{catalog.notices.map(n => <p key={n}>{n}</p>)}</div>}
       {!!actions.length && <section>
-        <h3>Connected actions</h3>
+        <h3>Connected actions · {actions.length}</h3>
+        {actions.length > 5 && <label className={styles.search}>
+          <input type="search" aria-label="Filter connected actions" placeholder="Filter connected actions…"
+            value={query} onChange={event => search(event.target.value)} />
+        </label>}
         <div className={styles.roleLinks}>
-          {actions.map(action => <a key={action.name} href={prefix + "tools/" + encodeURIComponent(action.name)}>
+          {actions.filter(action => [action.name, action.label, action.service].join(" ").toLowerCase().includes(query.toLowerCase())).map(action => <a key={action.name} href={prefix + "tools/" + encodeURIComponent(action.name)}>
             {action.label ?? action.name}<small>{action.service}</small>
           </a>)}
         </div>
@@ -104,16 +110,15 @@ export function Connections({ def, defs, discovery, prefix, target }: {
         {!catalog?.connections?.some(service => service.contexts?.length) &&
           <p>Scheduled jobs and delegated sessions can have different permissions. Refresh checks dashboard access only.</p>}
         <div className={styles.agentLinks}>
-          {local && <a href="#workspace">Open workspace</a>}
           {!!def.capabilities?.length && <a href={prefix + "tools"}>Browse registered tools</a>}
         </div>
       </section>
       {!!others.length && <details className={styles.prompt}>
         <summary>Check another agent</summary>
         <div className={styles.agentLinks}>
-          {others.map(agent => <a key={agent.id} href={"/chat/" + encodeURIComponent(agent.id) + "#agent/connections"}>
+          {others.map(agent => <Link key={agent.id} prefetch={false} href={definitionHref(agent.id) + "#connections"}>
             {agent.name}
-          </a>)}
+          </Link>)}
         </div>
       </details>}
     </div>

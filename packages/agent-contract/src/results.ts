@@ -2,6 +2,10 @@
 export interface WorkspaceResource {
   id: string;
   name: string;
+  /** Views share an installation-wide destination only by explicit opt-in. */
+  collection?: { id: string; name: string; shared?: boolean };
+  label?: string;
+  folder?: string;
   audience: string;
   actions: string;
   storage: string;
@@ -26,10 +30,12 @@ export interface ResultContributor {
 export interface ResultItem {
   id: string;
   title: string;
+  subtitle?: string;
   contributors: ResultContributor[];
   details?: { label: string; value: string }[];
 }
 export interface ResultTable {
+  page?: { index: number; total: number; size: number };
   /** Optional context follows the original row, outside the sortable and exportable cells. */
   items?: ResultItem[];
   audience?: string;
@@ -39,6 +45,73 @@ export interface ResultTable {
   columns: ResultColumn[];
   defaultSort?: { column: string; direction: "asc" | "desc" };
   rows: ResultCell[][];
+}
+
+export interface ResultQuery {
+  /** Omit the page for a full filtered export. */
+  page?: number;
+  search?: string;
+  record?: string;
+  sort?: ResultTable["defaultSort"];
+  date?: { column: string; from?: number; until?: number };
+}
+export const resultPageSize = 20;
+
+/** Project only declared fields. Database keys and private columns stay on the server. */
+export function resultTable(id: string, name: string, columns: ResultColumn[], rows: Record<string, unknown>[]): ResultTable {
+  return { id, name, columns, rows: rows.map(row => columns.map(({ id, type }): ResultCell => {
+    const value = row[id];
+    if (value == null) return null;
+    if (type === "number" && Number.isFinite(Number(value))) return Number(value);
+    if (type === "boolean" && typeof value === "boolean") return value;
+    if (value instanceof Date) return value.toISOString();
+    if (type === "link" && typeof value === "object" && "href" in value && "label" in value)
+      return { label: String(value.label), href: String(value.href) };
+    return String(value);
+  })) };
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const cellText = (value: ResultCell) => value && typeof value === "object" ? value.label : String(value ?? "");
+
+/** Server fallback for readers with no native pagination. Item IDs stay paired with the original rows. */
+export function resultPage(table: ResultTable, query: ResultQuery): ResultTable {
+  const { date, record, page, sort = table.defaultSort } = query;
+  const needle = query.search?.trim().toLowerCase();
+  const dateIndex = table.columns.findIndex(c => c.id === date?.column && (c.type === "date" || c.type === "datetime"));
+  const sortIndex = table.columns.findIndex(c => c.id === sort?.column);
+  const indices = table.rows.map((_, i) => i).filter(i => {
+    const row = table.rows[i];
+    const item = table.items?.[i];
+    if (record !== undefined) return item?.id === record;
+    if (date && dateIndex >= 0) {
+      const time = Date.parse(cellText(row[dateIndex]));
+      if (!(time >= (date.from ?? -Infinity) && time < (date.until ?? Infinity))) return false;
+    }
+    if (!needle) return true;
+    const match = (text?: string) => text?.toLowerCase().includes(needle);
+    return match(item?.id) || match(item?.title) ||
+      item?.contributors.some(c => match(c.name) || match(c.note)) ||
+      item?.details?.some(d => match(d.label) || match(d.value)) ||
+      row.some(c => match(cellText(c)) || (typeof c === "object" && c && match(c.href)));
+  });
+  if (sort && sortIndex >= 0) indices.sort((a, b) => {
+    const x = table.rows[a][sortIndex], y = table.rows[b][sortIndex];
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    const type = table.columns[sortIndex].type;
+    const compare = type === "date" || type === "datetime" ? Date.parse(cellText(x)) - Date.parse(cellText(y))
+      : typeof x === "number" && typeof y === "number" ? x - y : collator.compare(cellText(x), cellText(y));
+    return sort.direction === "desc" ? -compare : compare;
+  });
+  const size = resultPageSize, total = indices.length;
+  const index = Math.min(page ?? 0, Math.max(Math.ceil(total / size) - 1, 0));
+  const selected = page === undefined ? indices : indices.slice(index * size, (index + 1) * size);
+  return {
+    ...table,
+    rows: selected.map(i => table.rows[i]),
+    ...(table.items && { items: selected.map(i => table.items![i]) }),
+    ...(page !== undefined && { page: { index, total, size } }),
+  };
 }
 
 export function validateResults(tables: ResultTable[]) {
@@ -65,6 +138,8 @@ export interface ScheduleIssue {
 }
 
 export interface ScheduleRun {
+  /** Exact registered resources and record IDs visible to this viewer. */
+  outputs?: { resource: string; record: string }[];
   managedBy?: string;
   destination?: string;
   workspace?: boolean;

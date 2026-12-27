@@ -1,61 +1,9 @@
-.layout {
-  display: grid;
-  grid-template-columns: clamp(246px, 22%, 304px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.catalog,
 .toolPicker,
 .schemaView,
 .reading {
   display: grid;
   gap: 12px;
   min-width: 0;
-}
-.group,
-.detail,
-.empty {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--panel-radius);
-  background: var(--card);
-}
-.group {
-  overflow: clip;
-}
-.group h2 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  margin: 0;
-  background: color-mix(in srgb, var(--soft) 45%, var(--card));
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 620;
-  letter-spacing: 0;
-}
-.group h2 span {
-  padding: 0 5px;
-  min-width: 18px;
-  border-radius: 4px;
-  background: var(--soft);
-  color: var(--muted);
-  text-align: center;
-  font:
-    11px/17px var(--ui-mono);
-}
-.group a {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  border-top: 1px solid var(--border);
-  padding: 9px 13px;
-  font-size: 13px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
 }
 .model {
   display: block;
@@ -64,28 +12,12 @@
   font-size: 12px;
   font-weight: 400;
 }
-.group a svg {
-  color: var(--muted);
-}
-.group a:hover,
 .toolRows button:hover,
 .docSelect button:hover {
   background: var(--soft);
 }
-.group a:focus-visible,
 .toolRows button:focus-visible {
   outline-offset: -3px;
-}
-.group a[aria-current] {
-  color: var(--accent);
-  background: var(--tint);
-  box-shadow: inset 3px 0 var(--accent);
-}
-.group a[aria-current] svg {
-  color: var(--accent);
-}
-.mobilePicker {
-  display: none;
 }
 .detail {
   container-type: inline-size;
@@ -94,9 +26,6 @@
   grid-template-rows: auto minmax(0, 1fr);
   overflow: clip;
 }
-.intro {
-  padding: 14px 20px 0;
-}
 .name,
 .meta,
 .meta span,
@@ -104,49 +33,19 @@
 .codeHead,
 .codeHead span,
 .codeHead button,
-.docSelect,
-.mobilePicker label {
+.docSelect {
   display: flex;
   align-items: center;
 }
 .name {
   flex-wrap: wrap;
   overflow-wrap: anywhere;
-  gap: 6px 10px;
+  gap: 8px 14px;
 }
-.name h2 {
-  max-width: calc(100% - 48px);
-  font-size: 20px;
-  letter-spacing: -0.035em;
-  font-weight: 630;
-  line-height: 1.25;
-}
-.glyph {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
-  border-radius: var(--panel-radius);
-  color: var(--accent);
-  background: var(--tint);
-}
-.intro > p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  line-height: 1.6;
-}
-.modelInfo {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-.modelInfo svg { flex: none; }
-.name .modelInfo { margin-inline-start: auto; }
+.name > div:first-child { flex: 1 1 16rem; }
+.name h1 { font-size: 20px; letter-spacing: -.035em; font-weight: 630; line-height: 1.3; margin: 0; }
+.name small { color: var(--muted); font-size: 12px; }
+.name > a[href="#documents"] { font-size: 13px; color: var(--accent); }
 .meta {
   margin-top: 6px;
   flex-wrap: wrap;
@@ -168,7 +67,7 @@
 }
 .content {
   min-height: 0;
-  padding: 20px;
+  padding: 12px 0 24px;
 }
 .content:not([data-workspace]) {
   overflow: auto;
@@ -490,35 +389,6 @@
   font-size: 11px;
   font-weight: 600;
 }
-@media (max-width: 760px) {
-  .catalog {
-    display: none;
-  }
-  .mobilePicker {
-    display: grid;
-    gap: 5px;
-    margin-bottom: 12px;
-  }
-  .mobilePicker label {
-    font-size: 12px;
-    font-weight: 550;
-    color: var(--muted);
-  }
-  .mobilePicker select {
-    min-width: 0;
-    width: 100%;
-    min-height: 44px;
-  }
-}
-@container (max-width: 560px) {
-  .intro {
-    padding: 10px 14px 0;
-  }
-  .content {
-    padding: 15px;
-  }
-}
-
 .agentLinks {
   display: flex;
   flex-wrap: wrap;
@@ -540,9 +410,6 @@
 }
 
 @media (min-width: 761px) {
-  .layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
-  .catalog { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-
   .tools {
     height: 100%;
     grid-template-rows: auto minmax(0, 1fr);
@@ -624,40 +491,6 @@
   .channel { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 
-.roles {
-  display: grid;
-  padding: 5px 0;
-  border-top: 1px solid var(--border);
-  list-style: none;
-  margin: 0;
-}
-.roles li { min-width: 0; }
-.roles a {
-  position: relative;
-  min-height: 44px;
-  padding: 8px 12px 8px 38px;
-  border-top: none;
-  gap: var(--control-gap);
-  font-size: 13px;
-}
-.roles a::before,
-.roles a::after {
-  content: "";
-  position: absolute;
-  left: 21px;
-  border-left: 1px solid var(--border);
-}
-.roles a::before {
-  top: 0;
-  height: 50%;
-  width: 10px;
-  border-bottom: 1px solid var(--border);
-  border-bottom-left-radius: 4px;
-}
-.roles li:not(:last-child) a::after {
-  top: 50%;
-  bottom: 0;
-}
 .parent {
   display: inline-flex;
   align-items: center;
@@ -668,14 +501,6 @@
   overflow-wrap: anywhere;
 }
 .parent:hover { color: var(--accent); }
-.activation {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--accent);
-  background: var(--tint);
-  border-radius: 5px;
-  padding: 3px 7px;
-}
 .roleLinks {
   margin: 8px 0;
   border-block: 1px solid var(--border);
@@ -703,34 +528,8 @@
     gap: 2px 6px;
   }
   .roleLinks svg { grid-area: 1 / 2 / span 2; }
-  .roleLinks a:has(.total) { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .roleLinks a:has(.total) svg { grid-area: auto; }
 }
 
-@media (max-width: 760px) {
-  main:has(.detail) {
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-  }
-  :global(.page):has(.detail) {
-    width: 100%;
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    padding-block: 10px;
-  }
-  .layout {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    align-items: stretch;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    flex: 1;
-    min-height: 0;
-  }
-}
 .examples {
   border-radius: var(--panel-radius);
   background: var(--soft);
@@ -761,29 +560,21 @@
 
 @media (max-height: 479px) {
   .intro { padding-block-start: 6px; }
-  .name h2 { font-size: 16px; }
-  .glyph { display: none; }
+  .name h1 { font-size: 16px; }
 }
-.lead { margin-left: 8px; border-radius: 5px; background: var(--tint); padding: 2px 6px; }
-.roleLinks .lead { color: var(--accent); }
-.detail > .content[data-workspace] { padding: 12px; }
 .prompt summary { color: var(--accent); cursor: pointer; font-size: 14px; }
 .prompt[open] summary { margin-bottom: 12px; }
 
 .detail .reading > :is(div,section) { min-width: 0; }
 .detail .reading > div > p:first-child { margin-top: 0; }
 .detail .reading > div > p:last-child { margin-bottom: 0; }
-.detail .intro { padding: 18px 20px 0; }
-.detail:has(.reading) .intro { width: min(100%, 48rem + 40px); margin-inline: auto; }
 .intro .parent { min-height: 30px; color: var(--accent); }
-.name h2:focus { outline: none; }
-.name h2:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.name h1:focus { outline: none; }
+.name h1:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .roleLinks { margin-block: 0; }
 .roleLinks a { color: var(--ink); min-height: 48px; }
 .roleLinks a:hover { color: var(--accent); }
 .roleLinks a svg { color: var(--muted); justify-self: end; grid-column: -2; }
-.total { font-variant-numeric: tabular-nums; color: var(--accent); }
-.emptyCount { padding: 12px 4px; color: var(--muted); font-size: 13px; }
 .reading > .agentLinks { margin: 0; }
 .prompt .meta { margin-block: 12px; }
 .connections a { flex: 1; min-width: 0; color: var(--accent); overflow-wrap: anywhere; }
@@ -791,15 +582,131 @@
 .rawSchema { margin-top: 18px; }
 .rawSchema > code { display: block; margin-block: 12px; }
 @container (max-width: 560px) {
-  .detail .intro { padding: 12px 14px 0; }
-  .detail .content { padding: 14px; }
   .reading { gap: 16px; }
   .reading .meta { display: grid; }
   .search input { height: 44px; font-size: 16px; }
-  .name .modelInfo { margin-inline-start: 0; }
   .mobileTool { font-size: 16px; }
 }
 @media (pointer: coarse) {
   .detail :is(summary, button, .parent, .agentLinks a) { min-height: 44px; }
   .detail summary { padding-block: 10px; }
+}
+
+.detail {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  overflow-wrap: anywhere;
+}
+.intro, .profile {
+  width: min(100%, 56rem);
+  margin-inline: auto;
+}
+.intro { padding-top: 2px; }
+.detail:has([data-workspace]) .intro,
+.detail:has(.tools) .intro { width: 100%; }
+.profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: start;
+}
+.profile > [hidden] { display: none; }
+.profile p { margin: 0; line-height: 1.55; }
+.profile p + p { margin-top: 5px; }
+.profile h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.profile > section { min-width: 0; }
+.profile .caption, .profile .scope { font-size: 13px; color: var(--muted); margin-top: 5px; }
+.profile .caption a, .collectionList a { color: var(--accent); }
+.profile .caption a:hover, .collectionList a:hover, .name > a:hover { text-decoration: underline; }
+.profile .prompt { margin-top: 12px; }
+.profile .agentLinks { margin-top: 6px; }
+.profile .agentLinks:empty { display: none; }
+.profile .agentLinks a { background: var(--card); }
+.profile .agentLinks a:is(:hover,[aria-current]) { background: var(--tint); border-color: var(--accent); }
+.profile .agentLinks + h3 { margin-top: 16px; }
+.rolePicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin: 12px 0 5px;
+  font-size: 13px;
+}
+.rolePicker > span { font-weight: 550; }
+.rolePicker select, .mobileTool {
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: var(--control-radius);
+  color: var(--ink);
+}
+.rolePicker small { color: var(--muted); font-size: 12px; }
+.summaries {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  gap: 10px;
+}
+.summaries button {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--card);
+  padding: 12px 14px;
+  text-align: left;
+}
+.summaries strong { display: flex; align-items: center; gap: 6px; width: 100%; font-weight: 600; }
+.summaries small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.summaries svg { margin-inline-start: auto; flex-shrink: 0; color: var(--accent); }
+.summaries span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.summaries button:is(:hover,[aria-expanded="true"]) { border-color: var(--accent); }
+.summaries button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.collectionList { margin-top: 8px; border-top: 1px solid var(--border); }
+.collectionList > div {
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  column-gap: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.collectionList > div > a { grid-row: span 2; font-weight: 550; }
+.collectionList > div > span + span { color: var(--muted); }
+.collectionList summary { color: var(--accent); }
+.collectionList details div { margin-block: 4px; color: var(--muted); }
+@container (max-width: 36rem) {
+  .summaries, .collectionList > div { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .summaries button { padding: 9px 12px; }
+  .profile { gap: 12px; }
+  .name > div:first-child { flex-basis: 100%; }
+  .rolePicker select { flex: 1; }
+  .rolePicker small { flex: 1 0 100%; }
+  .profile .agentLinks { gap: 5px; }
+}
+@media (pointer: coarse) {
+  .name > a, .rolePicker select { min-height: 44px; }
+  .name > a { display: inline-flex; align-items: center; }
+}
+.detail { padding: clamp(14px, 2vw, 26px); }
+.profile > div:first-child > p:not(.scope) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }

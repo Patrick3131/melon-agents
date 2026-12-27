@@ -1,4 +1,4 @@
-import type { AgentStatus, Definition, ScheduleRun } from "@melon/agent-contract";
+import type { AgentStatus, Definition, ResultTable, ScheduleRun } from "@melon/agent-contract";
 import type { ScheduleRecord } from "eve/schedules";
 
 export const repeatOptions = new Map([
@@ -24,11 +24,12 @@ export function scheduleLabel(cron: string) {
 export type Task = ScheduleRecord & { next?: number | null; workspace?: boolean; managedBy?: string; destination?: string };
 export type ScheduleRow = {
   key: string;
-  agent: Pick<Definition, "id" | "name">;
+  agent: Pick<Definition, "id" | "name" | "dashboardChat" | "conversation">;
   title: string;
   expression: ScheduleRecord["expression"];
   state: "active" | "paused" | "blocked" | "completed";
   next?: number | null;
+  destination?: string;
   task?: Task;
 };
 
@@ -39,12 +40,13 @@ export function scheduleRows(
   tasks: Task[],
   checks: AgentStatus["schedules"] = [],
 ) {
-  const rows: ScheduleRow[] = checks.map(({ name, timezone, next, state, ...timing }) => ({
+  const rows: ScheduleRow[] = checks.map(({ name, timezone, next, state, destination, ...timing }) => ({
     key: JSON.stringify([agent.id, "check", name]),
     agent,
     title: name,
     expression: "cron" in timing ? { type: "cron", cron: timing.cron, timezone } : { type: "single", at: timing.at, timezone },
     state,
+    destination,
     next,
   }));
   for (const task of tasks) {
@@ -56,6 +58,7 @@ export function scheduleRows(
       state: task.state === "inactive" ? "paused" : task.state,
       next: task.state === "active" ? task.next : null,
       task,
+      destination: task.destination,
     });
   }
   return rows;
@@ -75,4 +78,73 @@ export function scheduleHistory(tasks: Task[], history: ScheduleRun[] = []): Sch
       outcome: "unavailable",
     }],
   )];
+}
+
+export type ScheduleSource = { agent: string; kind: "checks" | "jobs" | "workspace"; cursor?: string };
+
+// Each adapter has its own cursor. Queue any continuations behind the other
+// agents so that a long task list does not monopolize the overview.
+export function scheduleSources(agents: Definition[]) {
+  const sources: ScheduleSource[] = [];
+  for (const agent of agents) {
+    if (agent.scheduling?.state === "ready") {
+      if (agent.workspaceSchedules) sources.push({ agent: agent.id, kind: "workspace" });
+      if (!agent.workspaceSchedules || agent.workspaceSchedules.ownerReminders)
+        sources.push({ agent: agent.id, kind: "jobs" });
+    }
+    if (agent.hasStatus) sources.push({ agent: agent.id, kind: "checks" });
+  }
+  return sources;
+}
+
+export type SchedulePage = {
+  source: ScheduleSource;
+  data: Task[];
+  history?: ScheduleRun[];
+  checks?: AgentStatus["schedules"];
+  cursor?: string | null;
+  failed?: boolean;
+};
+
+export async function scheduleBatch(
+  queue: ScheduleSource[],
+  read: (source: ScheduleSource) => Promise<Omit<SchedulePage, "source">>,
+) {
+  const batch = await Promise.all(queue.slice(0, 4).map(async (source): Promise<SchedulePage> => {
+    try { return { ...await read(source), source }; }
+    catch { return { source, data: [], failed: true }; }
+  }));
+  const next = queue.slice(batch.length);
+  for (const { source, cursor } of batch) {
+    if (cursor && cursor !== source.cursor) next.push({ ...source, cursor });
+  }
+  return { batch, next: next.length ? next : undefined };
+}
+
+export function scheduleGroup(agent: Definition, pages: SchedulePage[]) {
+  const sources = pages.filter(page => page.source.agent === agent.id);
+  const rows: ScheduleRow[] = [];
+  const history: ScheduleRun[] = [];
+  for (const kind of ["checks", "jobs", "workspace"]) {
+    const records = sources.filter(({ source }) => source.kind === kind);
+    if (!records.length || records.some(record => record.failed)) continue;
+    const info = kind === "workspace"
+      ? { workspace: true, managedBy: agent.name, destination: agent.workspaceSchedules?.audience }
+      : kind === "jobs" && agent.workspaceSchedules
+        ? { managedBy: "Owner", destination: "Private reminder" } : {};
+    const tasks = records.flatMap(page => page.data.map(task => ({ ...info, ...task })));
+    const runs = records.flatMap(page => page.history ?? []).map(run => ({ ...info, ...run }));
+    rows.push(...scheduleRows(agent, tasks, records.flatMap(page => page.checks ?? [])));
+    history.push(...scheduleHistory(tasks, runs));
+  }
+  return { agent, rows, history, failed: sources.some(page => page.failed) };
+}
+
+// No output descriptor was supplied. Only an explicitly attributed turn can
+// associate a record with this execution, even when a chat contains many jobs.
+export function attributedOutputs(agent: string, run: ScheduleRun, tables: ResultTable[]) {
+  if (!run.conversationId || !run.turnId) return [];
+  return tables.flatMap(table => table.items?.filter(item => item.contributors.some(contributor =>
+    contributor.agent === agent && contributor.conversationId === run.conversationId && contributor.turnId === run.turnId
+  )) ?? []);
 }

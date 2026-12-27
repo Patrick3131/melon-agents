@@ -31,8 +31,11 @@ export async function workspaceRequest(request: Request, agent: string) {
     );
     const shared = entry?.sharedWorkspace;
     const id = params.get("view");
-    const knowledge = () => collections(shared?.knowledge, { kind: "dashboard", mode });
     const source = id?.startsWith("knowledge/") ? id.slice(10) : undefined;
+    const folder = !id ? params.get("folder") : source;
+    const knowledge = () => collections(shared?.knowledge?.filter(item =>
+      folder != null ? item.id === folder : !params.has("documents") || !!item.document
+    ), { kind: "dashboard", mode });
     const restricted = shared?.knowledge?.find(item => item.id === source)?.document;
     const doc = source === undefined ? shared?.document : undefined;
     if (!id && !write) {
@@ -43,6 +46,7 @@ export async function workspaceRequest(request: Request, agent: string) {
         const sources = indexOnly
           ? await collections(shared.knowledge, { kind: "dashboard", mode }, true)
           : await knowledge();
+        if (folder != null && !sources.some(source => source.id === folder)) throw new DocumentError(403);
         return json({
           viewer: "Dashboard",
           writable: true,

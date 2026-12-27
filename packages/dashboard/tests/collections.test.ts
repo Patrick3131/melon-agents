@@ -1,0 +1,50 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import type { Definition, WorkspaceResource } from "@melon/agent-contract";
+import { collectionGroups, collectionLink } from "../lib/collections";
+import { resultPage, resultTable } from "@melon/agent-contract";
+import { resultsCsv } from "../lib/results-csv";
+
+const view = { id: "clips", name: "Clips", audience: "Editors", actions: "Read", storage: "Team notebook" };
+function agent(id: string, ...resources: WorkspaceResource[]) {
+  return { id, resources } as Definition;
+}
+
+test("equal local IDs stay isolated, shared views deduplicate, exact deep links survive reordering", () => {
+  const grant = { ...view, collection: { id: "media", name: "Media", shared: true } };
+  const agents = [agent("a", view), agent("b", view), agent("d", grant), agent("c", { ...grant, id: "notes" }, grant)];
+  const groups = collectionGroups(agents);
+  assert.deepEqual(groups.map(g => g.id), ["a:clips", "b:clips", "media"]);
+  assert.deepEqual(groups[2].views.map(v => v.resource.id), ["clips", "notes"]);
+  assert.equal(groups[2].views[0].agent, "c");
+  assert.equal(collectionLink(agents, "d", "notes"), undefined);
+  const id = "2026 / 1?keep#a&x";
+  const href = collectionLink(agents, "d", "clips", id)!;
+  const url = new URL(href, "https://example.test");
+  assert.equal(url.pathname, "/collections/media");
+  assert.equal(url.searchParams.get("record"), id);
+  assert.equal(url.searchParams.get("view"), "clips");
+  assert.equal(collectionLink(agents.reverse(), "d", "clips", id), href);
+  assert.equal(collectionLink(agents.filter(a => a.id !== "d"), "d", "clips", id), undefined);
+});
+
+test("filtered CSV covers the full set and typed sorting keeps row context attached", () => {
+  const rows = Array.from({ length: 205 }, (_, i) => ({ minutes: String(i), name: "episode " + i, internal: "secret" }));
+  const table = resultTable("clips", "Clips", [
+    { id: "minutes", type: "number", label: "Minutes" },
+    { id: "name", type: "text", label: "Name" },
+  ], rows);
+  table.items = rows.map(r => ({ id: r.name, title: r.name, contributors: [] }));
+  const query = { search: "episode 1", sort: { column: "minutes", direction: "desc" as const } };
+  const first = resultPage(table, { ...query, page: 0 });
+  assert.equal(first.rows.length, 20);
+  assert.equal(first.page?.total, 111);
+  assert.equal(first.rows[0][0], 199);
+  assert.equal(first.items![0].id, "episode 199");
+  const all = resultPage(table, query);
+  const csv = resultsCsv(all, all.rows);
+  assert.equal(csv.trimEnd().split("\n").length, 112);
+  assert.doesNotMatch(csv, /secret|episode 20/);
+  assert.equal(resultPage(table, { record: "episode 200" }).rows[0][0], 200);
+  assert.deepEqual(resultPage(table, { record: "missing" }).rows, []);
+});

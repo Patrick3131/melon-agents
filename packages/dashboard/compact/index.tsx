@@ -36,6 +36,8 @@ type Host = {
   mobileHeader?: string;
   children: ReactNode;
   studio: string;
+  /** Name of the dashboard that opens full conversations. */
+  hostLabel?: string;
   sources: Source[];
   linkLabel?: (url: string) => string | undefined;
 };
@@ -370,6 +372,7 @@ function Workspace({
         <Panel
           key={epoch}
           studio={props.studio}
+          hostLabel={props.hostLabel}
           linkLabel={props.linkLabel}
           draft={current ? active : undefined}
           drafts={eligible}

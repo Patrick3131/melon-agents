@@ -1,7 +1,7 @@
 import policy from "../../checks.config.json" with { type: "json" };
 import { workspaceChecks } from "@melon/agent-standards";
 import assert from "node:assert/strict";
-import { existsSync, globSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -35,6 +35,21 @@ test("forbidden imports include sibling agents, internal paths and reverse depen
   assert.throws(() => checkImport("apps/backend", "src/index.ts", "../../../packages/agent-contract/src/agent"));
   assert.throws(() => checkImport("packages/agent-contract", "index.ts", "@melon/agent-runtime/host"));
   assert.throws(() => checkImport("packages/dashboard", "index.ts", "@melon/agent-contract/src/agent"));
+});
+
+test("portable packages only depend on platform modules, even outside the installation", () => {
+  const shared = ["agent-contract", "agent-runtime", "dashboard", "tool-providers"];
+  for (const name of shared) {
+    const dir = join(root, "packages", name);
+    assert.throws(() => checkImport("packages/" + name, "index.ts", "@melon/brand-partner"));
+    for (const file of globSync("**/*.{tsx,ts,mjs}", { cwd: dir, exclude: ["node_modules/**", "tests/**", "scripts/**"] })) {
+      const source = readFileSync(join(dir, file), "utf8");
+      for (const [, target] of source.matchAll(/(?:from\s+|import\s*\(?\s*|require\(\s*)["']([^"']+)["']/g)) {
+        if (target.startsWith("@melon/")) assert.ok(shared.includes(target.split("/")[1]), file + " imports " + target);
+        assert.doesNotMatch(target, /(?:^|\/)melon-studio(?:\/|$)/, file);
+      }
+    }
+  }
 });
 
 test("staging rejects two packages claiming the same slot", () => {

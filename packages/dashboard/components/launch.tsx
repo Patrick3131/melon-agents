@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useChatRead } from "./chat/chat-queries";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import type { Definition, FieldSchema, Json } from "@melon/agent-contract";
@@ -27,10 +28,12 @@ export function Launch({
   defs,
   initial,
   previous,
+  onLaunched,
 }: {
   defs: Definition[];
   initial?: string;
   previous?: Json;
+  onLaunched?: () => void;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false),
@@ -40,7 +43,14 @@ export function Launch({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [key, setKey] = useState("");
-  const def = defs.find((d) => d.id === id) ?? defs[0];
+  const target = defs.find((d) => d.id === id) ?? defs[0];
+  const schema = useChatRead<Definition[]>(["definition", target?.id], "catalog?agent=" + encodeURIComponent(target?.id ?? ""), {
+    enabled: open && !!target,
+  });
+  const def = schema.data?.find(entry => entry.id === target?.id);
+  useEffect(() => {
+    if (def && open) loadInput(def, previous);
+  }, [open, def?.id, previous]);
   const options = inputOptions(def);
   const activeSchema = options[option] ?? options[0];
   const activeFields = fields(activeSchema);
@@ -89,7 +99,8 @@ export function Launch({
         body: JSON.stringify({ id: key, agent: def.id, input }),
       });
       setOpen(false);
-      router.push("/runs/" + res.id);
+      onLaunched?.();
+      router.push("/runs/" + encodeURIComponent(res.id));
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Launch failed");
@@ -105,27 +116,28 @@ export function Launch({
         if (v) {
           const selected = defs.find((entry) => entry.id === initial) ?? defs[0];
           setId(selected?.id ?? "");
-          loadInput(selected, previous);
+          setError("");
         }
       }}
     >
       <DialogTrigger asChild>
         <Button variant={previous ? "secondary" : "primary"} disabled={!defs.length}>
           <Plus size={15} />
-          {previous ? "Start over" : "New run"}
+          {previous ? "Start over" : "Start run"}
         </Button>
       </DialogTrigger>
       <DialogContent>
-        <DialogTitle>Start a run</DialogTitle>
-        <DialogDescription>{def?.description}</DialogDescription>
+        <DialogTitle>{defs.length > 1 ? "Start a run" : "Start " + target?.name}</DialogTitle>
+        <DialogDescription>{target?.description}</DialogDescription>
+        {!def && <p role="status">{schema.error ? "Inputs unavailable. Reopen to try again." : "Loading inputs…"}</p>}
         <form onSubmit={submit}>
-          <label>
+          {defs.length > 1 && <label>
             Agent or workflow
             <select
-              value={def?.id ?? ""}
+              value={target?.id ?? ""}
               onChange={(e) => {
                 setId(e.target.value);
-                loadInput(defs.find((entry) => entry.id === e.target.value));
+                setError("");
               }}
             >
               {(["agent", "workflow"] as const).map((kind) => {
@@ -146,7 +158,7 @@ export function Launch({
                 );
               })}
             </select>
-          </label>
+          </label>}
           {def && (
             <>
               <div className="row">
@@ -235,7 +247,7 @@ export function Launch({
           )}
           {error && <p role="alert">{error}</p>}
           <footer>
-            <Button variant="primary" disabled={busy}>
+            <Button variant="primary" disabled={busy || !def}>
               {busy ? "Starting…" : "Start run"}
             </Button>
           </footer>

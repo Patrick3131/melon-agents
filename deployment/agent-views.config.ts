@@ -5,3 +5,5 @@ export const agentViews = new Map<string, AgentView>(Object.entries({
   "brand-partner": { load: () => import("@melon/brand-partner/dashboard") },
   "ad-destination-audit": { load: () => import("@melon/ad-destination-audit/dashboard") },
 }));
+
+export const dashboardTitle = "Melon Agents";

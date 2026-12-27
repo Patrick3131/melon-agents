@@ -60,12 +60,14 @@ export type Props = {
   mobileLauncher: RefObject<HTMLButtonElement | null>;
   launcher: RefObject<HTMLButtonElement | null>;
   studio: string;
+  hostLabel?: string;
   linkLabel?: (url: string) => string | undefined;
 };
 export function Panel(p: Props) {
   const { draft, current: t } = p;
   const [verified, verify] = useState<string>();
-  const label = "Open this conversation in Studio (new tab)";
+  const host = p.hostLabel?.trim();
+  const label = "Open this conversation in " + (host || "the dashboard") + " (new tab)";
   const compose = t && "New chat with " + t.name + " in " + t.scope;
   const box = useRef<HTMLDialogElement>(null);
 
@@ -123,7 +125,7 @@ export function Panel(p: Props) {
     <dialog
       ref={box}
       className={s.panel}
-      aria-label="Melon Chat"
+      aria-label={host ? host + " chat" : "Agent chat"}
       data-docked={dock}
       onCancel={(e) => {
         e.preventDefault();

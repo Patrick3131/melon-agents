@@ -3,6 +3,7 @@ import { FollowUps, followUp, type FollowUp } from "../../compact/follow-ups";
 import { ChatLoading } from "./chat-loading";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { recordFromHash } from "../../lib/chat-navigation";
+import { returnDraft, saveReturnDraft } from "../../lib/draft-return";
 import { ArrowUp } from "lucide-react";
 
 export function ChatComposer({
@@ -15,6 +16,7 @@ export function ChatComposer({
   queue = false,
 
   draftKey: baseKey,
+  draftAgent,
   acceptRecord,
   hint,
   starter,
@@ -27,6 +29,7 @@ export function ChatComposer({
   placeholder?: string;
   queue?: boolean;
 
+  draftAgent?: string;
   draftKey?: string;
   acceptRecord?: boolean;
   hint?: ReactNode;
@@ -50,7 +53,11 @@ export function ChatComposer({
   const [message, setMessage] = useState("");
   function edit(value: string) {
     setMessage(value);
-    if (draftKey) sessionStorage.setItem(draftKey, value);
+    if (draftKey) {
+      if (!value.trim() && returnDraft()?.key === draftKey) saveReturnDraft(null);
+      sessionStorage.setItem(draftKey, value);
+      if (draftAgent && value.trim()) saveReturnDraft({ href: location.pathname, agent: draftAgent, key: draftKey });
+    }
   }
   useEffect(() => {
     if (draftKey) setMessage(sessionStorage.getItem(draftKey) ?? "");
@@ -75,8 +82,10 @@ export function ChatComposer({
           if (queue && (status === "busy" || items.length))
             change([...items, followUp(body)]);
           else await send(body);
-          if (draftKey && sessionStorage.getItem(draftKey)?.trim() === text)
+          if (draftKey && sessionStorage.getItem(draftKey)?.trim() === text) {
+            if (returnDraft()?.key === draftKey) saveReturnDraft(null);
             sessionStorage.removeItem(draftKey);
+          }
           if (!context) keepDraft(undefined);
           setMessage((current) => (current.trim() === text ? "" : current));
         } catch (reason) {

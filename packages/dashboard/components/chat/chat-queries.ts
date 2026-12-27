@@ -25,8 +25,9 @@ function transient(error: Error) {
 export function useChatRead<T>(key: readonly unknown[], path: string, options: {
   enabled?: boolean; refetchInterval?: number | false; staleTime?: number;
 } = {}) {
-  const query = useQuery({
+  const query = useQuery<T>({
     ...options,
+    refetchInterval: query => query.state.error && transient(query.state.error) ? 5000 : options.refetchInterval,
     queryKey: key,
     queryFn: ({ signal }) => api<T>(path, { signal }),
   });

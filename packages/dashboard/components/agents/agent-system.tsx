@@ -1,5 +1,6 @@
 import type { AgentBehavior, AgentRole, Definition } from "@melon/agent-contract";
 import { Search } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../markdown";
 import { actionLabels, tabHash, toolKey, toolsForRole } from "./agent-roles";
@@ -73,7 +74,7 @@ export function AgentSystem({ def, role, prefix, behaviors, target, position, re
   ].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className={styles.system}>
-      {!role && def.workspaceSchedules && <p>Runs independently in {def.workspaceSchedules.audience}. <a href={prefix === "#" ? "#schedules" : "#activity/schedules"}>View schedules</a></p>}
+      {!role && def.workspaceSchedules && <p>Runs independently in {def.workspaceSchedules.audience}. <Link href={"/schedules?agent=" + encodeURIComponent(def.id)}>View schedules</Link></p>}
       {!!behaviors.length && <>
         <div className={styles.heading}>
           <h3>Behaviors</h3>

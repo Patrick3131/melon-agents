@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Installation } from "@melon/agent-runtime/host";
+import { projectEve } from "@melon/agent-contract/eve";
+import { directoryEntry, readCatalog } from "../src/directory";
+
+function install(id: string): Installation {
+  return {
+    agent: {
+      definition: {
+        id, name: "Reader", description: "Read inventory", version: "1",
+        groups: ["North", "South"], agentIds: ["shipping"], examples: ["Find a parcel"],
+        skills: ["lookup"], roles: [{
+          id: "staff", kind: "delegate", name: "Staff", description: "Inspect orders",
+          activation: "As needed", systemInstructions: "profile-only instructions",
+        }],
+        conversation: { field: "prompt", placeholder: "Ask" },
+        example: { prompt: "profile-only input" }, inputSchema: { name: "profile-only schema" }, outputSchema: {},
+        capabilities: [{ name: "inspect", description: "profile-only tool" }],
+      },
+      validate: String, prepare: () => [], run: async input => input, finish: values => values,
+    },
+    skillBundles: [{ name: "receiving", description: "Receive shipments", guides: {},
+      files: { "guide.md": "profile-only document" } }],
+  };
+}
+
+const origin = "http://127.0.0.1";
+function request(search: string, local = true) {
+  return new Request(origin + "/api/catalog?" + search, {
+    headers: local ? { origin, "x-melon-workbench": "dashboard" } : {},
+  });
+}
+
+test("summary uses published search metadata and live grants without opening private content", async t => {
+  const prior = process.env.MELON_WORKBENCH;
+  t.after(() => {
+    if (prior === undefined) delete process.env.MELON_WORKBENCH;
+    else process.env.MELON_WORKBENCH = prior;
+  });
+  process.env.MELON_WORKBENCH = "local";
+  let allow = true;
+  const entry = install("reader");
+  const other = install("shipping");
+  let reads = 0;
+  let checks = 0;
+  entry.connections = async () => { reads++; return { tools: [], notices: [] }; };
+  entry.resources = [{
+    id: "items", name: "Local list", actions: "Read", audience: "Team", storage: "Inventory",
+    available: () => allow, read: async () => { reads++; throw Error("reading content"); },
+  }];
+  entry.sharedWorkspace = { id: "team", label: "Team", audience: "Team", knowledge: [{
+    id: "data", label: "Local files", access: caller => caller.kind === "dashboard" && caller.mode === "local" && allow ? "read" : null,
+    open: () => { reads++; throw Error("opening content"); },
+  }] };
+  other.resources = [{ ...entry.resources[0], available: () => { checks++; return false; } }];
+  const installed = [entry, other];
+  const summaries = await readCatalog(request("summary=1"), installed);
+  const summary = summaries?.[0];
+  assert.ok(summary);
+  assert.deepEqual(summary.examples, ["Find a parcel"]);
+  assert.deepEqual(summary.groups, ["North", "South"]);
+  assert.deepEqual(summary.agentIds, ["shipping"]);
+  assert.deepEqual(summary.skills, ["lookup", "receiving"]);
+  assert.equal(summary.roles?.[0].name, "Staff");
+  assert.deepEqual(summary.resources?.map(r => r.name), ["Local list", "Local files"]);
+  assert.doesNotMatch(JSON.stringify(summaries), /profile-only/);
+  assert.equal(checks, 1);
+  const selected = await readCatalog(request("agent=reader"), installed);
+  assert.equal(selected?.length, 1);
+  assert.equal(selected?.[0].roles?.[0].systemInstructions, "profile-only instructions");
+  assert.equal(selected?.[0].skillBundles?.[0].files["guide.md"], "profile-only document");
+  assert.equal(checks, 1, "loading a profile should not evaluate other readers");
+  assert.equal(await readCatalog(request("agent=missing"), installed), undefined);
+  assert.equal(await readCatalog(request("summary=bad"), installed), undefined);
+  assert.equal(await readCatalog(request("summary=1&summary=0"), installed), undefined);
+  for (const search of ["summary=1", "agent=reader"]) {
+    assert.doesNotMatch(JSON.stringify(await readCatalog(request(search, false), installed)), /Local list|Local files/);
+  }
+  allow = false;
+  assert.equal((await readCatalog(request("summary=1"), installed))?.[0].resources, undefined);
+  assert.equal(reads, 0);
+});
+
+test("directory projects the live roster without reading Eve instructions or converting tool schemas", () => {
+  const info = {
+    agent: {}, tools: { dynamic: [{ slug: "files" }], get static() { throw Error("tools"); } },
+    subagents: { local: [{ name: "a__staff", description: "Check" }, { name: "b__other" }] },
+    get instructions() { throw Error("instructions"); },
+    skills: { static: [{ name: "inventory" }] },
+  } as unknown as Parameters<typeof projectEve>[2];
+  const def = install("reader").agent.definition;
+  const projected = directoryEntry(projectEve(def, { mount: "a" }, info, {}, "directory"));
+  assert.deepEqual(projected.roles?.map(r => r.id), ["coordinator", "staff"]);
+  assert.deepEqual(projected.skills, ["inventory"]);
+  assert.equal(projected.workspace, true);
+  assert.doesNotMatch(JSON.stringify(projected), /profile-only/);
+});
