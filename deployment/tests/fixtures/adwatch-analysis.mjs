@@ -243,7 +243,8 @@ cat variant.json`,
   };
 }
 export async function verifyDocs(root) {
-  const catalog = await fetch(root + "/api/catalog").then((r) => r.json());
+  const headers = { origin: root, "x-melon-workbench": "dashboard", "content-type": "application/json" };
+  const catalog = await fetch(root + "/api/catalog", { headers }).then((r) => r.json());
   const def = catalog.find((d) => d.id === "competitor-ad-monitor");
   const [skill] = def.skillBundles;
   assert.equal(skill.name, "Analyze");
@@ -262,13 +263,16 @@ export async function verifyDocs(root) {
   assert.deepEqual(roles("web_answer"), ["web_researcher"]);
   assert.match(def.roles.find((r) => r.id === "ad_analyst").systemInstructions, /denominators/);
   assert.match(def.roles.find((r) => r.id === "coordinator").runtimeContext, /digest/);
-  const headers = { origin: root, "x-melon-workbench": "dashboard", "content-type": "application/json" };
   const path = root + "/api/workspaces/competitor-ad-monitor?view=shared";
   assert.equal(def.scheduling.state, "checks_only");
   assert.ok(def.hasResults);
-  const tables = await fetch(root + "/api/conversations?agent=competitor-ad-monitor&results=1", {
-    headers,
-  }).then((r) => r.json());
+  const tables = [];
+  for (const resource of def.resources.filter(r => !r.folder)) {
+    const url = root + "/api/conversations?agent=competitor-ad-monitor&results=1&resource=" + resource.id;
+    const [table] = await fetch(url, { headers }).then(r => r.json());
+    assert.equal(table.id, resource.id);
+    tables.push(table);
+  }
   assert.deepEqual(
     tables.map((t) => t.id),
     ["watches", "checks", "changes"],

@@ -763,7 +763,12 @@ try {
     assert.ok(posts.every((post) => post.token === "Bearer xoxb-adwatch-fixture"));
     console.log("Verified signed ad monitor mention, unmentioned reply and isolated tools.");
   } else if (baseline) {
-    const catalog = await fetch(root + "/api/catalog").then((r) => r.json());
+    const headers = {
+      origin: root,
+      "x-melon-workbench": "dashboard",
+      "content-type": "application/json",
+    };
+    const catalog = await fetch(root + "/api/catalog", { headers }).then((r) => r.json());
     const def = catalog.find((d) => d.id === "linkedin-competitor-tracker");
     assert.equal(def.channelOnly.channel, "Slack");
     assert.equal(def.workspace, true);
@@ -803,18 +808,18 @@ try {
     assert.equal(active.tone, "warning");
     assert.match(active.detail, /one-time check/);
     assert.deepEqual(active.schedules, []);
-    const headers = {
-      origin: root,
-      "x-melon-workbench": "dashboard",
-      "content-type": "application/json",
-    };
     assert.equal(def.hasResults, true);
     assert.equal(def.sharedWorkspace, true);
     const resultsUrl = root + "/api/conversations?agent=" + def.id + "&results=1";
     assert.equal((await fetch(resultsUrl)).status, 404);
-    const response = await fetch(resultsUrl, { headers });
-    assert.match(response.headers.get("cache-control"), /no-store/);
-    const tables = await response.json();
+    const tables = [];
+    for (const resource of def.resources.filter(r => !r.folder)) {
+      const response = await fetch(resultsUrl + "&resource=" + resource.id, { headers });
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      const [table] = await response.json();
+      assert.equal(table.id, resource.id);
+      tables.push(table);
+    }
     assert.deepEqual(tables.map(t => [t.name, t.rows.length]), [["People", 1], ["Posts", 1], ["Watchlist", 1]]);
     assert.doesNotMatch(JSON.stringify(tables), /tracker-marker|Baseline saved/);
     const base = root + "/api/workspaces/" + def.id;

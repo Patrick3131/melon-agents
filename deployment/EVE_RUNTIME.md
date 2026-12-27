@@ -23,9 +23,9 @@ When an installation provides connected tools, use **Tools → Refresh tools** t
 
 ## Shared chat views
 
-The Chats sidebar lists conversational catalog entries. Each agent group uses its existing authorized conversation summaries. The full catalog detail component also renders inside Chat with scoped fragments for panels and roles. Shared files and results open from the agent without a session. The workspace API resolves the audience and still checks every read and write.
+The dashboard reads a scoped directory from `/api/catalog?summary=1`. Pass the operator headers from the trusted dashboard adapter to see permitted file and data registrations. Choose a name for the full profile. Activity groups authorized chats and runs and can open a specific turn. The workspace API checks every read and write.
 
- An installation can expose a read-only `results(sql)` returning named tables of text, numbers, links and nulls. Only the local operator can open these through the agent’s conversations endpoint with `results=1`. Only expose installation-wide fields suitable for sharing across conversations. Session messages, activity and scratch files stay separate. The dashboard loads all rows on opening Results and handles search, ordering and paging locally. CSV downloads use every filtered row in the selected order.
+Register views as `resources` on the installation. Keep readers with the agent or its installation. Select a view through `results=1&resource=<id>` on the conversations endpoint. Apply filtering and sorting before paging. CSV export uses every authorized matching row. Folder mounts expose only their approved metadata. Session messages, activity and scratch files stay separate.
 
 A local operator can send follow-ups to an authorized thread through Eve’s attached session. The server derives the mount and original destination from the indexed conversation. The operator’s message enters the session and the reply is delivered to the original thread. Opting into `conversations.dashboardChat` enables fresh dashboard-only sessions using the workbench channel’s `from` address. These use the same agent tools and shared data. No Slack identity is fabricated. See the signed tracker baseline fixture for both directions and retry behavior.
 
