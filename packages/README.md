@@ -1,12 +1,13 @@
 # Where does this code belong?
 
-The root [npm workspace list](../package.json) selects four runtime packages and the shared [verification CLI](agent-standards/README.md). Use their public `@melon/…` imports across package boundaries.
+The root [npm workspace list](../package.json) selects runtime packages and the shared [verification CLI](agent-standards/README.md). Use their public `@melon/…` imports across package boundaries.
 
 | If you are changing… | Start here | Example |
 | --- | --- | --- |
 | Shared lint and structural rules | [Agent standards](agent-standards/README.md) | Enforce tool ownership |
 | What an agent accepts, returns or shows to clients | [Agent definitions and shared data](agent-contract/README.md) | Add a field to a results table |
 | How several agents run in Eve | [Eve runtime](agent-runtime/README.md) | Schedule a task or bind a tool to a session |
+| How Paperclip delivers a chat or assignment to Eve | [Optional Paperclip adapter](paperclip/README.md) | Resume a board task after a restart |
 | How an external service is called | [Tool providers](tool-providers/README.md) | Parse a response from a research API |
 | What the user sees and interacts with | [Dashboard](dashboard/README.md) | Render a sortable results table |
 

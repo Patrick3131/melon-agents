@@ -7,6 +7,10 @@ export interface Capability {
   name: string;
   description: string;
   schema?: FieldSchema;
+  outputSchema?: FieldSchema;
+  limitations?: string;
+  /** Reviewed logical path relative to the application. */
+  source?: string;
   /** Public attribution only. Missing means the caller was not published. */
   roleIds?: string[];
   conditional?: boolean;
@@ -14,6 +18,25 @@ export interface Capability {
   condition?: string;
   /** Only fields that differ for a caller, including Eve's mounted runtime ID. */
   byRole?: Record<string, { name?: string; description?: string; schema?: FieldSchema }>;
+}
+/** Effective generation settings only. Omitted settings mean the resolver is unknown. */
+export interface ModelSettings {
+  model: string;
+  modelSource: "explicit" | "inherited" | "default";
+  /** No effort specified means the provider chooses. */
+  reasoning?: string;
+  reasoningSource: "explicit" | "inherited" | "default";
+  contextWindow?: number;
+}
+/** Configuration visible to the operator. Live action availability comes from ToolCatalog. */
+export interface Integration {
+  id: string;
+  name: string;
+  kind: "channel" | "service";
+  status: "configured" | "not-configured" | "unavailable" | "unknown";
+  description?: string;
+  roleIds?: string[];
+  mcp?: boolean;
 }
 export interface AgentRole {
   kind?: "lead" | "delegate" | "agent";
@@ -23,6 +46,7 @@ export interface AgentRole {
   /** Published guide names for directory search. Guide contents stay in the profile. */
   skills?: string[];
   model?: string;
+  settings?: ModelSettings;
   description: string;
   scope?: string;
   systemInstructions?: string;
@@ -106,6 +130,7 @@ export interface Definition {
   outputSchema: FieldSchema;
   example: Json;
   entryPoints?: EntryPoint[];
+  integrations?: Integration[];
   /** Agents that can only be used through their registered channel. */
   channelOnly?: { channel: string; examples: string[] };
   roles?: AgentRole[];
@@ -115,6 +140,7 @@ export interface Definition {
   hasProviderTools?: boolean;
   instructions?: string;
   model?: string;
+  settings?: ModelSettings;
   skills?: string[];
   /** Explicitly published, read-only skill content. Never inspect session files. */
   skillBundles?: {

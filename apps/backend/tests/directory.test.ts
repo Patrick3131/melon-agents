@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Installation } from "@melon/agent-runtime/host";
 import { projectEve } from "@melon/agent-contract/eve";
+import { projectEve as projectHost } from "../src/eve-catalog";
+import { mcpService } from "@melon/agent-runtime/mcp-service";
 import { directoryEntry, readCatalog } from "../src/directory";
 
 function install(id: string): Installation {
@@ -96,4 +98,69 @@ test("directory projects the live roster without reading Eve instructions or con
   assert.deepEqual(projected.skills, ["inventory"]);
   assert.equal(projected.workspace, true);
   assert.doesNotMatch(JSON.stringify(projected), /profile-only/);
+});
+
+test("both catalog views describe installed channels without exposing credentials or querying providers", async t => {
+  const saved = process.env;
+  t.after(() => { process.env = saved; });
+  process.env = { MELON_WORKBENCH: "local" };
+  const entry = install("reader");
+  entry.conversations = { dashboardChat: true };
+  entry.slack = () => ({
+    route: "/private", team: "private-team", users: ["private-user"],
+    botToken: "private-token", signingSecret: "private-secret",
+  });
+  let requests = 0;
+  entry.connections = mcpService({
+    id: "archive", name: "Archive", description: "Search", setup: "Authorize", operations: ["search"],
+    config() { requests++; throw Error("Must not load grants"); },
+  }).catalog("reader", ["staff"]);
+  entry.integrations = () => [{
+    id: "courier", name: "Courier", kind: "channel", roleIds: ["coordinator"],
+    status: "unavailable", secret: "private-configuration",
+  }];
+  for (const search of ["summary=1", "agent=reader"]) {
+    const [response] = (await readCatalog(request(search), [entry]))!;
+    assert.deepEqual(response.integrations?.map(i => [i.id, i.status, i.roleIds, i.mcp]), [
+      ["dashboard", "configured", ["coordinator"], undefined],
+      ["slack", "configured", ["coordinator"], undefined],
+      ["archive", "unknown", ["staff"], true],
+      ["courier", "unavailable", ["coordinator"], undefined],
+    ]);
+    assert.doesNotMatch(JSON.stringify(response), /private/);
+    const [outside] = (await readCatalog(request(search, false), [entry]))!;
+    assert.equal(outside.integrations, undefined);
+  }
+  assert.equal(requests, 0);
+  entry.slack = () => ({ route: "/", users: [] });
+  const [unconfigured] = (await readCatalog(request("summary=1"), [entry]))!;
+  assert.equal(unconfigured.integrations?.find(i => i.id === "slack")?.status, "not-configured");
+});
+
+test("host projects settings by Eve slug before mapping role IDs and keeps schemas out of summaries", t => {
+  const saved = process.env;
+  t.after(() => { process.env = saved; });
+  process.env = {};
+  const def = install("reader").agent.definition;
+  const options = { mount: "reader", models: { lead: "provider/model", subagents: { worker: undefined } },
+    subagents: { worker: { id: "staff" } } };
+  const info = {
+    agent: { model: {} }, tools: { dynamic: [], static: [{
+      name: "reader__search", owner: { kind: "application" }, description: "Search", requiresApproval: true,
+      outputSchema: { type: "string" }, logicalPath: "tools/search.ts",
+    }] },
+    subagents: { local: [{ name: "reader__worker" }, { name: "reader__other" }] },
+    instructions: { static: [] }, skills: { static: [] },
+  } as unknown as Parameters<typeof projectEve>[2];
+  const profile = projectHost(def, options, info);
+  const summary = directoryEntry(projectHost(def, options, info, "directory"));
+  for (const view of [profile, summary]) {
+    assert.equal(view.settings?.model, "provider/model");
+    assert.deepEqual(view.roles?.map(r => [r.id, r.settings?.modelSource]),
+      [["coordinator", "explicit"], ["staff", "inherited"], ["other", undefined]]);
+  }
+  assert.equal(summary.capabilities, undefined);
+  assert.equal(profile.capabilities?.[0].source, "tools/search.ts");
+  assert.deepEqual(profile.capabilities?.[0].outputSchema, { type: "string" });
+  assert.match(profile.capabilities?.[0].limitations ?? "", /approval/);
 });

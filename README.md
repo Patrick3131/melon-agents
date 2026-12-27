@@ -22,13 +22,20 @@ Automate a recurring check. Review the evidence, see what the agent couldn’t v
 - **MCP** — Ask an AI assistant to start a run and check its progress through [Eve](https://eve.dev/).
 - **[Dashboard](deployment/GETTING_STARTED.md#dashboard)** — Review results, inspect tool calls and see which agents worked on each run.
 
+## Add an agent
+
+For a podcast researcher, start with one Eve agent and an example episode. Give it a goal and let it choose how to research the guest.
+
+1. Use the [agent scaffold](packages/agent-scaffold/README.md) and [register the installation](packages/dashboard/README.md#add-an-agent). The host supplies the profile, chats and workspace views.
+2. Connect external services through Eve MCP with each caller’s grant. Use a local tool for app logic. Keep reusable guidance in skills and give distinct work to a specialist when useful.
+3. Keep notes in Markdown, guest lists in a structured table and conversations in Eve. Share resources explicitly when adding a teammate. Group membership controls navigation.
+4. Try one chat. For recurring work, enable [workspace jobs](packages/agent-runtime/tools/workspace-jobs.ts) and check what the scheduled identity can access.
+
 ## Contribute
 
 [Find the right package](packages/README.md) for agent definitions, Eve execution, external services and dashboard changes.
 
 What do you check every week? [Suggest an agent](https://github.com/Patrick3131/melon-agents/issues/new?template=agent-idea.yml) and tell us what decision the result should help you make.
-
-Building an agent? [Add it to the shared dashboard](packages/dashboard/README.md#add-an-agent) to reuse the launch form, run history and activity log.
 
 [Report a bug](https://github.com/Patrick3131/melon-agents/issues/new?template=bug-report.yml) or [browse open issues](https://github.com/Patrick3131/melon-agents/issues). Use [focused checks](TESTING.md) during development and run `npm run check` before submitting changes. Keep credentials and client data private.
 

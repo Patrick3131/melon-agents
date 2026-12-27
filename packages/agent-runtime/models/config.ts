@@ -11,7 +11,8 @@ export function codexExecutable() {
 }
 
 export function codexEffort() {
-  return process.env.MELON_CODEX_EFFORT?.trim() || "medium";
+  const effort = process.env.MELON_CODEX_EFFORT?.trim();
+  return { value: effort || "medium", explicit: !!effort };
 }
 
 export function compatibleEffort() {

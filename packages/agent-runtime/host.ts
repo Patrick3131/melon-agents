@@ -83,8 +83,11 @@ export type Installation = {
   allowChatRemoval?: boolean;
   resources?: readonly ResourceReader[];
   skillBundles?: Agent["definition"]["skillBundles"];
+  /** Public, configuration-only metadata for installation-specific channels and direct services. */
+  integrations?: () => NonNullable<Agent["definition"]["integrations"]>;
   /** Live service tools available to the authenticated dashboard operator only. */
   connections?: NonNullable<Agent["providerTools"]> & {
+    integration?: import("@melon/agent-contract").Integration;
     /** Lookup only. No live discovery or credentials needed to explain a past failure. */
     serviceForAction?: (name: string) => string | undefined;
   };

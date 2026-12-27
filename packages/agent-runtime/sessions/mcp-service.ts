@@ -105,7 +105,7 @@ export function mcpService(service: Service) {
         const visible = tools.filter(tool => allowed.includes(tool.name));
         return {
           notices: [],
-          connections: [{ id, name, description, status: "connected", actions: visible.length, account: binding.account, contexts }],
+          connections: [{ id, name, description, status: "connected", actions: visible.length, contexts }],
           tools: visible.map(tool => ({
             name: mount + "__" + id + "__" + tool.name, service: name, label: labels[id + "__" + tool.name],
             roleIds, conditional: true, description: tool.description ?? tool.name, schema: tool.inputSchema,
@@ -116,6 +116,8 @@ export function mcpService(service: Service) {
       }
     };
     return Object.assign(discover, {
+      // The directory can describe the installed service without reading grants or discovering actions.
+      integration: { id, name, description, roleIds, kind: "service" as const, mcp: true, status: "unknown" as const },
       serviceForAction(fullName: string) {
         const action = fullName.startsWith(mount + "__") ? fullName.slice(mount.length + 2) : fullName;
         return Object.hasOwn(labels, action) ? id : undefined;

@@ -1,0 +1,44 @@
+.split {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: clamp(14rem, 32%, 20rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(16px, 2.4vw, 32px);
+  padding-top: 16px;
+}
+.index { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+.search, .row, .back { display: flex; align-items: center; gap: 8px; }
+.search { margin: 3px 14px 8px 3px; border: 1px solid var(--border); border-radius: var(--control-radius); color: var(--muted); padding: 0 9px; }
+.search input { width: 100%; height: 34px; padding: 4px 0; min-width: 0; border: 0; background: transparent; color: var(--ink); font-size: 13px; }
+.search input:focus-visible { outline: none; }
+.search:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.list, .details { min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.list { padding: 0 10px 24px 2px; }
+.list section + section { margin-top: 14px; }
+.split .list h3 { padding: 8px; font-size: 12px; color: var(--muted); }
+.list h3 span { font-weight: 450; margin-left: 4px; }
+.row { justify-content: space-between; border-radius: var(--control-radius); padding: 7px 8px; font-size: 13px; min-height: 35px; }
+.row svg { color: var(--muted); visibility: hidden; }
+.row:is([aria-current], :hover, :focus-visible) svg { visibility: visible; }
+.row:hover { background: var(--soft); }
+.row[aria-current] { background: var(--tint); color: var(--accent); font-weight: 600; box-shadow: inset 2px 0 currentColor; }
+.details { padding: 4px 8px 32px 0; }
+.details:focus-visible { outline-offset: -2px; }
+.split .details h2 { font-size: 18px; letter-spacing: -.025em; margin-bottom: 12px; }
+.back { display: none; font-size: 13px; font-weight: 560; min-height: 36px; margin-bottom: 8px; }
+.empty { padding: 8px 0; color: var(--muted); font-size: 13px; }
+.empty button, .back { color: var(--accent); }
+.empty button { text-decoration: underline; text-underline-offset: 3px; }
+@container (max-width: 36rem) {
+  .split { grid-template-columns: minmax(0, 1fr); padding-top: 8px; }
+  .split[data-open] .index, .split:not([data-open]) .details { display: none; }
+  .index { border-right: 0; }
+  .row svg { visibility: visible; }
+  .search { margin-right: 3px; }
+  .search input { font-size: 16px; }
+  .back { display: inline-flex; }
+  .list, .details { padding-right: 2px; }
+}
+@media (pointer: coarse) {
+  .search input, .row, .back, .empty button { min-height: 44px; }
+}

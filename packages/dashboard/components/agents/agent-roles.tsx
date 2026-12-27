@@ -88,10 +88,6 @@ export function profileCounts(def: Definition, role?: AgentRole) {
   return { counts, specialists, delegatedSkills };
 }
 
-export function roleModel(def: Definition, role?: AgentRole) {
-  return role?.model ?? (role && role.kind !== "lead" ? null : def.model ?? null);
-}
-
 export function RoleInstructions({ role }: { role: AgentRole }) {
   return (
     <>
@@ -119,13 +115,16 @@ export function RoleInstructions({ role }: { role: AgentRole }) {
   );
 }
 
-export function ToolInputs({ schema }: { schema: FieldSchema }) {
+export function ToolInputs({ schema, title = "Inputs" }: { schema: FieldSchema; title?: string }) {
   const fields = Object.entries((schema.properties ?? {}) as Record<string, FieldSchema>);
-  if (!fields.length) return null;
+  if (!fields.length) return <><h4>{title}</h4>
+    <p>{typeof schema.description === "string" ? schema.description :
+      schema.type === "object" && schema.additionalProperties === false ? "No fields." :
+      typeof schema.type === "string" ? schema.type : "See technical details."}</p></>;
   const required = new Set(Array.isArray(schema.required) ? schema.required : []);
   return (
     <>
-      <h4>Inputs</h4>
+      <h4>{title}</h4>
       {typeof schema.description === "string" && <p>{schema.description}</p>}
       <dl>
         {fields.map(([name, field]) => (

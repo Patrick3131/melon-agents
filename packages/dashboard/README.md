@@ -21,6 +21,14 @@ The workbench stays mounted while navigating. Its tab-local query client reuses 
 
 Keep credentials server-side. Authenticate operators before sharing the dashboard. Key each chat by recipient and session. Provide the recipient name, optional description and per-coordinator `baseUrl`, `sessionBase` and `newSessionHref`. Set `newRunHref` and `sessionBase` on Workbench to link to chat.
 
+## Inspect an agent
+
+Open a member’s name for its profile or expand the adjacent chevron for delegated specialists. **Overview** shows the selected role’s purpose, model, thinking, context window when known, named resources and published integrations. An inherited setting names its source. Missing runtime information stays unknown.
+
+**Tools**, **Skills** and **Runtime** share a filterable list and a detail pane. The filter and reading position belong to the selected role and panel. On narrow screens use the return link above the detail. A fragment such as `#role/<role>/tools/<catalog-key>` opens one item. Encode both IDs. A removed item shows an unavailable message.
+
+**Connections** in the team sidebar compares member configurations without contacting any services. A dash means the integration is unlisted for that member. Open a member to check dashboard actions. **Refresh tools** clears the previous actions before rechecking the operator’s access. Other sessions show only configuration. Incoming channels and connections used for actions have separate rows.
+
 ## Add an agent
 
 Define the product in `agents/<id>/definition.ts` and register its installation in [agents.config.ts](../../deployment/agents.config.ts). Each hosted agent exports an Eve extension. Match `eve.mount` to the filename under `host/eve/agent/extensions/` and use local names for tools and specialists. See the [audit definition](../../agents/ad-destination-audit/definition.ts) and [mount](../../agents/ad-destination-audit/host/eve/agent/extensions/audit.ts).
@@ -57,7 +65,7 @@ export const behaviors: AgentBehavior[] = [{
 - Use `script`, `check`, `hook`, `automation`, `integration`, `storage` or `handoff`. Describe the trigger, input, consequence and any limits or exceptions. Skip generic runtime primitives.
 - Link local tool names before the mount prefix, affected role IDs and other behavior IDs via `related`. The dashboard shows links in both directions. Omit roles for a system-wide action. Relationships do not prescribe an execution order.
 - Use package-relative source labels. To show a script's contents, set `skill` to an existing public bundle name and `source` to its file key. Use `instructions` for reviewed static guidance. Never publish credentials, session data or private workspace files.
-- Keep this list current when behavior changes. New scripts and checks require registration. In a chat, **Agent → How it works** also shows declared run phases, concurrency and runtime schedules. Open **Activity → Schedules** for configured tasks.
+- Keep this list current when behavior changes. New scripts and checks require registration. Open **Runtime → Execution** for declared phases, concurrency and runtime schedules. Open the team’s **Schedules** for configured tasks.
 
 ## Chats
 
@@ -105,8 +113,8 @@ A result provider can publish an optional audience and one item per row in the s
 
 With recipients configured, **Ask about this** opens a draft for the last contributor. The operator can change agents, start a new linked chat, continue a writable dashboard conversation or remove the reference. External and scheduled sources open for inspection only. The question and selection stay together in tab storage. The dashboard re-reads the collection before sending. Only the typed message and optional collection name and item ID go to the recipient. The receiving agent needs read access to that collection.
 
-An installation can register a workspace schedule adapter and audience alongside an owner reminder adapter. Scope them separately. Dashboard mutations use the selected collection, name and immutable schedule ID. A run can link a contributing turn to its exact result. Runtime clocks stay in **Agent → How it works → Runtime settings**.
+An installation can register a workspace schedule adapter and audience alongside an owner reminder adapter. Scope them separately. Dashboard mutations use the selected collection, name and immutable schedule ID. A run can link a contributing turn to its exact result. Runtime clocks stay in **Runtime → Execution**.
 
-In a chat, **Agent** shows counts of registered tools and published skills, with a breakdown by role. Connected actions appear separately under **Connections**, since access can vary by session.
+Profile counts cover registered tools and published skills for each role. Connected actions appear separately since access varies by session.
 
-Use the installation’s connections callback for operator-only live discovery. Supply display-safe service names, operation descriptions, inputs and role IDs. The workbench keeps these out of the public catalog. The connection authenticates again at execution.
+Use the installation’s `integrations` callback for public channel and service descriptors, and `connections` for operator-only live discovery. Supply display-safe service names, operation descriptions, inputs and role IDs. The workbench keeps these out of the public catalog. The connection authenticates again at execution.

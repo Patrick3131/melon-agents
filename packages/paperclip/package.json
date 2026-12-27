@@ -1,0 +1,12 @@
+{
+  "name": "@melon/paperclip",
+  "description": "Optional Paperclip webhooks and delivery receipts for Eve A2A",
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "files": ["index.mjs", "transport.mjs", "turns.mjs", "assignments.mjs"],
+  "engines": { "node": ">=24.22.1" },
+  "scripts": { "test": "node --test *.test.mjs", "lint": "eslint ." }
+}

@@ -28,18 +28,18 @@ export async function readCatalog(request: Request, installed: readonly Installa
 // instructions, executable schemas, guide bodies and resolver data stay off the list.
 export function directoryEntry(def: Definition): Definition {
   const {
-    id, name, description, version, kind, groups, agentIds, roles, skills, examples,
+    id, name, description, version, kind, groups, agentIds, roles, skills, examples, settings, integrations,
     hasStatus, hasProviderTools, hasResults, sharedWorkspace, workspace, resources,
     scheduling, workspaceSchedules, channelOnly, conversation, dashboardChat,
   } = def;
   return {
-    id, name, description, version, kind, groups, agentIds,
+    id, name, description, version, kind, groups, agentIds, settings, integrations,
     hasStatus, hasProviderTools, hasResults, sharedWorkspace, workspace, resources,
     scheduling, workspaceSchedules, channelOnly, conversation, dashboardChat,
     examples,
     inputSchema: {}, outputSchema: {}, example: null,
-    roles: roles?.map(({ id, name, kind, activation, description, skills }) => ({
-      id, name, kind, activation, description,
+    roles: roles?.map(({ id, name, kind, activation, description, skills, settings }) => ({
+      id, name, kind, activation, description, settings,
       skills: skills ?? def.skillBundles?.filter(bundle => Object.hasOwn(bundle.guides, id)).map(bundle => bundle.name),
     })),
     skills: [...new Set([...(skills ?? []), ...(def.skillBundles ?? []).map(skill => skill.name)])],

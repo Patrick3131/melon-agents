@@ -11,6 +11,7 @@
     "packages/agent-contract",
     "packages/agent-runtime",
     "packages/dashboard",
+    "packages/paperclip",
     "packages/tool-providers",
     "packages/agent-standards",
     "agents/*",

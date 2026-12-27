@@ -19,6 +19,11 @@ function toolSchema(input: unknown) {
   return schema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
 }
 
+// Only application-relative logical paths are public, never compiler paths or URLs.
+function source(logicalPath?: string) {
+  return logicalPath && /^(?:[\w-]+\/)*[\w.-]+$/.test(logicalPath) ? { source: logicalPath } : {};
+}
+
 export function projectEve(
   def: Definition,
   options: NonNullable<Agent["eve"]>,
@@ -28,6 +33,7 @@ export function projectEve(
     { description?: string; inputSchema: unknown }
   >,
   view: "profile" | "directory" = "profile",
+  resolveSettings?: (child?: string) => AgentRole["settings"],
 ): Definition {
   // Only project public descriptors. Never serialize the raw inspection response,
   // unapproved prompts, connection URLs, resolver state or model credentials.
@@ -47,6 +53,7 @@ export function projectEve(
     activation: "Every request",
     description: info.agent.description || def.description,
     ...options.lead,
+    ...(resolveSettings && { settings: resolveSettings() }),
     ...(systemInstructions && { systemInstructions }),
   };
   const prefix = mountedName(options.mount, "");
@@ -63,6 +70,7 @@ export function projectEve(
         name: label(child.name),
         activation: "When delegated",
         ...extra,
+        ...(resolveSettings && { settings: resolveSettings(child.name) }),
         model: options.models?.subagents[child.name] ?? extra?.model,
         description: child.description || extra?.description || label(child.name),
       };
@@ -72,7 +80,7 @@ export function projectEve(
   const skills = info.skills.static.map(skill => skill.name);
   // The host still applies the directory's response allowlist. Skip schema
   // conversion and tool inspection when only the live roster is requested.
-  if (view === "directory") return { ...def, roles, workspace, skills };
+  if (view === "directory") return { ...def, roles, workspace, skills, settings: lead.settings };
   // Eve lists root tools only. Registered children bind the same workspace tools.
   const workspaceRoles = roles.map(role => role.id).filter(id => !options.workspaceRoles || options.workspaceRoles.includes(id));
   const tools = new Map<string, Capability>();
@@ -99,6 +107,11 @@ export function projectEve(
     tools.set(t.name, {
       name: t.name,
       description: t.description,
+      ...source(t.logicalPath),
+      ...(t.requiresApproval && { limitations: "Requires approval." }),
+      ...(t.outputSchema && typeof t.outputSchema === "object" && !Array.isArray(t.outputSchema)
+        ? { outputSchema: t.outputSchema as Record<string, unknown> }
+        : {}),
       roleIds: [lead.id],
       ...(schema && typeof schema === "object" && !Array.isArray(schema)
         ? { schema: schema as Record<string, unknown> }
@@ -113,6 +126,7 @@ export function projectEve(
     const schema = agentTool.inputSchema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
     add({
       name: prefix + child.name,
+      ...source(child.logicalPath),
       description,
       roleIds: [lead.id],
       conditional: true,
@@ -138,7 +152,7 @@ export function projectEve(
     }
   }
   // Never run an authorization-dependent resolver on behalf of a catalog visitor.
-  for (const { slug } of info.tools.dynamic) {
+  for (const { slug, logicalPath } of info.tools.dynamic) {
     if (workspaceTools && workspaceRoles.length && slug === "files") {
       for (const [name, tool] of Object.entries(workspaceTools)) {
         const schema = toolSchema(tool.inputSchema);
@@ -166,6 +180,7 @@ export function projectEve(
       add({
         conditional: true,
         name: name === local ? slug : prefix + name,
+        ...source(logicalPath),
         ...(tool.condition && { condition: tool.condition }),
         description: tool.description,
         schema: toolSchema(tool.inputSchema),
@@ -203,6 +218,7 @@ export function projectEve(
       return { ...item, tools: [...new Set(keys)] };
     }) }),
     model: options.models?.lead ?? info.agent.model.id ?? def.model,
+    settings: lead.settings,
     skills,
   };
 }

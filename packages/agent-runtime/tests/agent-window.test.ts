@@ -1,6 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { delegatedSelection, delegatedModel, configureProvider, configuredWindow, selectModel } from "@melon/agent-runtime";
+import { delegatedSelection, delegatedModel, configureProvider, configuredWindow, roleSettings, selectModel } from "@melon/agent-runtime";
+
+test("the inspector respects model overrides, inherited settings and actual provider effort", t => {
+  const saved = process.env;
+  t.after(() => { process.env = saved; });
+  process.env = {
+    OPENAI_COMPATIBLE_BASE_URL: "https://opencode.ai/v1",
+    OPENAI_COMPATIBLE_API_KEY: "private-fixture",
+    OPENAI_COMPATIBLE_MODEL: "primary",
+    OPENAI_COMPATIBLE_CONTEXT_WINDOW: "123456",
+    OPENAI_COMPATIBLE_REASONING_EFFORT: "high",
+  };
+  const models = { subagents: { same: undefined, different: "other", chosen: "primary" } };
+  const settings = { model: "primary", reasoning: "high", reasoningSource: "explicit", contextWindow: 123456 };
+  assert.deepEqual(roleSettings(models), { ...settings, modelSource: "default" });
+  assert.deepEqual(roleSettings(models, "same"), { ...settings, modelSource: "inherited", reasoningSource: "inherited" });
+  assert.deepEqual(roleSettings(models, "chosen"), { ...settings, modelSource: "explicit" });
+  assert.equal(roleSettings(models, "different")?.contextWindow, undefined);
+  assert.equal(roleSettings(models, "unpublished"), undefined);
+  const codex = { ...models, lead: "codex/alternate" };
+  assert.deepEqual(roleSettings(codex), {
+    model: codex.lead, modelSource: "explicit", reasoning: "medium", reasoningSource: "default", contextWindow: 64000,
+  });
+  assert.deepEqual(roleSettings(codex, "chosen"), { ...settings, modelSource: "explicit" });
+  process.env.OPENAI_COMPATIBLE_BASE_URL = "https://other.invalid";
+  assert.deepEqual(roleSettings(models), {
+    model: "primary", modelSource: "default", reasoningSource: "default", contextWindow: 123456,
+  });
+  process.env.OPENAI_COMPATIBLE_CONTEXT_WINDOW = "unusable";
+  assert.equal(roleSettings(models), undefined);
+});
 
 test("the deployment window applies independently to each compatible model session", t => {
   const saved = { ...process.env };

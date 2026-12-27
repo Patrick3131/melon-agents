@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { inspect, roleSettings, usesDashboardActions, integrationsForRole } from "../lib/inspector";
 import type { Definition } from "@melon/agent-contract";
-import { accessForRole, profileCounts, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, roleModel, connectedActions, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
+import { accessForRole, profileCounts, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, connectedActions, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -112,9 +113,9 @@ test("tool inputs explain required fields, choices and alternative identifiers",
 
 test("a specialist never receives an inferred model", () => {
   const child = def.roles![1];
-  const render = (model?: string, override?: string) => roleModel({ ...def, model }, { ...child, model: override });
-  assert.equal(render(), null);
-  assert.equal(render("lead"), null);
+  const render = (model?: string, override?: string) => roleSettings({ ...def, model }, { ...child, model: override }).model;
+  assert.equal(render(), "Unknown");
+  assert.equal(render("lead"), "Unknown");
   assert.equal(render("lead", "specialist"), "specialist");
   assert.equal(render("lead", "lead"), "lead");
 });
@@ -209,4 +210,54 @@ test("profile counts separate direct skills from delegated skills and preserve u
   assert.equal(denied.counts, undefined);
   assert.equal(denied.delegatedSkills, false);
   assert.equal(denied.specialists[0].counts, undefined);
+});
+
+test("deep links beat saved selection and stale links never display the next available item", () => {
+  const actions = [
+    { id: "read", name: "Read a note", group: "Registered tools", keywords: "Topic" },
+    { id: "write/# 1", name: "Write a note", group: "Registered tools" },
+    { id: "publish", name: "Post", group: "Connected actions" },
+  ];
+  const position = { selected: "publish", query: "", top: 180 };
+  const deep = encodeURIComponent(actions[1].id);
+  assert.equal(inspect(actions, position).selected, actions[2]);
+  assert.equal(inspect(actions, position, deep).selected, actions[1]);
+  assert.equal(inspect(actions, { ...position, query: "topic" }, deep).selected, actions[1]);
+  assert.equal(inspect(actions, { ...position, query: "topic" }).selected, actions[0]);
+  assert.equal(inspect(actions, { ...position, query: "registered_tools" }).matches.length, 2);
+  const revoked = actions.slice(0, 2);
+  assert.equal(inspect(revoked, position).selected, actions[0]);
+  assert.equal(inspect(revoked, position, "publish").missing, true);
+  assert.equal(inspect(revoked, position, "publish").selected, undefined);
+  assert.equal(inspect(actions, position, "%XX").missing, true);
+});
+
+test("model, thinking and context belong to the selected role only", () => {
+  const [editor, child] = def.roles!;
+  const agent: Definition = { ...def, settings: {
+    model: "primary", modelSource: "explicit", reasoning: "high", reasoningSource: "explicit", contextWindow: 12345,
+  } };
+  assert.equal(roleSettings(agent, { ...editor, kind: "lead" }).reasoning, "high");
+  assert.equal(roleSettings(agent, child).reasoning, "Unknown");
+  assert.equal(roleSettings(agent, child).contextWindow, undefined);
+  const effective = roleSettings(agent, { ...child, settings: {
+    model: "primary", modelSource: "inherited", reasoningSource: "default", contextWindow: 4000,
+  } });
+  assert.equal(effective.reasoning, "Provider default");
+  assert.equal(effective.modelSource, "Inherited from Meeting notes");
+  assert.equal(effective.contextWindow, 4000);
+});
+
+test("channels, service actions and dashboard discovery respect the published role IDs", () => {
+  const [editor, child] = def.roles!;
+  const agent: Definition = { ...def, hasProviderTools: true, integrations: [
+    { id: "chat", kind: "channel", name: "Chat", status: "configured", roleIds: [editor.id] },
+    { id: "review", kind: "service", name: "Reviews", status: "unknown", mcp: true, roleIds: [child.id] },
+    { id: "files", kind: "service", name: "Files", status: "configured" },
+  ] };
+  assert.deepEqual(integrationsForRole(agent, editor).map(i => i.id), ["chat", "files"]);
+  assert.deepEqual(integrationsForRole(agent, child).map(i => i.id), ["review", "files"]);
+  assert.equal(usesDashboardActions(agent, child), true);
+  assert.equal(usesDashboardActions(agent, editor), false);
+  assert.deepEqual(integrationsForRole(agent, { ...editor, id: "Editor" }).map(i => i.id), ["files"]);
 });

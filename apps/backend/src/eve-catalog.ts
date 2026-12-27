@@ -1,8 +1,9 @@
 import { toolLabel } from "@melon/agent-runtime/inspection";
+import { roleSettings } from "@melon/agent-runtime";
 import { workspaceFolders, workspaceResources, type Installation } from "@melon/agent-runtime/host";
 import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Agent, Definition } from "@melon/agent-contract";
+import type { Agent, Definition, Integration } from "@melon/agent-contract";
 import { projectEve as project } from "@melon/agent-contract/eve";
 import { workspaceTools } from "./workspace/tools";
 import { localEve } from "./config";
@@ -36,15 +37,17 @@ function inspect() {
     }));
 }
 
-export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult) {
-  return project(def, options, info, def.workspace === false ? undefined : workspaceTools);
+export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult,
+  view: "profile" | "directory" = "profile") {
+  const { models } = options;
+  return project(def, options, info, def.workspace === false ? undefined : workspaceTools, view,
+    models ? child => roleSettings(models, child) : undefined);
 }
 
 export async function publicDefinition(agent: Agent, view: "profile" | "directory" = "profile"): Promise<Definition> {
   if (!agent.eve) return agent.definition;
   try {
-    return project(agent.definition, agent.eve, await inspect(),
-      agent.definition.workspace === false ? undefined : workspaceTools, view);
+    return projectEve(agent.definition, agent.eve, await inspect(), view);
   } catch {
     console.warn("Eve catalog inspection unavailable for", agent.definition.id);
     return {
@@ -52,6 +55,34 @@ export async function publicDefinition(agent: Agent, view: "profile" | "director
       catalogNotice: "Live role and tool information is unavailable. Reload to retry.",
     };
   }
+}
+
+function slackStatus(config: NonNullable<Installation["slack"]>): Integration["status"] {
+  try {
+    const { team, users, workspaceMembers, botToken, signingSecret, channels, restrictChannels, dms } = config();
+    const channel = dms !== "only" && (users !== "channel" && !restrictChannels || channels?.length);
+    const direct = dms !== false && users !== "channel";
+    return team && botToken && signingSecret && (workspaceMembers || users.length) && (channel || direct)
+      ? "configured" : "not-configured";
+  } catch {
+    return "unavailable";
+  }
+}
+
+function integrations(entry: Installation) {
+  const roleIds = [entry.agent.eve?.lead?.id ?? "coordinator"];
+  const items: Integration[] = [];
+  if (entry.conversations?.dashboardChat)
+    items.push({ id: "dashboard", name: "Dashboard", kind: "channel", roleIds, status: "configured" });
+  if (entry.slack) items.push({
+    id: "slack", name: "Slack", kind: "channel", roleIds, status: slackStatus(entry.slack),
+    description: "Messages from permitted users. The operator manages the Slack app and its audience.",
+  });
+  if (entry.connections?.integration) items.push(entry.connections.integration);
+  if (entry.integrations) items.push(...entry.integrations());
+  // Do not spread an installation's resolver, credentials or account metadata.
+  return items.length ? items.map(({ id, name, kind, status, description, roleIds, mcp }) =>
+    ({ id, name, kind, status, description, roleIds, mcp })) : undefined;
 }
 
 // Recompute viewer grants on every read. Only Eve's installation info is cached.
@@ -63,6 +94,7 @@ export function catalogServices(entry: Installation, mode: "local" | "private" |
   ];
   return {
     ...(local && entry.connections && { hasProviderTools: true }),
+    integrations: local ? integrations(entry) : undefined,
     ...(mode && entry.sharedWorkspace && { workspace: true }),
     sharedWorkspace: !!mode && !!entry.sharedWorkspace,
     hasStatus: !!entry.status,

@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { CalendarClock, ChevronDown, FileText, Table2, Menu, Moon, Search, Sun, Undo2, X, Pin, Bot,
+import { CalendarClock, ChevronDown, FileText, Table2, Menu, Moon, Search, Sun, Undo2, X, Pin, Bot, CornerDownRight,
   PinOff, PanelLeft, Users, Folder, MessagesSquare, LockKeyhole, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -10,6 +10,9 @@ import { teamLink, scopedPath, teamNames } from "../../lib/teams";
 import { offersSchedules } from "../../lib/schedules";
 import { recentChats, chatTitle, recentTime } from "../../lib/chat-navigation";
 import { useActivityPage } from "../runs/use-activity-page";
+import { selectedRole } from "../agents/agent-roles";
+import { useDetailHash } from "../agents/use-detail-hash";
+import { TeamConnections } from "./team-connections";
 import { TeamControls } from "./team-controls";
 import { draftChange, returnDraft } from "../../lib/draft-return";
 import { Finder, type FinderMode } from "./finder";
@@ -73,7 +76,8 @@ function Recent({ members, team, agent, selected, close }: {
   </section>;
 }
 
-function Scope({ name, members, solo, active, selected, section, workspace, close, expanded, toggle }: {
+function Scope({ name, members, solo, active, selected, section, workspace, close, expanded, toggle, opened, toggleRole, hash }: {
+  opened: Set<string>; toggleRole: (agent: string) => void; hash: string;
   name: string; members: Definition[]; solo?: Definition; active: boolean; selected?: string;
   section: string; workspace?: string; close: () => void; expanded: boolean; toggle: () => void;
 }) {
@@ -83,11 +87,36 @@ function Scope({ name, members, solo, active, selected, section, workspace, clos
   const labels = agentLabels(members);
   const short = members.length > 8 && !all;
   const visible = short ? members.filter((a,i)=>i<5 || (active && a.id===selected)) : members;
-  const profile = (agent: Definition) => <Link key={agent.id} className={s.person} prefetch={false}
+  const current = (agent: Definition) => active && section === "agents" && selected === agent.id;
+  const profile = (agent: Definition) => <Link className={s.person} prefetch={false}
     href={teamLink(team,"members",{agent:agent.id})} onNavigate={close}
-    aria-current={active && section==="agents" && selected===agent.id ? "page" : undefined}>
+    aria-current={current(agent) && selectedRole(agent, hash)?.kind !== "delegate" ? "page" : undefined}>
     <span className={s.avatar} aria-hidden>{initials(agent.name)}</span><span>{labels.get(agent.id)}</span>
   </Link>;
+  function specialistLinks(agent: Definition) {
+    return <div className={s.specialists} role="group" aria-label={"Specialists via " + agent.name}>
+      {agent.roles?.filter(role => role.kind === "delegate").map(role => <Link key={role.id}
+        href={teamLink(team, "members", { agent: agent.id, role: role.id })} prefetch={false} onNavigate={close}
+        aria-current={current(agent) && selectedRole(agent, hash) === role ? "page" : undefined}
+        aria-label={role.name + " via " + agent.name}>
+        <CornerDownRight size={13} aria-hidden />{role.name}
+      </Link>)}
+    </div>;
+  }
+  function member(agent: Definition) {
+    const specialists = agent.roles?.filter(role => role.kind === "delegate");
+    const open = opened.has(agent.id);
+    return <div key={agent.id}>
+      <div className={s.branchTitle}>
+        {profile(agent)}
+        {!!specialists?.length && <button className={s.scope} aria-expanded={open}
+          aria-label={agent.name + " specialists"} onClick={() => toggleRole(agent.id)}>
+          <ChevronDown size={15} aria-hidden />
+        </button>}
+      </div>
+      {open && !!specialists?.length && specialistLinks(agent)}
+    </div>;
+  }
   return <section aria-label={name} className={s.branch} data-active={active || undefined}>
     <div className={s.branchTitle}>
       {solo && profile(solo)}
@@ -109,9 +138,11 @@ function Scope({ name, members, solo, active, selected, section, workspace, clos
           <Icon size={16} aria-hidden/>{label}
         </Link>;
       })}
+      {solo && solo.roles?.some(role => role.kind === "delegate") && specialistLinks(solo)}
+      {!solo && <TeamConnections team={team} members={members} close={close} />}
       {!solo && <section className={s.roster} aria-label="Members">
         <h2>Members</h2>
-        {visible.map(profile)}
+        {visible.map(member)}
         {members.length>8 && <button className={s.all} onClick={()=>showAll(!all)} aria-expanded={all}>
           {all ? "Show fewer" : "Show all " + members.length + " members"}</button>}
       </section>}
@@ -127,6 +158,7 @@ export function Navigation({ agents, title, section, selected, solo, team, mode,
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const hash = useDetailHash(true);
   const [drawer, show] = useState(false);
   const [collapsed, collapse] = useState(() => {
     try { return sessionStorage.getItem("melon:sidebar-hidden") === "1"; }
@@ -153,9 +185,18 @@ export function Navigation({ agents, title, section, selected, solo, team, mode,
       sessionStorage.setItem("melon:sidebar-sections", JSON.stringify([...expanded]));
     } catch { /* Navigation still works in memory. */ }
   }, [expanded, collapsed]);
+  const selectedMember = scope && section === "agents" && hash ? agents.find(agent => agent.id === selected) : undefined;
+  const child = selectedMember && selectedRole(selectedMember, hash)?.kind === "delegate"
+    ? JSON.stringify([scope, selected]) : undefined;
   useEffect(() => {
-    if (scope) expand(open => open.has(scope) ? open : new Set(open).add(scope));
-  }, [scope, section, selected]);
+    if (!scope) return;
+    expand(open => {
+      if (open.has(scope) && (!child || open.has(child))) return open;
+      const next = new Set(open).add(scope);
+      if (child) next.add(child);
+      return next;
+    });
+  }, [scope, section, selected, child, hash]);
   const [locations] = useState(() => new Map<string,string>());
   useEffect(() => {
     if (section === "workspace" && scope) locations.set(scope, pathname + window.location.search);
@@ -205,16 +246,20 @@ export function Navigation({ agents, title, section, selected, solo, team, mode,
     close();
     find(target);
   }
+  function toggleSection(key: string) {
+    expand(open => {
+      const next = new Set(open);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
   function branch(key: string, name: string, members: Definition[], agent?: Definition) {
     const active = scope===key;
     return <Scope key={key} name={name} members={members} active={active} solo={agent}
       selected={selected} section={section} close={close} expanded={expanded.has(key)}
       workspace={active && section==="workspace" ? pathname+"?"+params : locations.get(key)}
-      toggle={()=>expand(open=>{
-        const next = new Set(open);
-        if (!next.delete(key)) next.add(key);
-        return next;
-      })} />;
+      hash={hash} opened={new Set(members.filter(member => expanded.has(JSON.stringify([key, member.id]))).map(member => member.id))}
+      toggleRole={id => toggleSection(JSON.stringify([key, id]))} toggle={() => toggleSection(key)} />;
   }
   const nav = (mobile: boolean) => <nav className={s.nav} aria-label="Dashboard">
     <div className={s.global}>
