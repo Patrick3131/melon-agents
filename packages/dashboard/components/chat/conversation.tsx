@@ -3,12 +3,13 @@
 import { ChatLoading } from "./chat-loading";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranscript, type Transcript } from "./chat-queries";
 import { useConversationEvents } from "./use-conversation-events";
 import { ToolRow } from "../../compact/tool-activity";
 import { Markdown } from "../markdown";
+import { collectionLink } from "../../lib/collections";
 import { ChannelActivity, UsageHint } from "./activity-inspector";
 import type { Definition } from "@melon/agent-contract";
 import {
@@ -25,6 +26,7 @@ import { stamp, turnText } from "../../lib/history";
 import type { AgentView } from "../../views";
 import { ScheduleChat } from "./schedule-chat";
 import { chatTitle } from "../../lib/chat-navigation";
+import { chatDraft } from "../../lib/directory";
 import { ChatSurface } from "./chat";
 import { ChatComposer } from "./chat-composer";
 import { RunResults } from "../runs/run-results";
@@ -90,6 +92,8 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
   agent: Definition; data?: Transcript; busy: boolean; delayed: boolean;
 }) {
   const router = useRouter();
+  const params = useSearchParams();
+  const draft = !id && params ? chatDraft(agent, params) : undefined;
   const client = useQueryClient();
   const inspection = Array.isArray(data) ? undefined : data;
   const turns = Array.isArray(data) ? data : [];
@@ -190,7 +194,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
           </div>
         }
         composer={inspection.readOnly ? (
-          <p className="chat-intro">Continue this conversation in the originating {source} client.</p>
+          <p className="chat-intro">{source} · Read only here. Continue in the original app.</p>
         ) : inspection.scheduled ? (
           <p className="chat-intro">Scheduled result · Read-only</p>
         ) : <ChatComposer name={agent.name} status={busy ? "busy" : "idle"}
@@ -212,7 +216,16 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
         activity={<ChannelActivity id={id} />}
       >
         {!messages.length && <p>No visible messages yet.</p>}
-        {messages.map(({ author, text, tool, turnId }, i) => {
+        {messages.map(({ author, text, tool, turnId, assignment, finding }, i) => {
+          if (assignment) return <details className={styles.assignment} data-turn={turnId} key={i}>
+            <summary>{assignment.name} · {assignment.answer ? "View exchange" : assignment.state}</summary>
+            <strong>Assignment</strong><p>{assignment.question}</p>
+            {assignment.answer && <><strong>Response</strong><p>{assignment.answer}</p></>}
+          </details>;
+          if (finding) {
+            const href = collectionLink([agent], agent.id, finding.resource, finding.record);
+            return href ? <Link className="result-link" href={href} data-turn={turnId} key={i}>{finding.label}</Link> : null;
+          }
           if (tool) {
             const failed = tool.state === "failed" || tool.state === "rejected" || tool.state === "blocked";
             return failed && tool.serviceId && agent.hasProviderTools && !inspection.scheduled
@@ -254,7 +267,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
         subject=""
         status="idle"
         composer={agent.dashboardChat ? (
-          <ChatComposer acceptRecord name={agent.name} status="idle" draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":new"}
+          <ChatComposer key={draft?.href} draft={draft} acceptRecord={!draft} name={agent.name} status="idle" draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":new"}
             starter={starter(agent)} send={text => sendMessage(text)} />
         ) : <p className="chat-intro">Start or continue a thread in {agent.channelOnly?.channel}. Select a conversation to review its messages and activity.</p>}
       >{null}</ChatSurface>
@@ -304,6 +317,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed }: Prop
           <a href={href}>This turn ended early. Start a new chat.</a>
         ) : (
           <ChatComposer
+            key={draft?.href} draft={draft}
             draftAgent={agent.id} draftKey={"melon:draft:" + agent.id + ":" + (id ?? "new")}
             name={agent.name}
             starter={id ? undefined : starter(agent)}

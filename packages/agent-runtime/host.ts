@@ -126,6 +126,8 @@ export type Installation = {
     identify(session: Session): string | undefined;
     describe(address: string): ChannelConversation | undefined;
     assignment?(name: string, message: string, result: unknown): Assignment | undefined;
+    /** Link a successful action to an item in this installation's authorized resource. */
+    finding?(name: string, input: unknown, output: unknown): { resource: string; record: string; label: string } | undefined;
     tool?(name: string, input: unknown, output: unknown): Pick<ToolInspection, "summary" | "request" | "result"> | undefined;
     participantText(text: string): string | undefined;
   };

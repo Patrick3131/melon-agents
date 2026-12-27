@@ -25,3 +25,13 @@ export function ownerDeployment() {
 export function dashboardKey() {
   return process.env.MELON_DASHBOARD_KEY;
 }
+
+// MCP often arrives through a private tunnel whose origin cannot serve the UI.
+export function dashboardOrigin() {
+  const value = process.env.MELON_DASHBOARD_ORIGIN;
+  if (!value || workbenchMode() !== "local" || !URL.canParse(value)) return;
+  const url = new URL(value);
+  if (url.origin !== value) return;
+  if (url.protocol === "https:" || (!ownerDeployment() && url.protocol === "http:" &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) return url.origin;
+}

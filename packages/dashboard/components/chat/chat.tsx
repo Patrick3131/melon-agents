@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { AgentMark } from "../../compact/agent-mark";
+import { teamHref } from "../../lib/teams";
 import {
   useEffect,
   useLayoutEffect,
@@ -41,7 +42,7 @@ import { groupRuns, type RunSummary } from "../../lib/history";
 type Options = {
   sessionId?: string;
   title?: string;
-  recipient: { name: string; description?: string; dashboardChat?: boolean; channelOnly?: { channel: string } };
+  recipient: { name: string; description?: string; groups?: string[]; dashboardChat?: boolean; channelOnly?: { channel: string } };
   recipients?: { name: string; href: string }[];
   sessionBase?: string;
   baseUrl?: string;
@@ -358,7 +359,8 @@ export function ChatSurface({
     const content = panel.firstElementChild!;
     const target = Array.from(
       panel.querySelectorAll<HTMLElement>("[data-turn]"),
-    ).find((el) => "#turn-" + el.dataset.turn === location.hash);
+    ).find((el) => "#turn-" + encodeURIComponent(el.dataset.turn!) === location.hash);
+    target?.setAttribute("aria-current", "location");
     if (target && !jump) target.scrollIntoView({ block: "start" });
     else if (!jump && status !== "resuming" && tab === "conversation")
       panel.scrollTop = panel.scrollHeight;
@@ -366,8 +368,11 @@ export function ChatSurface({
       if (!jump && !target) panel.scrollTop = panel.scrollHeight;
     });
     observer.observe(content);
-    return () => observer.disconnect();
-  }, [id, tab, status, jump]);
+    return () => {
+      target?.removeAttribute("aria-current");
+      observer.disconnect();
+    };
+  }, [id, tab, status, jump, fragment]);
   const Shell = agentId ? "div" : "main";
   return (
     <Shell className={agentId ? "chat-pane" : "chat-shell"}>
@@ -434,13 +439,17 @@ export function ChatSurface({
               <AgentMark name={recipient.name} />
               <div className="chat-identity">
                 <h1>{subject || (agentId ? <Link href={"/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name)}</h1>
-                {subject && <small>{agentId ? <Link href={"/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name}</small>}
+                {(subject || (agentId && recipient.groups?.length)) ? <small>
+                  {agentId && recipient.groups?.map((group, i) => <span key={group}>{i > 0 && " · "}<Link href={teamHref(group)}>{group}</Link></span>)}
+                  {subject && !!recipient.groups?.length && " · "}
+                  {subject && (agentId ? <Link href={"/agents/" + encodeURIComponent(agentId)}>{recipient.name}</Link> : recipient.name)}
+                </small> : null}
               </div>
             </div>
             {turnControl}
             {agentId && tab !== "conversation" && <button className="button secondary" onClick={() => selectTab("conversation")}>Back to chat</button>}
             {agentId && tab === "conversation" && workspace && <button className="button secondary" onClick={() => selectTab("workspace")}>Files</button>}
-            {agentId && tab === "conversation" && hasActivity && <button className="button secondary" onClick={() => selectTab("activity")}>Run details {activityLabel}</button>}
+            {agentId && tab === "conversation" && hasActivity && <button className="button secondary chat-run-details" onClick={() => selectTab("activity")}>Run details {activityLabel}</button>}
             {accessHref && <a href={accessHref}>View access</a>}
             {started && !agentId && <a href={newSessionHref}>
               {recipient.channelOnly

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { conversationEvents } from "./conversation-events";
 import type { Session } from "eve/sessions";
 import { sessions } from "eve/server";
-import { readSession, metrics, inspectActivity } from "./inspection";
+import { readSession, metrics, inspectActivity, toolDetails } from "./inspection";
 import { operatorId, operatorPrefix, isOperator, participantText } from "./speaker";
 import { visibleTool, activityPayload } from "@melon/agent-contract/eve-events";
 import { toolLabel } from "@melon/agent-runtime/inspection";
@@ -16,16 +16,7 @@ import { installations } from "./installation";
 import { registerConversation, sql } from "./store";
 import { operator } from "./operator";
 import { documents } from "./workspace/documents";
-
-async function admitted(channel: NonNullable<(typeof installations)[number]["conversations"]>, id: unknown, signal: AbortSignal) {
-  if (!channel.authorizeSession) return true;
-  if (typeof id !== "string" || signal.aborted) return false;
-  try {
-    return await channel.authorizeSession(id, sql, signal) === true;
-  } catch {
-    return false;
-  }
-}
+import { admitted } from "./conversation-access";
 
 function resolve(row: Record<string, unknown>) {
   const installation = installations.find(
@@ -272,17 +263,35 @@ export async function inspectChannel(
       if (sender?.type === "service" && sender.id === "scheduled-wake/" + installation?.agent.eve?.mount) continue;
       const participant = message.role === "user";
       for (const part of message.parts) {
-        if (part.type === "tool" && !participant && entry.info.source === "Dashboard") {
+        if (part.type === "tool" && !participant) {
           const call = tools.get(part.callId);
           if (!call || !visibleTool(part)) continue;
           const name = call.name.split("__").at(-1)!;
           const label = toolLabel(call.name, entry.installation.agent.eve?.mount, entry.channel.toolLabels)
             ?? name.replaceAll("_", " ");
+          const { input, output } = activityPayload(call);
+          const turnId = message.metadata?.turnId;
+          if (call.kind === "agent" && entry.channel.assignment) {
+            const details = toolDetails(name, input, output, entry.channel, "agent");
+            if (details?.request) {
+              const role = entry.installation.agent.eve?.subagents?.[name];
+              result.messages.push({ author: "agent", text: "", turnId,
+                assignment: { name: role?.name ?? label, question: details.request.slice(0, 2400),
+                  answer: details.result?.slice(0, 4000), state: call.state } });
+              continue;
+            }
+          }
+          const finding = call.state === "completed" && call.kind === "tool" && !call.inputRef?.withheld && !call.outputRef?.withheld
+            ? entry.channel.finding?.(name, input, output) : undefined;
+          if (finding && workspaceResources(entry.installation.resources)?.some(r => r.id === finding.resource)) {
+            result.messages.push({ author: "agent", text: "", turnId, finding });
+            continue;
+          }
+          if (entry.info.source !== "Dashboard") continue;
           // Reuse only the installation's display summary. Raw Eve inputs, outputs
           // and failure details stay off the chat transport.
           let summary: string | undefined;
           if (call.state === "completed" && call.kind === "tool" && entry.channel.tool) {
-            const { input, output } = activityPayload(call);
             summary = entry.channel.tool(name, input, output)?.summary;
           }
           result.messages.push({

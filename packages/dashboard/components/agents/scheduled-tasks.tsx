@@ -6,7 +6,7 @@ import { api } from "../../lib/api";
 import { Button } from "../ui/button";
 import { useSearchParams } from "next/navigation";
 import { collectionLink } from "../../lib/collections";
-import { canChat } from "../../lib/directory";
+import { agentLabels, canChat } from "../../lib/directory";
 import { humanize, duration } from "../../lib/activity";
 import { resultsPath } from "../chat/result-item";
 import type { ResultTable, AgentStatus, Definition, ScheduleRun } from "@melon/agent-contract";
@@ -328,6 +328,7 @@ function History({ history }: { history: { run: ScheduleRun; agent: Definition }
 
 export function ScheduledTasks({ agents }: { agents: Definition[]; global?: boolean }) {
   const params = useSearchParams();
+  const labels = agentLabels(agents);
   const filter = params?.get("agent") || "";
   const status = params?.get("status") || "";
   const occurrence = params?.get("occurrence");
@@ -400,7 +401,7 @@ export function ScheduledTasks({ agents }: { agents: Definition[]; global?: bool
             onChange={event => filterBy(event.target.value, past, status)}>
             <option value="">All agents</option>
             {filter && !visible.length && <option value={filter}>Unavailable</option>}
-            {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+            {agents.map(agent => <option key={agent.id} value={agent.id}>{labels.get(agent.id)}</option>)}
           </select>}
           <select aria-label="Filter by status" value={status} onChange={event => filterBy(filter, past, event.target.value)}>
             <option value="">All statuses</option>
@@ -411,7 +412,7 @@ export function ScheduledTasks({ agents }: { agents: Definition[]; global?: bool
     </div>
     {groups.map(({ agent, failed }) => <Fragment key={agent.id}>
       {agent.scheduling?.state === "setup_required" && <p role="status">{agent.name} · {agent.scheduling.message || "Setup required for scheduled tasks."}</p>}
-      {failed && <p role="alert">Some schedules for {agent.name} are unavailable.{" "}
+      {failed && <p role="alert">Some schedules for {labels.get(agent.id)} are unavailable.{" "}
         <button className="retry" onClick={() => void query.refetch()}>Retry</button>
       </p>}
     </Fragment>)}

@@ -12,12 +12,14 @@ import {
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { definitionHref } from "../../lib/utils";
+import { teamHref } from "../../lib/teams";
+import { canChat, chatHref } from "../../lib/directory";
 import { collectionGroups, collectionLink } from "../../lib/collections";
 import { Connections, connectionLabel, useConnections } from "./connections";
 import { Documents } from "../workspace/documents";
 import { Markdown } from "../markdown";
 import { AgentSystem, type SystemPosition } from "./agent-system";
-import { accessForRole, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, RoleModel, skillsForRole, selectedRole, tabHash, actionLabels, toolsForRole } from "./agent-roles";
+import { accessForRole, behaviorsForRole, behaviorsForTool, countLabel, registeredCounts, toolKey, ToolInputs, RoleInstructions, RoleModel, skillsForRole, selectedRole, tabHash, actionLabels, toolsForRole } from "./agent-roles";
 import styles from "./definition-detail.module.css";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -84,6 +86,7 @@ function Skills({ def, role, target, prefix }: {
   const other = names.filter(matches);
   return <div className={styles.reading}>
     <section>
+      {target && <p role="status">This skill is unavailable for this role.</p>}
       <h3>{common ? "Guidance for " + common : "Guidance and examples"}</h3>
       {bundles.length + names.length > 5 && <label className={styles.search}>
         <Search size={14} aria-hidden />
@@ -121,6 +124,9 @@ function SkillFiles({ bundle, def, role }: {
   return <section className={styles.schemaView} aria-label={bundle.name}>
     <h3>{humanize(bundle.name)}</h3>
     <p>{bundle.description}</p>
+    {canChat(def) && <Link className={styles.ask} prefetch={false} href={chatHref(def, { role: guide, skill: bundle.name })}>
+      Ask through {def.name}
+    </Link>}
     {!role && <div className={styles.docSelect} role="group" aria-label="Skill instructions by role">
       {roles.map(id => <button key={id} type="button" aria-pressed={guide === id}
         onClick={() => select(id)}>{def.roles?.find(r => r.id === id)?.name ?? id}</button>)}
@@ -364,12 +370,14 @@ function RolePicker({ def, role }: { def: Definition; role?: AgentRole }) {
       {roles.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
       <option value="">All roles</option>
     </select>
-    {role?.activation && <small>{role.activation}</small>}
   </div>;
 }
 
 function Instructions({ def, role }: { def: Definition; role?: AgentRole }) {
-  if (role) return <RoleInstructions role={role} />;
+  if (role) return <>
+    {role.kind !== "delegate" && role.description && role.description !== def.description && <p>{role.description}</p>}
+    <RoleInstructions role={role} />
+  </>;
   return <>
     {def.instructions ? <Markdown text={def.instructions} /> : !def.publicInstructions && <p>No instructions published.</p>}
     {def.publicInstructions && <Markdown text={def.publicInstructions} />}
@@ -384,41 +392,55 @@ function Instructions({ def, role }: { def: Definition; role?: AgentRole }) {
   </>;
 }
 
-function RoleSummary({ def, role, panel }: { def: Definition; role?: AgentRole; panel?: string }) {
+function RoleSummary({ def, role, panel, resetSystem }: {
+  def: Definition; role?: AgentRole; panel?: string; resetSystem: () => void;
+}) {
   const id = useId();
-  const [instructions, showInstructions] = useState(panel === "instructions");
-  const [permissions, showPermissions] = useState(panel === "access");
-  const text = role ? role.systemInstructions || role.publicInstructions : def.instructions || def.publicInstructions;
+  const [detail, expand] = useState(panel);
   const rows = accessForRole(def, role?.id);
   const resources = new Set(rows.map(row => row.resource));
-  const preview = [...new Set(rows.map(row => [row.resource, row.actions, row.status].filter(Boolean).join(" · ")))].slice(0, 2);
-  return <>
-    <div className={styles.summaries}>
-      <button type="button" aria-label="Instructions" aria-expanded={instructions} aria-controls={id + "-instructions"}
-        onClick={() => showInstructions(!instructions)}>
-        <strong>Instructions <ChevronDown size={16} aria-hidden /></strong>
-        <span>{text?.slice(0, 256).replace(/^#+\s+/gm, "").replaceAll("**", "").trim() || "No instructions published."}</span>
-      </button>
-      <button type="button" aria-label="Permissions" aria-expanded={permissions} aria-controls={id + "-permissions"}
-        onClick={() => showPermissions(!permissions)}>
-        <strong>Permissions {resources.size > 0 && <small>{resources.size} {resources.size === 1 ? "resource" : "resources"}</small>}<ChevronDown size={16} aria-hidden /></strong>
-        {preview.length ? preview.map(row => <span key={row}>{row}</span>) : <span>Access hasn’t been published.</span>}
-      </button>
+  const counts = registeredCounts(def, role?.id);
+  const behaviors = behaviorsForRole(def, role?.id);
+  const preview = new Set(rows.map(row => row.resource + " · " + row.actions));
+  const multipleActors = new Set(rows.map(row => row.actor)).size > 1;
+  const disclosure = (name: string, label: string) => (
+    <button type="button" aria-expanded={detail === name} aria-controls={id + "-" + name}
+      onClick={() => expand(detail === name ? undefined : name)}>
+      {label}<ChevronDown size={14} aria-hidden />
+    </button>
+  );
+  return <section aria-label="Role details">
+    <div className={styles.roleMeta}>
+      <RolePicker def={def} role={role} />
+      {role?.activation && <span>{role.activation}</span>}
+      {(role?.model || def.model) && <span>Model · <RoleModel def={def} role={role} /></span>}
     </div>
-    <div hidden={!permissions} id={id + "-permissions"}>
-      {permissions && <Access def={def} role={role} />}
+    <p className={styles.caption}>
+      {multipleActors ? resources.size + (resources.size === 1 ? " resource" : " resources") + " across roles" :
+        preview.size ? [...preview].slice(0, 2).join("  /  ") : "No permissions published"}
+      {!multipleActors && preview.size > 2 && "  +" + (preview.size - 2) + " more"}
+    </p>
+    <div className={styles.inspect}>
+      {disclosure("instructions", "Instructions")}
+      {disclosure("access", "Permissions")}
+      <a href={tabHash("Tools", role)}>Tools <span>{counts?.tools ?? "Unavailable"}</span></a>
+      <a href={tabHash("Skills", role)}>Skills <span>{counts?.skills ?? "Unavailable"}</span></a>
+      {!!behaviors.length && <a href={tabHash("How it works", role)} onClick={resetSystem}>How it works <span>{behaviors.length}</span></a>}
     </div>
-    <div hidden={!instructions} id={id + "-instructions"}>
-      {instructions && <div className={styles.reading}><Instructions def={def} role={role} /></div>}
+    <div hidden={detail !== "instructions"} id={id + "-instructions"}>
+      {detail === "instructions" && <div className={styles.reading}><Instructions def={def} role={role} /></div>}
     </div>
-  </>;
+    <div hidden={detail !== "access"} id={id + "-access"}>
+      {detail === "access" && <Access def={def} role={role} />}
+    </div>
+  </section>;
 }
 
 function Collections({ defs, def }: { defs: Definition[]; def: Definition }) {
   const groups = collectionGroups([def]);
   if (!groups.length) return null;
   return <section>
-    <h3>Collections</h3>
+    <h3>Files and tables</h3>
     <div className={styles.collectionList}>
       {groups.map(group => {
         const resources = group.views.filter(view => view.agent === def.id).map(view => view.resource);
@@ -444,62 +466,49 @@ function Profile({ def, defs, role, panel, discovery, resetSystem }: {
   def: Definition; defs: Definition[]; role?: AgentRole; panel?: string;
   discovery: ReturnType<typeof useConnections>; resetSystem: () => void;
 }) {
-  const counts = registeredCounts(def, role?.id);
-  const registered = registeredCounts(def);
-  const allRoles = !!role && ((def.roles?.length ?? 0) > 1 || counts?.tools !== registered?.tools || counts?.skills !== registered?.skills);
   const linkedAgents = defs.filter(item => def.agentIds?.includes(item.id));
   const specialists = def.roles?.filter(item => item.kind === "delegate") ?? [];
-  const lead = def.roles?.find(item => item.kind === "lead");
-  const behaviors = behaviorsForRole(def, role?.id);
   const hasRuntime = def.schedules?.length || def.concurrency || Object.values(def.phases ?? {}).some(Boolean);
   return <div className={styles.profile}>
     <div>
-      <p>{def.description}</p>
+      <p>{role?.kind === "delegate" ? role.description : def.description}</p>
       {def.catalogNotice && <p role="status">{def.catalogNotice}</p>}
-      <RolePicker def={def} role={role} />
-      {role && role.description !== def.description && <p>{role.description}</p>}
-      {role?.scope && <p className={styles.scope}>{role.scope}</p>}
     </div>
-    <RoleSummary key={JSON.stringify([role?.id, panel])} def={def} role={role} panel={panel} />
-    <section>
-      <h3>Capabilities</h3>
-      <div className={styles.agentLinks}>
-        <a href={tabHash("Tools", role)}>Tools · {counts?.tools ?? "Unavailable"}</a>
-        <a href={tabHash("Skills", role)}>Skills · {counts?.skills ?? "Unavailable"}</a>
-        {!!behaviors.length && <a href={tabHash("How it works", role)} onClick={resetSystem}>How it works · {behaviors.length}</a>}
-        {def.hasProviderTools && <a href="#connections">Connections</a>}
-      </div>
-      {allRoles && registered && <p className={styles.caption}>
-        All roles · <a href="#tools">{registered.tools} registered tools</a> · <a href="#skills">{registered.skills} published skills</a>
-      </p>}
-      {def.hasProviderTools && <p className={styles.caption} role="status">
-        Dashboard · <a href="#connections">{connectionLabel(discovery.catalog)}</a>
-      </p>}
-    </section>
+    <RoleSummary key={JSON.stringify([role?.id, panel])} def={def} role={role} panel={panel} resetSystem={resetSystem} />
+    {def.hasProviderTools && <div className={styles.service} role="status">
+      <a href="#connections">Dashboard connections{role?.kind === "delegate" && " for " + def.name} <ChevronRight size={14} aria-hidden /></a>
+      <span>{connectionLabel(discovery.catalog)}</span>
+    </div>}
     {(!!specialists.length || !!linkedAgents.length) && <section>
       {!!specialists.length && <>
-        <h3>Specialists</h3>
-        <p className={styles.caption}>{lead?.name ?? def.name} can involve these roles.</p>
-        <div className={styles.agentLinks}>
+        <div className={styles.sectionTitle}>
+          <h3>Specialists</h3>
+          <a href="#all">All roles · {countLabel(def)}</a>
+        </div>
+        <div className={styles.roleLinks}>
           {specialists.map(item => <a key={item.id} href={tabHash("Overview", item)}
-            aria-current={item === role ? "true" : undefined}>{item.name}</a>)}
+            aria-current={item === role ? "true" : undefined}>
+            <span>{item.name}</span>
+            <small>{countLabel(def, item.id)}</small><ChevronRight size={14} aria-hidden />
+          </a>)}
         </div>
       </>}
       {!!linkedAgents.length && <>
-        <h3>{def.kind === "workflow" ? "Agents in this workflow" : "Other agents"}</h3>
+        <h3>{def.kind === "workflow" ? "Agents in this workflow" : "Works with"}</h3>
         <div className={styles.agentLinks}>
           {linkedAgents.map(agent => <Link key={agent.id} prefetch={false} href={definitionHref(agent.id)}>{agent.name}</Link>)}
         </div>
       </>}
     </section>}
-    <Collections defs={defs} def={def} />
+    {role?.kind !== "delegate" && <Collections defs={defs} def={def} />}
     {!!def.steps?.length && <section>
       <h3>{def.kind === "workflow" ? "Workflow steps" : "Execution steps"}</h3>
       <Steps steps={def.steps} />
     </section>}
     <div>
       <div className={styles.agentLinks}>
-        {def.scheduling && <Link prefetch={false} href={"/schedules?agent=" + encodeURIComponent(def.id)}>Schedules</Link>}
+        {role?.kind !== "delegate" && (def.scheduling || def.workspaceSchedules) &&
+          <Link prefetch={false} href={"/schedules?agent=" + encodeURIComponent(def.id)}>Schedules</Link>}
         {!!def.entryPoints?.length && <a href="#entry-points">Entry points</a>}
         {((!!role && !!def.behaviors?.length) || !!hasRuntime) && <a href="#how-it-works" onClick={resetSystem}>All behaviors and runtime</a>}
       </div>
@@ -509,7 +518,6 @@ function Profile({ def, defs, role, panel, discovery, resetSystem }: {
           <span>Version {def.version}</span>
           <span>ID <code>{role?.id ?? def.id}</code></span>
           {def.delegation !== undefined && <span>{def.delegation ? "Can delegate" : "Direct execution"}</span>}
-          {(role?.model || def.model) && <span>Model <RoleModel def={def} role={role} /></span>}
         </div>
         <Schemas def={def} />
       </details>
@@ -549,18 +557,24 @@ function Detail({ def, defs, hash, action }: {
     last.current = hash;
   }, [hash, active, position, target]);
 
-  const parent = target && active === "Skills" ? tabHash("Skills", role) : tabHash("Overview", role);
-  const parentName = target && active === "Skills" ? "Skills" : role?.name ?? def.name;
+  const delegated = role?.kind === "delegate";
   return (
     <section className={styles.detail} aria-labelledby={id}>
       <div className={styles.intro}>
-        {active && <a className={styles.parent} href={parent}>← {parentName}</a>}
+        <div className={styles.breadcrumb}>
+          {def.groups?.map(group => <Link key={group} prefetch={false} href={teamHref(group)}>{group}</Link>)}
+          {(active || delegated) && <a href="#overview">{def.name}</a>}
+          {active && delegated && <a href={tabHash("Overview", role)}>{role.name}</a>}
+          {active === "Skills" && target && <a href={tabHash("Skills", role)}>All skills</a>}
+        </div>
         <div className={styles.name}>
           <div>
-            <h1 id={id} ref={heading} tabIndex={-1}>{active === "Documents" ? "Agent documents" : active ?? def.name}</h1>
-            {!active && !!def.groups?.length && <small>{def.groups.join(" · ")}</small>}
+            <h1 id={id} ref={heading} tabIndex={-1}>
+              {active === "Documents" ? "Agent documents" : active ?? (delegated ? role.name : def.name)}
+            </h1>
           </div>
-          {!active && <>
+          {!active && delegated && canChat(def) && <Link className={styles.ask} prefetch={false} href={chatHref(def, { role: role.id })}>Ask through {def.name}</Link>}
+          {!active && !delegated && <>
             {(def.sharedWorkspace || def.workspace) && <a href="#documents">Agent documents</a>}
             {action}
           </>}

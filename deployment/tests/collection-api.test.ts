@@ -30,6 +30,21 @@ function install(id: string): Installation {
   } };
 }
 
+test("the directory identifies the skill owner without sending instructions or files", () => {
+  const entry = directoryEntry({
+    ...install("library").agent.definition,
+    roles: ["lead", "editor"].map(id => ({
+      id, name: id, activation: "As needed", description: "", systemInstructions: "private prompt",
+    })),
+    skillBundles: [{
+      name: "copy-edit", description: "Editorial guide", guides: { editor: "private guide" },
+      files: { "example.md": "private example" },
+    }],
+  });
+  assert.deepEqual(entry.roles?.map(role => role.skills), [[], ["copy-edit"]]);
+  assert.doesNotMatch(JSON.stringify(entry), /private|example\.md|skillBundles/);
+});
+
 test("a private workflow with no chat has isolated lookup, export and revocation", async t => {
   const before = process.env.MELON_WORKBENCH;
   const length = installations.length;

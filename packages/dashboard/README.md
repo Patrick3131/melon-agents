@@ -11,7 +11,9 @@ Import `@melon/dashboard/styles.css`. Add `@melon/dashboard/chat.css` for conver
 | Full dashboard | Mount `Workbench` from `@melon/dashboard/workbench` once in the persistent layout. Pass the first two path segments as `section` and `selected`. | Use the packed host for its socket-aware API routes, including catalog, conversations, activity and collections. |
 | Chats | `SessionChat` from `@melon/dashboard/chat` at `/chat` and `/s/[sessionId]` | Mount `sessionProxy` from `@melon/dashboard/session-proxy` at `/eve/v1/[...path]`. |
 
-The full dashboard opens Activity at `/activity`. Filter by `?type=chats` or `?type=runs`. Link directly to `/agents/<id>`, `/chat/<id>`, `/s/<session>#turn-<id>`, `/runs/<id>`, `/schedules` or `/collections/<id>?view=<resource>&record=<item>`. Register optional groups and examples on the definition. Only an explicit shared collection joins resources across agents. Chat access, collaboration and file rights remain separate.
+The full dashboard opens Activity at `/activity`. Filter by `?type=chats` or `?type=runs`. Open `/teams` to browse the directory and `/teams/<group>` for members, generated `TEAM.md`, files and tables. Link directly to `/agents/<id>`, `/chat/<id>`, `/s/<session>#turn-<id>`, `/runs/<id>`, `/schedules` or `/collections/<id>?view=<resource>&record=<item>`. Register optional groups and examples on the definition. Only an explicit shared collection joins resources across agents. Chat access, collaboration and file rights remain separate.
+
+Set `MELON_DASHBOARD_ORIGIN` on the backend to the trusted operator origin for exact-turn links in MCP responses. An unresolved turn or unavailable origin omits the link. External conversations continue through the originating client.
 
 The host serves a single operator per origin. Finder uses `/api/catalog?summary=1` and loads `?agent=<id>` on demand. Only shortcut IDs and theme persist across sessions. Draft text and local searches stay in the tab. Separate operators need isolated sessions and origins. Provide an optional `dashboardTitle` alongside `agentViews` for installation branding.
 

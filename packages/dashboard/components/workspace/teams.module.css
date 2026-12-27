@@ -1,0 +1,43 @@
+.page { color: var(--ink); margin-inline: auto; padding: clamp(16px, 2.7vw, 36px); max-width: 1000px; font-size: 14px; overflow-wrap: anywhere; }
+.page h1 { font-size: 24px; font-weight: 650; letter-spacing: -.04em; margin: 0; }
+.page h2 { font-size: 16px; font-weight: 600; letter-spacing: -.025em; margin: 24px 0 6px; }
+.workspace { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr)); gap: 8px 32px; }
+.workspace section { min-width: 0; }
+.page ul { padding: 0; margin: 0; list-style: none; }
+.page li, .resource, .roster { border-top: 1px solid var(--border); }
+.line, .row, .chat, .initials, .resource, .roster summary, .specialists { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.row, .grow { flex: 1; min-width: 0; }
+.row, .roster summary { padding: 12px 4px; }
+.row strong { font-weight: 600; }
+.grow span { display: block; color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 2px; }
+.initials, .chat { flex: none; background: var(--soft); width: 34px; height: 34px; justify-content: center; font-size: 12px; font-weight: 600; border-radius: 50%; }
+.chat { border-radius: 6px; margin-right: 4px; }
+.page svg { flex: none; }
+.specialists { flex-wrap: wrap; gap: 3px 15px; }
+.specialists { margin: -4px 4px 10px 48px; font-size: 12px; }
+.specialists span, .roster summary span { color: var(--muted); }
+.specialists a { padding-block: 4px; }
+.specialists a:hover, .document a { text-decoration: underline; text-underline-offset: 3px; }
+.roster summary { font-weight: 500; list-style: none; }
+.roster summary::-webkit-details-marker { display: none; }
+.roster summary span { font-size: 12px; margin-left: auto; font-weight: 400; }
+.roster[open] summary svg:last-child { transform: rotate(90deg); }
+.document { padding: 14px; background: var(--soft); font-size: 13px; }
+.document pre { font: 13px/1.65 var(--ui-mono); white-space: pre-wrap; }
+.access { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; }
+.resource { min-height: 46px; padding: 9px 4px; font-size: 14px; }
+.resource .access { text-align: right; max-width: 41%; font-size: 12px; }
+.resource .grow { font-weight: 500; }
+p.access { padding: 8px 4px; font-size: 12px; }
+.resource:hover, .row:hover, .roster summary:hover { background: var(--soft); }
+.chat:hover { background: var(--tint); }
+@media (max-width: 560px) {
+  .initials { display: none; }
+  .specialists { margin-left: 4px; }
+  .specialists { gap: 4px 12px; }
+  .line { gap: 4px; }
+}
+@media (pointer: coarse) {
+  .specialists a, .chat { min-height: 44px; display: inline-flex; align-items: center; }
+  .chat { min-width: 44px; }
+}

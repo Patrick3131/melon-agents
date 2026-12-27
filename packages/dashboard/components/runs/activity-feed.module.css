@@ -21,6 +21,12 @@
 .actions:empty { display: none; }
 .header h1 { margin-right: auto; font-size: 23px; line-height: 1.25; }
 .filters { font-size: 13px; flex-wrap: wrap; }
+.filters[hidden] { display: none; }
+.filters + .filters { margin-top: 10px; }
+.tags { color: var(--muted); flex-basis: 100%; overflow-wrap: anywhere; }
+.clear { min-height: 36px; text-decoration: underline; text-underline-offset: 3px; }
+.search input { min-width: 0; }
+.selects { flex-wrap: wrap; }
 
 .switcher {
   flex: none;

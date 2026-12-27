@@ -45,7 +45,7 @@
 .name > div:first-child { flex: 1 1 16rem; }
 .name h1 { font-size: 20px; letter-spacing: -.035em; font-weight: 630; line-height: 1.3; margin: 0; }
 .name small { color: var(--muted); font-size: 12px; }
-.name > a[href="#documents"] { font-size: 13px; color: var(--accent); }
+.name > a { font-size: 13px; }
 .meta {
   margin-top: 6px;
   flex-wrap: wrap;
@@ -491,16 +491,17 @@
   .channel { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 
-.parent {
-  display: inline-flex;
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
-  margin-bottom: 6px;
-  overflow-wrap: anywhere;
+  gap: 0 8px;
 }
-.parent:hover { color: var(--accent); }
+.breadcrumb a { display: inline-flex; align-items: center; min-height: 28px; }
+.breadcrumb a + a::before { content: "/"; margin-right: 8px; }
+.breadcrumb a:hover { color: var(--ink); text-decoration: underline; }
 .roleLinks {
   margin: 8px 0;
   border-block: 1px solid var(--border);
@@ -568,7 +569,6 @@
 .detail .reading > :is(div,section) { min-width: 0; }
 .detail .reading > div > p:first-child { margin-top: 0; }
 .detail .reading > div > p:last-child { margin-bottom: 0; }
-.intro .parent { min-height: 30px; color: var(--accent); }
 .name h1:focus { outline: none; }
 .name h1:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .roleLinks { margin-block: 0; }
@@ -588,7 +588,7 @@
   .mobileTool { font-size: 16px; }
 }
 @media (pointer: coarse) {
-  .detail :is(summary, button, .parent, .agentLinks a) { min-height: 44px; }
+  .detail :is(summary, button, a) { min-height: 44px; }
   .detail summary { padding-block: 10px; }
 }
 
@@ -612,28 +612,38 @@
   gap: 16px;
   align-content: start;
 }
-.profile > [hidden] { display: none; }
 .profile p { margin: 0; line-height: 1.55; }
 .profile p + p { margin-top: 5px; }
 .profile h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .profile > section { min-width: 0; }
-.profile .caption, .profile .scope { font-size: 13px; color: var(--muted); margin-top: 5px; }
-.profile .caption a, .collectionList a { color: var(--accent); }
-.profile .caption a:hover, .collectionList a:hover, .name > a:hover { text-decoration: underline; }
+.profile .caption { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .profile .prompt { margin-top: 12px; }
-.profile .agentLinks { margin-top: 6px; }
+.profile .agentLinks { margin-top: 6px; gap: 4px 16px; }
 .profile .agentLinks:empty { display: none; }
-.profile .agentLinks a { background: var(--card); }
-.profile .agentLinks a:is(:hover,[aria-current]) { background: var(--tint); border-color: var(--accent); }
-.profile .agentLinks + h3 { margin-top: 16px; }
-.rolePicker {
+.profile .agentLinks a { padding-inline: 0; border: 0; background: none; }
+.profile .agentLinks a:hover, .collectionList a:hover, .name > a:hover,
+.sectionTitle a:hover, .service a:hover { text-decoration: underline; }
+.profile .roleLinks { margin: 5px 0 16px; border-block: 0; }
+.profile .roleLinks a {
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 38px;
+  padding: 8px 4px;
+  border-top: 1px solid var(--border);
+}
+.profile .roleLinks a[aria-current] { background: var(--soft); font-weight: 600; }
+.sectionTitle, .service, .service a, .inspect, .inspect > *, .roleMeta, .rolePicker {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px 8px;
-  margin: 12px 0 5px;
+  gap: 4px 8px;
   font-size: 13px;
 }
+.sectionTitle { justify-content: space-between; }
+.service { margin-top: -6px; }
+.service a { gap: 3px; }
+.service span, .roleMeta > span { color: var(--muted); }
+.roleMeta { gap: 6px 16px; }
 .rolePicker > span { font-weight: 550; }
 .rolePicker select, .mobileTool {
   max-width: 100%;
@@ -644,39 +654,23 @@
   border-radius: var(--control-radius);
   color: var(--ink);
 }
-.rolePicker small { color: var(--muted); font-size: 12px; }
-.summaries {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: stretch;
-  gap: 10px;
+.inspect {
+  margin-top: 12px;
+  border-block: 1px solid var(--border);
+  gap: 0 4px;
 }
-.summaries button {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--panel-radius);
-  background: var(--card);
-  padding: 12px 14px;
-  text-align: left;
+.inspect > * {
+  padding: 6px 9px;
+  gap: 6px;
+  font-weight: 500;
+  min-height: 38px;
+  border-radius: var(--control-radius);
+  color: var(--ink);
 }
-.summaries strong { display: flex; align-items: center; gap: 6px; width: 100%; font-weight: 600; }
-.summaries small { font-size: 12px; font-weight: 400; color: var(--muted); }
-.summaries svg { margin-inline-start: auto; flex-shrink: 0; color: var(--accent); }
-.summaries span {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.summaries button:is(:hover,[aria-expanded="true"]) { border-color: var(--accent); }
-.summaries button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.inspect > :is(button,a):hover, .inspect [aria-expanded="true"] { background: var(--soft); }
+.inspect [aria-expanded="true"] svg { transform: rotate(180deg); }
+.inspect span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.inspect ~ div:not([hidden]) { padding-block: 16px; border-bottom: 1px solid var(--border); }
 .collectionList { margin-top: 8px; border-top: 1px solid var(--border); }
 .collectionList > div {
   padding: 10px 0;
@@ -691,22 +685,16 @@
 .collectionList summary { color: var(--accent); }
 .collectionList details div { margin-block: 4px; color: var(--muted); }
 @container (max-width: 36rem) {
-  .summaries, .collectionList > div { grid-template-columns: minmax(0,1fr); gap: 6px; }
-  .summaries button { padding: 9px 12px; }
+  .collectionList > div { grid-template-columns: minmax(0,1fr); gap: 6px; }
   .profile { gap: 12px; }
   .name > div:first-child { flex-basis: 100%; }
-  .rolePicker select { flex: 1; }
-  .rolePicker small { flex: 1 0 100%; }
-  .profile .agentLinks { gap: 5px; }
+  .rolePicker { width: 100%; flex-wrap: nowrap; }
+  .rolePicker select { flex: 1; font-size: 16px; }
 }
 @media (pointer: coarse) {
-  .name > a, .rolePicker select { min-height: 44px; }
-  .name > a { display: inline-flex; align-items: center; }
+  .profile .roleLinks a, .rolePicker select { min-height: 44px; }
+  .name > a, .sectionTitle a { display: inline-flex; align-items: center; }
 }
 .detail { padding: clamp(14px, 2vw, 26px); }
-.profile > div:first-child > p:not(.scope) {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
+.ask { justify-self: start; padding: 7px 12px; border: 1px solid var(--border); border-radius: var(--control-radius); font-weight: 550; background: var(--soft); }
+.ask:hover { text-decoration: underline; text-underline-offset: 3px; }

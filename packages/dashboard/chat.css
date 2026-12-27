@@ -220,3 +220,21 @@
 .chat-pane .chat-session-title a:hover { text-decoration: underline; }
 .chat-pane .chat-start > a { display: block; margin: 15px auto; text-align: center; }
 .chat-pane .chat-thread:has(.chat-start) { overflow: auto; }
+@media (max-width: 600px) {
+  .chat-pane .chat-identity small { white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
+}
+.chat-message[aria-current="location"] .chat-author::before {
+  content: "Linked turn";
+  color: var(--on-brand);
+  background: var(--brand);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+}
+.chat-pane [data-turn] { scroll-margin-block-start: 10px; }
+.chat-pane .result-link[data-turn] { display: inline-flex; margin-block: 4px 12px; }
+@media (max-width: 600px) {
+  .chat-pane .chat-run-details > span { display: none; }
+  .chat-pane .chat-session-title h1 { font-size: 16px; -webkit-line-clamp: 3; }
+  .chat-pane .chat-run-details { font-size: 12px; padding-inline: 8px; }
+}

@@ -38,8 +38,10 @@ export function directoryEntry(def: Definition): Definition {
     scheduling, workspaceSchedules, channelOnly, conversation, dashboardChat,
     examples,
     inputSchema: {}, outputSchema: {}, example: null,
-    roles: roles?.map(({ id, name, kind, activation, description }) =>
-      ({ id, name, kind, activation, description })),
+    roles: roles?.map(({ id, name, kind, activation, description }) => ({
+      id, name, kind, activation, description,
+      skills: def.skillBundles?.filter(bundle => Object.hasOwn(bundle.guides, id)).map(bundle => bundle.name),
+    })),
     skills: [...new Set([...(skills ?? []), ...(def.skillBundles ?? []).map(skill => skill.name)])],
   };
 }

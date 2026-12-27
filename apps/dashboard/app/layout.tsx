@@ -7,7 +7,7 @@ import "./globals.css";
 const title = "dashboardTitle" in display && typeof display.dashboardTitle === "string" ? display.dashboardTitle : "Melon Agents";
 export const metadata = {
   title,
-  description: "Agent activity, conversations and collections",
+  description: "Agent activity and team workspaces",
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

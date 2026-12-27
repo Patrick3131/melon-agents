@@ -123,7 +123,7 @@ function UsageDetails({
 }: {
   metrics: SessionMetrics;
   agents: AgentInspection[];
-  scope: "Chat" | "Coordinator" | "Specialist";
+  scope: "Chat" | "Lead" | "Specialist";
 }) {
   const root = scope === "Chat";
   const coordinator = scope !== "Specialist";
@@ -700,7 +700,7 @@ export function ActivityInspector({
                     showSummary
                       ? "Chat"
                       : selection.index === 0
-                        ? "Coordinator"
+                        ? "Lead"
                         : "Specialist"
                   }
                 />

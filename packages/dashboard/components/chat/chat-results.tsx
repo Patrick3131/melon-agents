@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Finding, resultsPath } from "./result-item";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChatLoading } from "./chat-loading";
@@ -112,8 +113,8 @@ export function ChatResults({ agent, target, resource, href, draft }: {
     if (scroll.current && !pending) scroll.current.scrollTop = top.current;
   }, [pending, path, table]);
   if (!table) return <div role="status">{result.error ?
-    <>Collection unavailable. <button className="result-link" onClick={() => void result.refetch()}>Retry</button></> :
-    result.isPending ? <ChatLoading>Opening collection…</ChatLoading> : "No results yet."}</div>;
+    <>Table unavailable. <button className="result-link" onClick={() => void result.refetch()}>Retry</button></> :
+    result.isPending ? <ChatLoading>Opening table…</ChatLoading> : "No results yet."}</div>;
 
   const sort = table.columns.some(c => c.id === view.sort?.column) ? view.sort : table.defaultSort;
   const { total, size, index } = table.page ?? { total: table.rows.length, size: table.rows.length, index: 0 };
@@ -153,15 +154,6 @@ export function ChatResults({ agent, target, resource, href, draft }: {
               ))}
             </select>
           )}
-          {table.items && <select aria-label="Sort results" value={sort?.column ?? ""}
-            onChange={event => sortBy(table.columns.find(c => c.id === event.target.value)!)}>
-            {!sort && <option disabled value="">Sort by</option>}
-            {table.columns.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-          </select>}
-          {table.items && sort && <button aria-label={sort.direction === "asc" ? "Sort descending" : "Sort ascending"}
-            onClick={() => sortBy(table.columns.find(c => c.id === sort.column)!)}>
-            {sort.direction === "asc" ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
-          </button>}
           <div className={styles.pagination}>
             <span role="status">{pending ? "Searching…" : total > size ? (start + 1) + "–" + end + " of " + total :
               total === 1 ? "1 result" : total + " results"}</span>
@@ -176,11 +168,11 @@ export function ChatResults({ agent, target, resource, href, draft }: {
           </div>
         </div>
       </div>}
-      {failed && <p role="alert">Couldn’t export this view. Refresh the collection and try again.</p>}
+      {failed && <p role="alert">Couldn’t export this view. Refresh the table and try again.</p>}
       {pending ? null : !table.rows.length ?
         <p role="status">{target !== undefined ? "Item unavailable." : filter || needle ? "No matches. Change your search or filters." : "Nothing here yet."}</p> :
         <div ref={scroll} className={styles.scroll} onScroll={event => { top.current = event.currentTarget.scrollTop; }}>
-          {table.items ? table.items.map(item => (
+          {table.items && target !== undefined ? table.items.map(item => (
             <Finding key={item.id} agent={agent} table={table} item={item} open={expanded === item.id}
               asking={ask === item.id} href={itemHref}
               onAsk={() => update({ ...view, expanded: item.id, ask: ask === item.id ? undefined : item.id })}
@@ -196,7 +188,12 @@ export function ChatResults({ agent, target, resource, href, draft }: {
               </th>;
             })}</tr></thead>
             <tbody>{table.rows.map((row, i) =>
-              <tr key={i}>{row.map((cell, j) => <td key={j}>{display(cell, table.columns[j])}</td>)}</tr>
+              <tr key={table.items?.[i]?.id ?? i}>{row.map((cell, j) => <td key={j}>
+                {j === 0 && table.items?.[i] ?
+                  <Link prefetch={false} href={href + "&" + new URLSearchParams({ record: table.items[i].id })}>
+                    {table.items[i].title}
+                  </Link> : display(cell, table.columns[j])}
+              </td>)}</tr>
             )}</tbody>
           </table>}
         </div>}

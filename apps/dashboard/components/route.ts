@@ -1,4 +1,4 @@
-const destinations = new Set(["activity", "schedules", "agents", "runs", "chat", "collections", "s"]);
+const destinations = new Set(["activity", "teams", "schedules", "agents", "runs", "chat", "collections", "s"]);
 
 export function validRoute(view: string[]) {
   if (!view.length) return true;

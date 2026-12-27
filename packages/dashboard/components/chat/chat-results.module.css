@@ -41,6 +41,8 @@
 .scroll th[aria-sort]:not([aria-sort=none]), .scroll a, .scroll th button:hover { color: var(--accent); }
 .scroll td { vertical-align: top; border-top: 1px solid var(--border); padding: 12px; line-height: 1.5; min-width: 6rem; overflow-wrap: anywhere; }
 .scroll td:nth-child(-n+2) { min-width: 11rem; }
+.scroll td a { text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+.scroll td + td, .scroll th + th { border-left: 1px solid var(--border); }
 .scroll tr:hover { background: var(--soft); }
 .scroll a:hover { text-decoration: underline; }
 @media (max-width: 760px) {

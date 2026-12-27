@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/index.css";
 @source "./components";
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 @theme inline {
@@ -23,7 +24,9 @@
   --font-mono: var(--ui-mono);
 }
 :root {
-  --ui-sans: var(--font-geist-sans, system-ui), sans-serif;
+  --ui-sans: "Inter Variable", Inter, var(--font-geist-sans, system-ui), sans-serif;
+  --brand: #ffde00;
+  --on-brand: #151515;
   --ui-mono: var(--font-geist-mono, ui-monospace), monospace;
   --control-radius: 6px;
   --panel-radius: 10px;
@@ -32,15 +35,15 @@
   --control-gap: 8px;
 
   color-scheme: light;
-  --bg: #fafbfc;
+  --bg: #ffffff;
   --card: #fff;
-  --ink: #1a2434;
-  --muted: #57667a;
-  --border: #d9dfe6;
-  --soft: #f1f4f6;
-  --accent: #116b62;
-  --tint: #e6f4f1;
-  --ring: #0073e6;
+  --ink: #161616;
+  --muted: #56565e;
+  --border: #deddd5;
+  --soft: #f7f6f2;
+  --accent: #161616;
+  --tint: #ececea;
+  --ring: #2563eb;
   --danger: #b4433c;
   --warning: #9d5014;
 }
@@ -52,8 +55,8 @@
   --muted: #a8aaaf;
   --border: #36383b;
   --soft: #252729;
-  --accent: #8ad7c8;
-  --tint: #1e3532;
+  --accent: #f3f3f4;
+  --tint: #353538;
   --ring: #69aeff;
   --danger: #ff9a91;
   --warning: #ffba78;

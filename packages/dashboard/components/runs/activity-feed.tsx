@@ -4,8 +4,9 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, CalendarClock, CircleAlert, CircleCheck, CircleDashed, MessageSquare, Play, Search } from "lucide-react";
+import { ArrowUpRight, CalendarClock, CircleAlert, CircleCheck, CircleDashed, MessageSquare, Play, Search, SlidersHorizontal } from "lucide-react";
 import type { ActivityPage, ActivitySummary, Definition } from "@melon/agent-contract";
+import { agentLabels } from "../../lib/directory";
 import { api } from "../../lib/api";
 import { chatTitle } from "../../lib/chat-navigation";
 import { Button } from "../ui/button";
@@ -71,7 +72,9 @@ function Feed({ agents, start }: Props) {
   const status = statuses.find(value => value === params?.get("status")) ?? "";
   const teams = [...new Set(agents.flatMap(a => a.groups ?? []))].sort();
   const choices = agents.filter(a => !team || a.groups?.includes(team));
-  const names = new Map(agents.map(a => [a.id, a.name]));
+  const names = agentLabels(agents);
+  const [expanded, setExpanded] = useState(false);
+  const applied = [type !== "all" && title(type), team, names.get(agent), status && title(status)].filter(Boolean);
   const scope = agents.map(a => a.id).join(",");
   const searchKey = ["activity-search", scope];
   const [search, setSearch] = useState(() => client.getQueryData<string>(searchKey) ?? "");
@@ -126,14 +129,21 @@ function Feed({ agents, start }: Props) {
   return <section className={s.feed} aria-labelledby="activity-title">
     <div className={s.header}><h1 id="activity-title">Activity</h1><div className={s.actions}>{start}</div></div>
     <div className={s.filters}>
-      <div role="group" aria-label="Activity type" className={s.switcher}>
-        {types.map(t => <button key={t} aria-pressed={type === t}
-          onClick={() => change({ type: t })}>{title(t)}</button>)}
-      </div>
       <label className={s.search}><Search size={16} aria-hidden />
         <input aria-label="Search activity" type="search" placeholder="Search activity" maxLength={250}
           value={search} onChange={event => edit(event.target.value)} />
       </label>
+      <Button aria-expanded={expanded} aria-controls="activity-filters" onClick={() => setExpanded(!expanded)}>
+        <SlidersHorizontal size={15} aria-hidden/> Filters{applied.length > 0 && " (" + applied.length + ")"}
+      </Button>
+      {!!applied.length && <button className={s.clear} onClick={() => change({type: "all", team: "", agent: "", status: ""})}>Clear filters</button>}
+      {!expanded && !!applied.length && <span className={s.tags}>{applied.join(" · ")}</span>}
+    </div>
+    <div id="activity-filters" hidden={!expanded} className={s.filters}>
+      <div role="group" aria-label="Activity type" className={s.switcher}>
+        {types.map(t => <button key={t} aria-pressed={type === t}
+          onClick={() => change({ type: t })}>{title(t)}</button>)}
+      </div>
       <div className={s.selects}>
         {teams.length > 0 && <select aria-label="Filter by team" value={team} onChange={event => {
           const value = event.target.value;
@@ -146,7 +156,7 @@ function Feed({ agents, start }: Props) {
         {(choices.length > 1 || agent) && <select aria-label="Filter by agent" value={agent}
           onChange={event => change({ agent: event.target.value })}>
           <option value="">All agents</option>
-          {choices.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          {choices.map(a => <option key={a.id} value={a.id}>{names.get(a.id)}</option>)}
         </select>}
         <select aria-label="Filter by status" value={status} onChange={event => change({ status: event.target.value })}>
           <option value="">All statuses</option>
@@ -164,8 +174,8 @@ function Feed({ agents, start }: Props) {
     {page.isPending ? <p role="status" className={s.empty}>Loading activity…</p>
       : !rows.length && !page.isError ? <div className={s.empty} role="status">
         <h2>{filtered ? "No matching activity" : type === "all" ? "No activity yet" : "No " + type + " yet"}</h2>
-        {filtered ? <Button onClick={() => { edit(""); change({ agent: "", team: "", status: "" }); }}>Clear filters</Button>
-          : <p>{type === "all" ? "Conversations and runs will appear here." : "Switch to All to see other activity."}</p>}
+        {filtered || type !== "all" ? <Button onClick={() => { edit(""); change({ type: "all", agent: "", team: "", status: "" }); }}>Reset search and filters</Button>
+          : <p>Conversations and runs will appear here.</p>}
       </div>
       : <ul ref={list} className={s.rows} aria-label="Recent activity" aria-busy={page.isFetching || search.trim() !== q}>
         {rows.map((row, i) => {

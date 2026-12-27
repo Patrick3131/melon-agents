@@ -20,6 +20,8 @@ export interface AgentRole {
   id: string;
   name: string;
   activation: string;
+  /** Published guide names for directory search. Guide contents stay in the profile. */
+  skills?: string[];
   model?: string;
   description: string;
   scope?: string;

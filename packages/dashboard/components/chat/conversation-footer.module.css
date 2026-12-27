@@ -14,3 +14,9 @@
 @media (max-width:600px) {
   .turn { margin-left:0; }
 }
+.assignment { align-self: stretch; margin: 8px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.assignment summary { padding: 6px 0; font-weight: 550; list-style: disclosure-closed inside; }
+.assignment[open] { background: var(--soft); border-radius: var(--control-radius); padding: 8px 14px; }
+.assignment[open] summary { list-style: disclosure-open inside; color: var(--ink); }
+.assignment strong { display: block; font-size: 12px; margin-top: 8px; }
+.assignment p { color: var(--ink); white-space: pre-wrap; margin: 4px 0 8px; }

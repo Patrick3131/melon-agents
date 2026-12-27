@@ -16,6 +16,7 @@ export function ChatComposer({
   queue = false,
 
   draftKey: baseKey,
+  draft,
   draftAgent,
   acceptRecord,
   hint,
@@ -31,6 +32,7 @@ export function ChatComposer({
 
   draftAgent?: string;
   draftKey?: string;
+  draft?: { href: string; text: string };
   acceptRecord?: boolean;
   hint?: ReactNode;
   send: (text: string, steer?: boolean, key?: string) => Promise<void>;
@@ -47,7 +49,7 @@ export function ChatComposer({
   // Removing a record from a draft must leave the ordinary chat draft untouched.
   const [draftRecord, keepDraft] = useState<string>();
   useEffect(() => { if (context) keepDraft(context); }, [context]);
-  const thread = context ?? draftRecord;
+  const thread = context ?? draftRecord ?? draft?.href;
   const draftKey = thread && baseKey ? baseKey + ":" + thread : baseKey;
   const field = useRef<HTMLTextAreaElement>(null);
   const [message, setMessage] = useState("");
@@ -56,12 +58,12 @@ export function ChatComposer({
     if (draftKey) {
       if (!value.trim() && returnDraft()?.key === draftKey) saveReturnDraft(null);
       sessionStorage.setItem(draftKey, value);
-      if (draftAgent && value.trim()) saveReturnDraft({ href: location.pathname, agent: draftAgent, key: draftKey });
+      if (draftAgent && value.trim()) saveReturnDraft({ href: draft?.href ?? location.pathname, agent: draftAgent, key: draftKey });
     }
   }
   useEffect(() => {
-    if (draftKey) setMessage(sessionStorage.getItem(draftKey) ?? "");
-  }, [draftKey]);
+    if (draftKey) setMessage(sessionStorage.getItem(draftKey) ?? draft?.text ?? "");
+  }, [draftKey, draft?.text]);
   const [failure, setFailure] = useState("");
   const [pending, setPending] = useState(false);
   const [items, change] = useState<FollowUp[]>([]);

@@ -3,7 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, useState, useEffect } from "react";
-import { MessageSquarePlus } from "lucide-react";
+import { CalendarClock, MessageSquarePlus } from "lucide-react";
 import type { Definition } from "@melon/agent-contract";
 import { createChatClient, useChatRead, useTranscript } from "./chat/chat-queries";
 import { ChatLoading } from "./chat/chat-loading";
@@ -16,6 +16,7 @@ import { Button } from "./ui/button";
 import { ActivityFeed } from "./runs/activity-feed";
 import { RunDetail } from "./runs/run-detail";
 import { CollectionPage } from "./workspace/collection-page";
+import { Teams } from "./workspace/teams";
 import { Navigation, type FinderMode } from "./navigation/navigation";
 import { canChat, chatHref } from "../lib/directory";
 
@@ -62,8 +63,9 @@ function Workspace({
   const jobs = agents.filter(d => !canChat(d) && !d.channelOnly);
   const choices = defs.filter(d => canChat(d) || d.channelOnly);
   const chat = choices.filter(canChat);
-  const schedules = agents.filter(d => d.scheduling);
+  const schedules = agents.filter(d => d.scheduling || d.workspaceSchedules);
   const start = <>
+    {!!schedules.length && <Button asChild><Link href="/schedules"><CalendarClock size={15} aria-hidden /> Schedules</Link></Button>}
     {newRunHref ? <Button asChild variant="primary"><Link href={newRunHref}>{newRunLabel}</Link></Button>
       : jobs.length > 0 && <Launch defs={jobs} />}
     {!sessionBase && chat.length > 0 && <Button variant="primary" onClick={() => chat.length === 1 ? router.push(chatHref(chat[0])) : find("chat")}>
@@ -72,6 +74,7 @@ function Workspace({
   </>;
   function page() {
     if (!section) return <ChatLoading>Opening dashboard…</ChatLoading>;
+    if (section === "teams") return <Teams agents={defs} selected={selected} />;
     if (section === "runs" && selected) return <RunDetail key={selected} selected={selected} defs={defs}
       views={views} streamActivity={streamActivity} newRunHref={newRunHref} sessionBase={sessionBase} />;
     if (section === "schedules") return schedules.length

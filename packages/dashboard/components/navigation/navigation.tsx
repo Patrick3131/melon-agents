@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Activity, CalendarClock, Folder, Menu, MessageSquarePlus, Moon, Search, Sun, Undo2, X } from "lucide-react";
+import { Activity, Users, Folder, Menu, MessageSquarePlus, Moon, Search, Sun, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -49,16 +49,18 @@ export function Navigation({ agents, title, section, selected, current, mode, fi
   const opener = useRef<HTMLElement | null>(null);
   const menu = useRef<HTMLButtonElement>(null);
   const items = useMemo(() => directory(agents), [agents]);
-  const active = section === "collections" ? "collection/" + selected : current && "agent/" + current.id;
+  const active = section === "teams" && selected ? "team/" + selected : section === "collections" ? "collection/" + selected : current && "agent/" + current.id;
   const allowed = pins.filter(pin => items.some(item => item.key === pin));
-  const visible = shortcuts(items, allowed, recent, limit);
-  const schedules = agents.some(agent => agent.scheduling);
+  const teams = items.filter(item => item.kind === "team");
+  const visible = shortcuts(items.filter(item => allowed.includes(item.key) || recent.includes(item.key)), allowed, recent, limit);
   const recipient = agents.find(agent => agent.id === draft?.agent);
   const location = draft && new URL(draft.href, "https://local.invalid");
   const collection = location?.pathname.startsWith("/collections/") && items.some(item =>
     item.kind === "collection" && item.href === location.pathname);
   const showDraft = draft && recipient && location && (collection || /^\/(s|chat)\//.test(location.pathname)) &&
-    (location.pathname !== pathname || (collection && params?.has("view") && location.searchParams.get("view") !== params.get("view")));
+    (location.pathname !== pathname ||
+      (location.pathname.startsWith("/chat/") && ["role", "skill"].some(k => location.searchParams.get(k) !== (params?.get(k) ?? null))) ||
+      (collection && ["view", "record"].some(k => location.searchParams.get(k) !== (params?.get(k) ?? null))));
 
   useEffect(() => {
     const resize = () => setLimit(Math.min(9, Math.max(0,
@@ -90,30 +92,12 @@ export function Navigation({ agents, title, section, selected, current, mode, fi
     return () => window.removeEventListener("keydown", open);
   }, [find, mode]);
   useEffect(() => {
-    const valid = new Set(items.flatMap(item => [item.href, ...(item.agent && canChat(item.agent) ? [chatHref(item.agent)] : [])]));
-    valid.add("/activity");
-    if (schedules) valid.add("/schedules");
-    if (section === "s" && current && pathname) {
-      sessionStorage.setItem("melon:last", pathname);
-      sessionStorage.setItem("melon:last-owner", current.id);
-    } else if (!section) {
-      const last = sessionStorage.getItem("melon:last") ?? "";
-      const owner = sessionStorage.getItem("melon:last-owner");
-      if (/^\/s\/[0-9a-f-]{36}$/i.test(last) && agents.some(agent => agent.id === owner)) {
-        const controller = new AbortController();
-        // Session visibility can change independently of directory access.
-        void fetch("/api/conversations/" + last.slice(3), { signal: controller.signal, cache: "no-store" })
-          .then(response => { if (!controller.signal.aborted) router.replace(response.ok ? last : "/activity"); })
-          .catch(() => { if (!controller.signal.aborted) router.replace("/activity"); });
-        return () => controller.abort();
-      }
-      router.replace(valid.has(last) ? last : "/activity");
-    } else if (pathname && valid.has(pathname)) sessionStorage.setItem("melon:last", pathname);
+    if (!section) router.replace("/activity");
     if (active && items.some(item => item.key === active)) {
       const others = readList(sessionStorage, "melon:recent").filter(key => key !== active && items.some(item => item.key === key));
       sessionStorage.setItem("melon:recent", JSON.stringify([active, ...others].slice(0, 9)));
     }
-  }, [active, section, current, pathname, schedules, agents, items, router]);
+  }, [active, section, items, router]);
   const close = () => show(false);
   const browse = (element: HTMLElement) => {
     opener.current = drawer ? menu.current : element;
@@ -125,38 +109,36 @@ export function Navigation({ agents, title, section, selected, current, mode, fi
   </Link>;
   const nav = <nav aria-label="Dashboard" className={s.nav}>
     <div className={s.brand}>
-      <span className="melon-mark" aria-hidden />
+      <svg width="26" height="26" viewBox="0 0 64 64" fill="currentColor" aria-hidden>
+        <path d="M8 54V13C8 8.029 12.029 4 17 4H51C55.141 4 58.694 6.489 60.26 10.052L32 38 17 23V50L8 58.5V54ZM20 60L60 20V51C60 55.971 55.971 60 51 60H20Z" />
+      </svg>
       <strong>{title}</strong><Theme/>
       {drawer && <button className={s.icon} onClick={close} aria-label="Close menu"><X size={17}/></button>}
     </div>
     <button className={s.find} onClick={event => browse(event.currentTarget)} aria-keyshortcuts="Meta+k Control+k">
-      <Search size={15} aria-hidden/><span>Find agents or collections</span>
+      <Search size={15} aria-hidden/><span>Find</span>
       {allowed.length > limit ? <b>+{allowed.length - limit} pinned</b> : <kbd>⌘K</kbd>}
     </button>
     <Link href="/activity" prefetch={false} onNavigate={close} className={s.primary}
-      aria-current={["", "activity", "runs"].includes(section) ? "page" : undefined}><Activity size={17}/>Activity</Link>
-    {schedules && <Link href="/schedules" prefetch={false} onNavigate={close} className={s.primary}
-      aria-current={section === "schedules" ? "page" : undefined}><CalendarClock size={17}/>Schedules</Link>}
+      aria-current={["", "activity", "runs", "schedules", "s"].includes(section) ? "page" : undefined}><Activity size={17}/>Activity</Link>
+    <Link href="/teams" prefetch={false} onNavigate={close} className={s.primary}
+      aria-current={["teams", "agents", "collections"].includes(section) ? "page" : undefined}><Users size={17}/>{teams.length ? "Teams" : "Agents"}</Link>
     {draftLink}
-    {(["collection", "agent"] as const).map(kind => {
-      const rows = visible.filter(item => item.kind === kind);
-      if (!rows.length) return null;
-      return <section className={s.group} key={kind}>
-        <h2>{kind === "agent" ? "Agents" : "Collections"}</h2>
-        {rows.map(({ key, name, agent, href, groups }) => {
+    {visible.length > 0 && <section className={s.group}>
+        <h2>Shortcuts</h2>
+        {visible.map(({ kind, key, name, agent, href, groups }) => {
           const duplicate = items.some(item => item.key !== key && item.name === name && item.kind === kind);
           const label = duplicate ? name + " · " + (groups.join(", ") || agent?.id || key.slice(11)) : name;
           return <div className={s.row} key={key} data-active={active === key}>
             <Link href={href} prefetch={false} title={label} onNavigate={close} aria-current={pathname === href ? "page" : undefined}>
-              {agent ? <b aria-hidden>{name.split(/\s+/).slice(0,2).map(word => word[0]).join("")}</b> : <Folder size={16} aria-hidden/>}
+              {agent ? <b aria-hidden>{name.split(/\s+/).slice(0,2).map(word => word[0]).join("")}</b> : kind === "team" ? <Users size={16} aria-hidden/> : <Folder size={16} aria-hidden/>}
               <span>{label}</span>
             </Link>
             {agent && canChat(agent) && <Link href={chatHref(agent)} prefetch={false} onNavigate={close} className={s.icon}
               title={"New chat with " + label} aria-label={"New chat with " + label}><MessageSquarePlus size={16}/></Link>}
           </div>;
         })}
-      </section>;
-    })}
+      </section>}
   </nav>;
   return <div className={s.shell}>
     <aside className={s.desktop}>{nav}</aside>
@@ -171,7 +153,7 @@ export function Navigation({ agents, title, section, selected, current, mode, fi
         </Dialog.Portal>
       </Dialog.Root>
       {draftLink || <strong>{title}</strong>}
-      <button className={s.icon} aria-label="Find agents or collections" onClick={e => browse(e.currentTarget)}><Search size={18}/></button>
+      <button className={s.icon} aria-label="Find" onClick={e => browse(e.currentTarget)}><Search size={18}/></button>
     </div>
     <main className={s.content}>{children}</main>
     {mode && <Finder mode={mode} items={items} pins={allowed} opener={opener}
