@@ -21,8 +21,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
+          cache: npm
           registry-url: https://registry.npmjs.org
-      - run: npm ci
+      - run: npm ci --no-fund --no-audit
       - name: Verify changed agents
         env:
           BASE: ${{ inputs.base }}

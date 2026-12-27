@@ -1,6 +1,6 @@
 {
   "name": "@melon/host",
-  "version": "0.1.40",
+  "version": "0.1.41",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Melon Agents dashboard and Eve backend for a local agent installation",
@@ -8,7 +8,7 @@
     "melon-host": "./cli.mjs"
   },
   "files": [
-    "config.mjs", "prepare.mjs",
+    "config.mjs", "prepare.mjs", "runtime-dependencies.mjs",
     "source",
     "cli.mjs"
   ],

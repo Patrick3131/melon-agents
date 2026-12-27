@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: '15 4 * * 1'
+    - cron: '15 4 * * *'
 permissions:
   contents: read
   actions: read
@@ -39,8 +39,22 @@ jobs:
         run: node packages/agent-standards/runner/preflight.mjs "$BASE"
       - if: steps.scope.outputs.docs != 'true'
         run: npm ci --no-fund --no-audit
+      - name: Restore content-addressed workspace checks
+        if: steps.scope.outputs.docs != 'true' && github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'turbo.json') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'turbo.json') }}-
       - name: Verify affected work or run full checks
         if: steps.scope.outputs.docs != 'true'
         env:
           BASE: ${{ steps.scope.outputs.base }}
-        run: npm run check:ci -- --base "$BASE"
+        run: |
+          if [[ -n "$BASE" ]] && node scripts/agents/dashboard-only.mjs "$BASE"; then
+            npm run standards
+            node_modules/.bin/turbo run lint typecheck test build --filter=@melon/dashboard --filter=@melon/dashboard-host --filter=@melon/installation
+          else
+            npm run check:ci -- --base "$BASE"
+          fi

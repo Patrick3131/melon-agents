@@ -15,6 +15,7 @@ packages/*
 !packages/dashboard/
 !packages/agent-standards/
 !packages/tool-providers/
+!packages/host/runtime-dependencies.mjs
 !deployment/entrypoint.sh
 **/node_modules
 **/.env*
