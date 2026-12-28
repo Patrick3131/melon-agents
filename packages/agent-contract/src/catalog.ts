@@ -102,28 +102,6 @@ export interface AgentBehavior {
   related?: string[];
 }
 
-/** Public documentation for product behavior outside the model's instructions.
- * Descriptors are never executed. Source paths are labels relative to the agent package.
- */
-export interface AgentBehavior {
-  id: string;
-  kind: "script" | "check" | "hook" | "automation" | "integration" | "storage" | "handoff";
-  name: string;
-  trigger: string;
-  description: string;
-  source: string;
-  /** If this source is already published by a skill, show its read-only content. */
-  skill?: string;
-  /** Reviewed, static agent guidance, e.g. the suggested workspace layout. */
-  instructions?: string;
-  /** Affected roles. Omit for whole-agent behavior. */
-  roleIds?: string[];
-  /** Local tool names, before an Eve mount prefix is applied. */
-  tools?: string[];
-  /** Related behavior IDs in this definition. These are links, not execution order. */
-  related?: string[];
-}
-
 export interface Definition {
   /** Optional directory facets. Access is resolved independently for each resource. */
   groups?: string[];
