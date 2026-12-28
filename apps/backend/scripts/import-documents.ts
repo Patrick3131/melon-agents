@@ -1,4 +1,4 @@
-// Offline upgrade only. The live backend never reads or writes revision tables.
+// The live backend never reads or writes revision tables.
 import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";

@@ -2,14 +2,14 @@
 
 Melon Data is the default. Configure `DISCOVERY_BASE_URL` for research, plus `MELON_CRAWL_URL` and optional `CRAWL4AI_API_TOKEN` for browser checks. Use complete HTTP(S) service origins. Self-hosted crawlers must restrict redirects and DNS resolution to public destinations.
 
-To switch every workspace on this backend, set these server variables and restart. Recreate the backend container for Compose.
+To use Monid for every workspace on this backend, set these server variables and restart. Recreate the backend container for Compose.
 
 ```dotenv
 TOOL_PROVIDER=monid
 MONID_API_KEY=<your Monid key>
 ```
 
-Keep the [Monid key](https://app.monid.ai/access/api-keys) out of Slack and the dashboard. Set `TOOL_PROVIDER=melon-data` to revert. Unset `TOOL_PROVIDER` to select services separately with `WEB_TOOLS_PROVIDER` and `AD_LIBRARY_PROVIDER`. Remove legacy Firecrawl and Adyntel settings.
+Keep the [Monid key](https://app.monid.ai/access/api-keys) out of Slack and the dashboard. Unset `TOOL_PROVIDER` to select services separately with `WEB_TOOLS_PROVIDER` and `AD_LIBRARY_PROVIDER`.
 
 ## Research specialists
 

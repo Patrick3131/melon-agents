@@ -261,7 +261,7 @@ export async function inspectChannel(
       messages: [],
       metrics: metrics(snapshot),
     };
-    // Eve 1.16 projects a consumed delivery as a user message with this ID.
+    // Eve projects a consumed delivery as a user message with this ID.
     const inputs = new Map(deliveries(view).map(d => [d.deliveryId + ":user", d]));
     const tools = new Map(calls(view).filter(visibleTool).map(call => [call.callId, call]));
     for (const message of messages) {

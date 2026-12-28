@@ -1,6 +1,6 @@
 import { tracingChannel } from "node:diagnostics_channel";
 
-// Eve 1.11 starts recovery before registering its direct workflow handler.
+// Recovery requests can arrive before the direct workflow handler is ready.
 // Hold only the initial local queue POSTs until this process owns the port.
 // No replay, retry or changes to Eve's recovery policy.
 export function localRecoveryOptions(env) {

@@ -69,7 +69,7 @@ With a root `.env`, use `docker compose --env-file ../.env up --build` instead. 
 
 Check **Overview** for results, **Execution** for agents and **Activity** for calls. **Resume** keeps saved results. **Start over** creates a run. Both may incur charges.
 
-Let runs finish before upgrades. Stop with `docker compose down` and retain the volume. Optional `WORKFLOW_POSTGRES_URL` requires table creation privileges. Rebuild after switching storage. Histories stay separate.
+Stop with `docker compose down` and retain the volume. Optional `WORKFLOW_POSTGRES_URL` requires table creation privileges. Local and PostgreSQL histories are separate.
 
 For development on a trusted single-user machine, use a root `.env`, run `npm ci` then `npm run dev` and open [localhost:3210](http://localhost:3210).
 
@@ -92,25 +92,3 @@ Search opens matching folders. Toggle Markdown source with the code icon or edit
 The agent uses its ordinary Eve shell, grep, glob and file tools in `/workspace/documents`. The dashboard sees the same files. Writes, renames and deletions take effect immediately. Refresh the file list to see changes. There is no revision browser or automatic undo. Other sandbox paths are scratch space.
 
 Run one backend per installation. The existing `agent-history` volume holds the files under `documents/local/` or `documents/postgres/`, in a separate directory for each agent and audience. PostgreSQL stores workflow and app records when enabled. Back up the volume even when using PostgreSQL. Use a separate volume for each installation.
-
-## Brand Partnerships cutover
-
-Finish active work, pause writes and check dashboard and Slack membership. Start a new chat or thread after switching versions. Old sessions with changed access stop before running tools. Keep their history and scratch files under the existing retention rules. Do not copy previous documents into the shared folder or reset Eve sessions.
-
-Verify a fresh folder with only the starter guides, then test a shared edit from a second chat. If verification fails, stop writes and roll back before cleanup. With services stopped, remove only confirmed old Brand Partner folders derived via `directoryFor` from the previous run or conversation IDs and verified Slack research audience. Skip unknown directories and symlinks. Preserve the `agency` audience, roster imports, reports and other agents. If legacy SQL tables exist, delete only rows with `agent = 'brand-partner'` from `melon_document_reads` and `melon_documents` before using the importer below. Skip the importer if no other agents need it.
-
-## Upgrade from SQL document history
-
-Skip this section for fresh installs. Finish active turns, preserve any unsaved drafts and stop both services. Back up the workflow directory, sandbox sessions and database together. Keep the old image for rollback. Use the same storage settings as before. From `deployment/` with the new checkout, run the following before starting the new backend.
-
-```sh
-docker compose build
-docker compose run --rm --no-deps backend node --import tsx scripts/import-documents.ts
-docker compose run --rm --no-deps backend node --import tsx scripts/import-documents.ts --apply
-docker compose up -d
-```
-
-For local development run the same two Node commands from `apps/backend/`. The first previews the count. The second copies and verifies the latest file at every path, including conflict drafts. Equal files are safe to retry. Resolve any differing destination before proceeding. The old SQL tables remain intact. Never reimport after editing the new files, since deleted files would reappear. Check the count, then reopen a known note and test an isolated conversation. For rollback, stop writes, preserve newer files separately and restore the old image, volume and database together.
-
-
-See the [runtime guide](https://github.com/Patrick3131/melon-agents/blob/main/deployment/EVE_RUNTIME.md) for rollback and verification.

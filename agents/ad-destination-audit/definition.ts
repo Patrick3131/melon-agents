@@ -96,7 +96,7 @@ const audit = defineAgent({
   expand: expandDomain,
   inspect: inspectDestination,
   progress(value) {
-    // Historical runs can have a retired input shape.
+    // Saved inputs may fail schema validation.
     const domains = new Set(input.safeParse(value).data?.domains.map(normalizeDomain));
     return {
       unit: "destinations",
@@ -156,8 +156,7 @@ const audit = defineAgent({
   finish: finishAudit,
 });
 
-// Old durable jobs use the individual review path and retain their original
-// inventory, progress and report projection. New jobs always use the lead.
+// Resume individual reviews with their recorded inventory, progress and report projection.
 audit.previousVersion = (version) =>
   version === "2.1.0"
     ? {

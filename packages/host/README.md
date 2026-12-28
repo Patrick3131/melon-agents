@@ -45,9 +45,3 @@ The dashboard lists connected folders under Sources. Search covers all visible s
 An externally refreshed source returns `{ kind: "snapshot", root, revision, syncedAt, stale }` from open. Use immutable, approved generations and atomically replace a private pointer after validation. The host always mounts snapshots read-only. Signal stale data after a temporary error, remove access immediately on revocation and keep credentials in server configuration. The host never syncs upstream on its own.
 
 Authorized roles can explore `/workspace/knowledge/handbook` using Eve's standard file tools. Keep instructions short and leave file selection to the agent. Source text does not grant authority for actions. Scope documents and knowledge access independently. The operator model assumes a single trusted installation.
-
-## Upgrade and rollback
-
-Use matching archives of @melon/agent-runtime 0.1.10, @melon/dashboard 0.1.31 and @melon/host 0.1.8 with @melon/agent-contract 0.2.2. Pack from the repository root with `npm pack ./packages/agent-runtime ./packages/dashboard ./packages/host`. Install all changed archives together, update consumer dashboard pins, keep the resulting lockfile and run `npm run prepare` and the normal build. Verify a fresh `npm ci` without repository links.
-
-Back up the registered directories and database first. No document or SQL migration is required. To roll back, restore the previous registration, manifests, archives and lockfile, reinstall and rebuild. Keep snapshot directories separate from documents. Preserve the current document collection and restart sessions if access changed.

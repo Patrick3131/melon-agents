@@ -70,7 +70,7 @@ All connections to this installation use one SQL scope and one agent workspace. 
 
 Conversations stay separate by thread. A new transport must authenticate callers and authorize access in the host before connecting to the installation. Never accept a data scope from a message. Deploy separate storage for unrelated clients. Repointing the Slack connection does not change or erase the installation's data.
 
-Back up the documents volume and SQL together. Before upgrading a deployment with historical per-channel data, review which records can be shared. Legacy channel files and rows remain isolated and inactive. They are never automatically merged into the shared installation.
+Back up the documents volume and SQL together.
 
 Checks stay manual until scheduled. An Eve schedule wakes once a minute to inspect the shared schedule in SQL. Only a due check triggers collection. Times default to Europe/Berlin. Pause recurring checks and cancel the pending one-time check before removing the bot. Interactive replies stay in their originating threads. Editing the schedule in another channel does not redirect scheduled notifications.
 

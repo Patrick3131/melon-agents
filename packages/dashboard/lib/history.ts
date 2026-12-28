@@ -1,6 +1,6 @@
 import type { Run } from "@melon/agent-contract";
 
-// Archived runs can predate the agent's current free-text input schema.
+// Archived runs can contain structured inputs without a free-text field.
 export function turnText(input: Run["input"], field: string): string {
   if (typeof input === "string") return input;
   if (!input || typeof input !== "object") return "";

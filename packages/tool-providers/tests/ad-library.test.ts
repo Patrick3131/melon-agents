@@ -73,7 +73,7 @@ test("Melon exposes the publisher's schema, a domain-to-page restart, and round-
     {},
     melon,
     async (url, init) => {
-      assert.equal(String(url), "https://discovery.test/v1/ad-library/search");
+      assert.equal(String(url), "https://discovery.test/v1/ad-library/meta/search");
       inputs.push(JSON.parse(String(init?.body)));
       return Response.json(pages[inputs.length - 1]);
     },

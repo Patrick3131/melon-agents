@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 export async function inspect(root, id, mode = "info", stage, command = []) {
   assert.match(id, /^[a-z]+(?:-[a-z0-9]+)*$/);
   const dir = join(root, "agents", id);
-  // Eve 1.18 info needs a built workspace extension on a clean checkout.
+  // Build the workspace extension before running `eve info` on a clean checkout.
   if (mode === "info")
     execFileSync(process.execPath, [join(root, "node_modules/eve/bin/eve.js"), "extension", "build"], {
       cwd: dir,

@@ -34,9 +34,8 @@ export function watchRun(active: (() => Promise<boolean>) | undefined, interval:
   };
 }
 
-// Eve 1.11 exposes retry keys on its HTTP channel, but omits them from the
-// typed JS client. Keep receipt submission here and use Eve's stream and
-// selectors for all observation. Never retry by dispatching an unkeyed turn.
+// Use Eve’s HTTP channel for keyed submission and its stream and selectors
+// for observation. Never retry by dispatching an unkeyed turn.
 export function runSession(origin: string, bearer: string) {
   const client = new Client({ baseUrl: origin, auth: { bearer } });
   async function submit(suffix: string, payload: object, signal?: AbortSignal) {

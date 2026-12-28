@@ -133,8 +133,7 @@ export function inspectFailure(error?: {
     code,
     id,
   });
-  // Eve serializes thrown SDK errors to text. Reconstruct only known public
-  // diagnostics, including legacy calls that predate field-level validation.
+  // Eve serializes thrown SDK errors to text. Reconstruct only known public diagnostics.
   const ad = /^(?:AdLibraryClientError: )?Ad library request failed \((invalid_request|ad_library_[a-z_]+)\)\.([^\n]*)$/.exec(message);
   if (ad) {
     const reference = / Request: ([a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\.$/i.exec(ad[2]);

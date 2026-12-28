@@ -28,7 +28,7 @@ export async function prepare(db: ReturnType<typeof installationDB>, files: Work
     const draft = await files.read(document.file);
     if ((body && draft.body !== body) || draft.body.length > document.maxLength)
       throw Error("Reconcile team brief before import");
-    // Retain original SQL text and revision solely as a rollback snapshot.
+    // Mark the import without changing the stored text or revision.
     legacy.migrated = true;
     await save();
   });

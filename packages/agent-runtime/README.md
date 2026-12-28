@@ -7,12 +7,14 @@
 | [tools](tools/) | Named Eve tools and shared permission checks. Sandbox files re-export Eve tools. Web bindings reuse provider schemas. |
 | [models](models/) | Model selection, credentials and context limits |
 | [sessions](sessions/) | Delivery, task ownership and safe tool previews |
-| [assessment](assessment/) | Structured submissions, delegation lifecycle, tracing and concurrent batch execution |
+| [assessment](assessment/) | Structured submissions, delegation lifecycle, tracing and concurrent batch execution with [`pipeline`](assessment/pipeline.ts) |
 | [schedules](schedules/) | Timing, persistence and Slack delivery for scheduled tasks |
 | [slack](slack/) | Conversation routing and channel rendering |
 | [workspace](workspace/) | Document mounts, filesystem access and sandbox configuration |
 
 Use the [public exports](package.json) from other workspaces. For example, `@melon/agent-runtime/schedule-tool` exposes the agent action and `@melon/agent-runtime/schedule-provider` provides persistence. The agent defines which tasks it supports.
+
+Import `pipeline` from `@melon/agent-runtime/pipeline` to process a batch with bounded concurrency and return results in input order.
 
 ## Split model providers
 

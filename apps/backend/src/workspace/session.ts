@@ -40,7 +40,7 @@ export function workspaceHooks(
             return workingScope(current) === scope ? current : null;
           }).initialize(guides(grant.agent));
         }
-        // The mount shadows legacy copies, including drafts. Leave them intact for recovery.
+        // The mount hides any underlying files without changing them.
         if (!previous.scope || previous.files)
           working.update(() => ({ scope }));
       },

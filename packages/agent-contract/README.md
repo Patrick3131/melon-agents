@@ -11,5 +11,3 @@
 | [inspection](src/inspection.ts), [errors](src/errors.ts), [redaction](src/redaction.ts) | Usage metrics, safe diagnostics and removal of secrets |
 
 Use `@melon/agent-contract/eve` to translate Eve metadata into the catalog and `@melon/agent-contract/eve-events` to derive visible activity and status. Keep session execution, concurrency and scheduling in the [runtime](../agent-runtime/README.md).
-
-The batch helper moved to `@melon/agent-runtime/pipeline` in 0.2.0.

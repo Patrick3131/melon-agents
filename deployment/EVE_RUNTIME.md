@@ -37,7 +37,7 @@ Eve resolves mounts by path and compiles workflows inside its app. The backend b
 
 Eve scopes tools and specialists by mount. The catalog matches inspected slots to local metadata and qualifies dynamic tools that inspection cannot enumerate. The dashboard keeps the full ID in tool details. The optional CLI and MCP package builds separately in `dist/standalone`.
 
-Finish active audits before deploying the extension migration. In-flight workflow and child IDs change when moving to the `audit` mount. Saved reports are unchanged.
+Eve uses the mount path in workflow and child IDs.
 
 ## Shared code
 
@@ -57,7 +57,7 @@ Finish active audits before deploying the extension migration. In-flight workflo
 | Dashboard cancellation | Melon owns run status outside Eve. Check it once at a time and use Eve cancellation for the affected turn or dedicated assessment session. | `run-cancellation.test.ts`, audit fixture |
 | Workflows, streams and selectors | `eve-delivery` supplies retry keys missing from the JS client via HTTP. Persist client state, reports, approvals, ownership, paid calls and redacted events. | Management and resume tests |
 | Channel inspection | Index human root sessions on `delivery.consumed` and scheduled results from Eve delivery receipts. Recheck access, then project a read-only snapshot with `sessions.attach` and `conversationOf`. | `conversations.test.ts`, signed Slack fixture |
-| Slack webhook and thread context | Use shared `agentSlack` for every installation. Match the explicit mount before exposing a conversation, tool or workspace. Start a fresh thread when upgrading an untagged Slack session. Bridge local Socket Mode, filter history and enforce team, user and channel access. A mention starts a thread. For ordinary replies from authorized users in permitted channels, use Eve’s `isSubscribed()`, deferred status and Slack-only `no_reply`. | `reviews.test.ts`, `tracker-slack.mjs`, `test:eve-partner` |
+| Slack webhook and thread context | Use shared `agentSlack` for every installation. Match the explicit mount before exposing a conversation, tool or workspace. Bridge local Socket Mode, filter history and enforce team, user and channel access. A mention starts a thread. For ordinary replies from authorized users in permitted channels, use Eve’s `isSubscribed()`, deferred status and Slack-only `no_reply`. | `reviews.test.ts`, `tracker-slack.mjs`, `test:eve-partner` |
 | Sandbox, file tools and hooks | Mount only the authorized directory at `/workspace/documents`. Verify write origin at the proxy. | `documents.test.ts`, proxy tests |
 | Research tools | [Providers](../packages/tool-providers/README.md) normalize sources and protect credentials. Enforce approvals outside prompts. | Provider and Brand Partner tests |
 | CLI and MCP | The standalone audit shares hosted execution code but has no dashboard or hosted document access. | `verify:agent`, `test:eve-audit` |
@@ -66,11 +66,11 @@ Set model IDs at the top of each agent’s root `config.ts` (see [Tracker](../ag
 
 Hosted sessions identify the installation through the trusted `melonMount` auth attribute. Set it for every entry point, including scheduled and internal sessions. Keep provider credentials in the shared runtime config and agent-specific environment reads in the agent’s root config.
 
-Dynamic Eve 1.18 subagents take a model ID and cannot set `defaultTools` at runtime. Register the configured OpenAI-compatible IDs with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
+Configure dynamic Eve subagents with a model ID. Register the configured OpenAI-compatible IDs with the AI SDK default provider and leave other models on their existing provider. The model adapter sends a hashed routing ID only to opencode.ai. Each specialist disables the conflicting defaults with Eve's `disableTool()`. The signed Slack fixture checks the actual tool lists and exercises the configured endpoint.
 
 ## Slack progress
 
-Eve 1.16 posts task cards and replies as separate messages. Its default task titles can include private assignments. The shared `defineSlackRenderer` uses Eve’s call events, thread and authenticated Slack handle to post a single progress message and edit it with `chat.update`. Only display names registered by the installation appear in progress. The renderer keeps the message timestamp in Eve’s per-turn channel state. It uses ordinary Eve reply delivery if posting or editing fails or the answer exceeds Slack’s Markdown limit. No second client, token, queue or polling loop is involved.
+Eve’s default task titles can include private assignments. The shared `defineSlackRenderer` uses Eve’s call events, thread and authenticated Slack handle to post a single progress message and edit it with `chat.update`. Only display names registered by the installation appear in progress. The renderer keeps the message timestamp in Eve’s per-turn channel state. It uses ordinary Eve reply delivery if posting or editing fails or the answer exceeds Slack’s Markdown limit. No second client, token, queue or polling loop is involved.
 
 The progress message reflects specialist calls visible to the coordinator. Individual browser actions, prompts and intermediate findings stay out of Slack. Scheduled reports and short answers skip these messages. Run `deployment/tests/tracker-slack.mjs` with and without `--baseline` for the successful edit and refused edit cases.
 
@@ -92,7 +92,7 @@ Schedule History resolves each occurrence through the installation’s conversat
 
 The SQL provider implements Eve’s `getPayload` so a scoped schedule lookup can return editable input. Eve verifies the envelope and projects the input. Lists and mutation receipts omit the payload.
 
-In Eve 1.16 the fixed clock context lacks the compiled agent required by `target.deliver`. The clock checks for due reports through a scoped list. Only when due, an authenticated loopback request invokes a registered tool in a compiled Eve session. Its scoped list supplies a fresh delivery target even after a cold restart. The clock identity cannot edit schedules. Local operator controls use the same scoped client with a separate identity and can change timing without replacing creator or payload. See [the provider](../packages/agent-runtime/schedules/provider.ts) and [the backend adapter](../apps/backend/src/scheduled-tools.ts). Verify this boundary with the tracker’s restart and revocation fixtures when upgrading Eve.
+`target.deliver` requires a compiled agent, so the fixed clock delegates delivery to an Eve session. The clock checks for due reports through a scoped list. Only when due, an authenticated loopback request invokes a registered tool in a compiled Eve session. Its scoped list supplies a fresh delivery target even after a cold restart. The clock identity cannot edit schedules. Local operator controls use the same scoped client with a separate identity and can change timing without replacing creator or payload. See [the provider](../packages/agent-runtime/schedules/provider.ts) and [the backend adapter](../apps/backend/src/scheduled-tools.ts). Verify this boundary with the tracker’s restart and revocation fixtures.
 
 ## Large tool results
 
@@ -100,7 +100,7 @@ An installation can register one `sharedWorkspace`. Melon resolves its audience 
 
 Eve’s `offloadContent()` saves large tool returns in the session sandbox. Keep only selected findings in shared documents. Strip sensitive fields before returning from `execute` because Code Mode sees the structured output directly.
 
-Eve 1.13 fixed JustBash file listing. Use native `offloadContent()` and check our [access and redaction rules](../packages/agent-runtime/tests/web-access.test.ts) and the signed Slack fixture.
+Use native `offloadContent()` and check our [access and redaction rules](../packages/agent-runtime/tests/web-access.test.ts) and the signed Slack fixture.
 
 ## Conversation activity
 
@@ -116,17 +116,17 @@ Use Eve’s session total once. It includes reported child usage and cache reads
 
 ## Storage and recovery
 
-Eve 1.16’s [JustBash filesystem hook](https://eve.dev/docs/sandbox/just-bash) creates a shell without caller identity. The [mount adapter](../packages/agent-runtime/workspace/document-mount.ts) resolves its filesystem inside each authorized file tool call. Without that context it denies access. The [resolver](../apps/backend/src/workspace/tools.ts) checks grants before and after the operation, including Code Mode. The turn hook stops a session when its audience or write permission changes. Existing session copies remain hidden under the mount.
+Eve’s [JustBash filesystem hook](https://eve.dev/docs/sandbox/just-bash) creates a shell without caller identity. The [mount adapter](../packages/agent-runtime/workspace/document-mount.ts) resolves its filesystem inside each authorized file tool call. Without that context it denies access. The [resolver](../apps/backend/src/workspace/tools.ts) checks grants before and after the operation, including Code Mode. The turn hook stops a session when its audience or write permission changes. Existing session copies remain hidden under the mount.
 
 The dashboard uses the same ReadWriteFs root. Symlinks are disabled there. One backend serializes individual operations per directory so dashboard saves can check a content hash. Separate shell commands do not form a transaction. A later shell write can replace an earlier edit. Read before editing and use targeted changes. Keep writes inside this backend and never share the volume across replicas.
 
 Use one trusted customer per deployment. Restrict dashboard access to trusted operators and keep confidential terms out of shared notes. JustBash runs a virtual filesystem inside the server process. Never mount secrets. Arbitrary binaries, complete shell read tracking and cloud sync are unsupported.
 
-Follow the [upgrade and recovery instructions](GETTING_STARTED.md#upgrade-from-sql-document-history) before starting on an existing installation. Back up the workflow volume and database together.
+Back up the workflow volume and database together.
 
 ## Test an installation
 
-1. In [local development](GETTING_STARTED.md#workspace-access), save a team note from a DM and verify it in an approved channel. Keep DM transcripts and legacy personal files out of shared notes. The local operator can inspect DMs only in a single-user setup.
+1. In [local development](GETTING_STARTED.md#workspace-access), save a team note from a DM and verify it in an approved channel. Keep DM transcripts and personal files out of shared notes. The local operator can inspect DMs only in a single-user setup.
 2. Mention Brand Partner with a brand domain and creator link. Request a sourced note, follow up in-thread, edit the note in Workspace and reopen it in a new channel thread.
 3. Check Markdown and source. Find the edit with recursive grep from a new authorized session. A stale save should preserve the draft.
 4. Open **Files** on a dashboard run. Restart with the same volume and verify persistence. Access through another agent must fail.
@@ -144,7 +144,7 @@ npm run verify:agent -- ad-destination-audit
 
 ### Optional knowledge folders
 
-[Registration and permissions](../packages/host/README.md#workspace-folders) extend the same per-call binding used by Documents. Eve 1.18 supplies the [JustBash filesystem hook](https://eve.dev/docs/sandbox/just-bash). The hook alone has no caller identity. The existing adapter binds the authorized sources under a second MountableFs at `/workspace/knowledge`. OverlayFs enforces reader access and ReadWriteFs persists editor changes. Both block symlink traversal. The installation resolves each source on the server. Source identity, paths and write capability are checked before and after each tool. The dashboard reuses the same collection roots and revision checks. Tests in `deployment/tests/documents.test.ts` exercise mixed grants, a reused shell, hidden sources, dashboard reads, stale drafts and rejected moves.
+[Registration and permissions](../packages/host/README.md#workspace-folders) extend the same per-call binding used by Documents. Eve supplies the [JustBash filesystem hook](https://eve.dev/docs/sandbox/just-bash). The hook alone has no caller identity. The existing adapter binds the authorized sources under a second MountableFs at `/workspace/knowledge`. OverlayFs enforces reader access and ReadWriteFs persists editor changes. Both block symlink traversal. The installation resolves each source on the server. Source identity, paths and write capability are checked before and after each tool. The dashboard reuses the same collection roots and revision checks. Tests in `deployment/tests/documents.test.ts` exercise mixed grants, a reused shell, hidden sources, dashboard reads, stale drafts and rejected moves.
 
 ## Ad monitor delivery
 
@@ -162,7 +162,7 @@ For a peer conversation, the caller authorizes the operation and projects the qu
 
 Opt in per installation with `delegation: { authenticate, scheduleDescription }`. Return null for credentials this installation does not accept. Use a stable principal and authorize it in the agent's resolvers. The optional schedule description appears only with a ready scheduler and registered schedule tool. Discovery filters installations per request and binds Eve identity to the installation so agents can share a verifier.
 
-Eve 1.20's native task MCP channel cannot resume a completed invocation as a new turn. The host exposes Eve A2A at `/eve/v1/studio/a2a/:agent` with an authenticated card under `/card`. For MCP clients, `src/conversation-mcp.ts` maps just send, read and cancel to Eve A2A in process. Eve owns the session, task, steering and cancellation. The owner dashboard indexes new conversations for inspection. Replace this mapping when Eve supports native MCP continuation. Verify that old context IDs still resolve before removing it.
+Use Eve A2A to continue a conversation after an MCP task completes. The host exposes Eve A2A at `/eve/v1/studio/a2a/:agent` with an authenticated card under `/card`. For MCP clients, `src/conversation-mcp.ts` maps just send, read and cancel to Eve A2A in process. Eve owns the session, task, steering and cancellation. The owner dashboard indexes new conversations for inspection.
 
 ## Scheduled conversations
 

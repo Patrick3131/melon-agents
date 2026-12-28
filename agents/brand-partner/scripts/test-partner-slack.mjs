@@ -310,7 +310,7 @@ const server = createServer(async (req, res) => {
   const args = body.startsWith("{")
     ? JSON.parse(body)
     : Object.fromEntries(new URLSearchParams(body));
-  if (scripted && req.url === "/v1/ad-library/search") {
+  if (scripted && req.url === "/v1/ad-library/meta/search") {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({
       id: "fixture", provider: "meta_ad_library", mode: "keyword", query: "fahrradtaschen",

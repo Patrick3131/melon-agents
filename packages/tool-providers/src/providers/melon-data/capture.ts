@@ -68,8 +68,8 @@ export async function captureMelonPage(
   const cwd = await mkdtemp(join(tmpdir(), "melon-audit-crawl-"));
   let screenshot: string | undefined;
   let screenshotFinalUrl: string | null = null;
-  // SDK 0.1.0 does not expose the screenshot flag. Its acquire hook lets us keep the
-  // image and the page evidence from a single response and run normal SDK extraction.
+  // Request the screenshot in the acquire hook so the image and the page evidence
+  // come from the same response and the SDK handles extraction.
   const acquireWithScreenshot = async (signal: AbortSignal) => {
     const response = await fetch(new URL("/crawl", settings.baseUrl), {
       method: "POST",

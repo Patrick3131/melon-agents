@@ -22,7 +22,7 @@ async function watchlist(db: ReturnType<typeof monitor>) {
   return { info, items, schedule };
 }
 
-// Stored checks predate structured diagnostics. Keep their format local to the tracker.
+// Stored checks can lack structured diagnostics. Keep their format local to the tracker.
 function scheduleIssue(text: string): ScheduleIssue {
   const match = /^(.*): (https?:\/\/\S+)$/.exec(text);
   if (!match) return { message: text };

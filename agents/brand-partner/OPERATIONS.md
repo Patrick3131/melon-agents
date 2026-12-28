@@ -35,7 +35,7 @@ Open a row to read messages and inspect activity. Refresh to see new replies or 
 
 One installation serves one trusted organization. Dashboard users and approved Slack members can read, edit and delete the same files, including notes saved from a DM. Enabling Slack later gives approved members access to the existing folder. Use a fresh volume for a different organization. Keep private messages, confidential terms and credentials out of shared files.
 
-Start a new chat or Slack thread after the upgrade. The workspace starts with fresh guides. Old sessions with a different workspace stop before using tools. See [Workspace access](../../deployment/GETTING_STARTED.md#workspace-access) for local inspection.
+See [Workspace access](../../deployment/GETTING_STARTED.md#workspace-access) for local inspection.
 
 ### Team outreach
 
@@ -55,7 +55,7 @@ For a future Sheets integration, map brand domain, creator, owner, date and outc
 
 In a DM or approved channel, ask the coordinator to update `documents/roster.md`. It links to creator profiles under `documents/creators/`. No editor role or approval button is needed.
 
-Leave `PARTNER_ROSTERS` unset unless you have an existing read-only export. To allow the same list in a DM and a channel, map both IDs to its slug, for example `{"U12345678":["main"],"C12345678":["main"]}`. Only include team-visible profiles. The agent cannot edit the import or read legacy commercial records. It does not automatically merge imports into the Markdown roster.
+Leave `PARTNER_ROSTERS` unset unless you have an existing read-only export. To allow the same list in a DM and a channel, map both IDs to its slug, for example `{"U12345678":["main"],"C12345678":["main"]}`. Only include team-visible profiles. The agent cannot edit the import or read commercial records from the export. It does not automatically merge imports into the Markdown roster.
 
 Store imports under `apps/backend/.eve/.workflow-data/partner-workspace/TEAM_ID/` for local development.
 
