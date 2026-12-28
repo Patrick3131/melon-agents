@@ -1,0 +1,15 @@
+[
+  "agents/ad-destination-audit",
+  "agents/ad-destination-audit/agent/subagents/investigator",
+  "agents/brand-partner",
+  "agents/brand-partner/agent/subagents/brand_research",
+  "agents/brand-partner/agent/subagents/contact_research",
+  "agents/brand-partner/agent/subagents/creator_research",
+  "agents/competitor-ad-monitor",
+  "agents/competitor-ad-monitor/agent/subagents/ad_analyst",
+  "agents/competitor-ad-monitor/agent/subagents/web_researcher",
+  "agents/linkedin-competitor-tracker",
+  "agents/linkedin-competitor-tracker/agent/subagents/post_analyst",
+  "agents/linkedin-competitor-tracker/agent/subagents/web_researcher",
+  "agents/web-researcher"
+]

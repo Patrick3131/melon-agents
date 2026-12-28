@@ -71,6 +71,8 @@ for (let round = 0; round < (smoke ? 1 : 6); round++)
         "node_modules/@melon/example": { resolved: "agents/example", link: true },
       };
       for (let i = 1; i < size; i++) {
+        const role = scaffold({ ...input, name: "other-" + i });
+        for (const file of ["agent.md", "agent.generated.json"]) write("agents/other-" + i + "/" + file, role[file]);
         const fail = "node -e 'process.exit(1)'";
         write("agents/other-" + i + "/package.json", {
           name: "other-" + i,

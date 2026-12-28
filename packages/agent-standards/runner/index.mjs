@@ -1,3 +1,4 @@
+import { checkDefinitions } from "../definitions.mjs";
 import { checkGuidance } from "./guidance.mjs";
 import { join } from "node:path";
 import { summaryFile } from "./config.mjs";
@@ -244,6 +245,7 @@ async function execute({ task, target }) {
 }
 
 if (!flags.plan) {
+  checkDefinitions(process.cwd());
   if (!directMode) checkGuidance();
   for (const job of jobs) {
     const start = performance.now();

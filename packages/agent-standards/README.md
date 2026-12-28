@@ -51,3 +51,12 @@ Run `npm run check -- --agent <id>` or preview a change with `npm run check -- -
 Each full step is a root npm script. Keep `check:evals` discovery-only. Configure `eve.stage` with a local module that stages a selected host or `eve.command` with Node arguments for a host wrapper running in apps/backend. The wrapper receives Eve CLI arguments and emits JSON. Use `agent-standards host <id>` and `agent-standards evals <id>` to verify the integration. A custom `eve.host` may prepare a disposable installation.
 
 The package exports `./planner`, `./eve`, `./rules` and `./eslint`. Keep deployment wiring, integration credentials, build scripts and standalone package verification in the consumer.
+
+## Role definitions
+
+Run `agent-standards definitions` to validate all roles and teams. Use `--write` to refresh generated JSON after editing the [source Markdown](../agent-scaffold/README.md#create-a-role-or-team). Actual standards, check and CI runs enforce this before task selection can skip a role. Planning alone does not run checks.
+
+- Each direct folder in `agents/`, each specialist folder in the Eve extension or standalone subagents directory, and each direct folder in `teams/` is checked. An existing parent never exempts a new child.
+- Agent sections in order are Mission, Responsibilities, Collaboration, Boundaries, What good looks like and References. Team sections are Mission, Objectives, Collaboration and References. Use nonempty headings and content. Unfinished sections, broken local reference links, duplicate or unknown members and stale generated files fail.
+- On adoption list only preexisting role folders in `legacy-agents.json` as an array of exact repository-relative paths. Each missing definition warns. A migrated or deleted role must leave the list. CI preflight rejects additions against a verified baseline that already has the list. Retain the empty array after migration.
+- Generated team directories contain only member IDs, names and descriptions in stable order. Membership cannot authorize tools. Structural checks cannot verify role quality or runtime access.

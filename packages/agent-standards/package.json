@@ -1,6 +1,6 @@
 {
   "name": "@melon/agent-standards",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Agent structure, test conventions, focused verification and CI for Eve workspaces",
   "license": "Apache-2.0",
   "type": "module",

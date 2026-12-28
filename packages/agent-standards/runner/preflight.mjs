@@ -1,3 +1,4 @@
+import { checkDefinitions } from "../definitions.mjs";
 import { checkGuidance } from "./guidance.mjs";
 import { outputFile } from "./config.mjs";
 // Runs before npm ci. Keep this module free of workspace dependencies.
@@ -42,12 +43,22 @@ export function checkLinks(file) {
 }
 
 if (import.meta.main) {
+  checkDefinitions(process.cwd());
   console.log(checkGuidance());
   let diff;
   try {
     diff = comparison(process.argv[2]);
   } catch {
     console.log("No verified ancestor. Running full CI.");
+  }
+  if (diff?.files.includes("legacy-agents.json") && existsSync("legacy-agents.json")) {
+    // Bootstrap once on adoption. Later comparisons may only drop old exceptions.
+    const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+    if (git("ls-tree", "--name-only", diff.revision, "--", "legacy-agents.json").trim()) {
+      const previous = new Set(JSON.parse(git("show", diff.revision + ":legacy-agents.json")));
+      for (const dir of JSON.parse(readFileSync("legacy-agents.json", "utf8")))
+        assert.ok(previous.has(dir), "Cannot add a new legacy role: " + dir);
+    }
   }
   const docs = docsOnly(diff?.files ?? []);
   if (docs) {

@@ -23,6 +23,7 @@ jobs:
           node-version: 24.22.1
           cache: npm
           registry-url: https://registry.npmjs.org
+      - run: node packages/agent-standards/definitions.mjs
       - run: npm ci --no-fund --no-audit
       - name: Verify changed agents
         env:

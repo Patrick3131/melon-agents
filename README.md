@@ -26,7 +26,7 @@ Automate a recurring check. Review the evidence, see what the agent couldn’t v
 
 For a podcast researcher, start with one Eve agent and an example episode. Give it a goal and let it choose how to research the guest.
 
-1. Use the [agent scaffold](packages/agent-scaffold/README.md) and [register the installation](packages/dashboard/README.md#add-an-agent). The host supplies the profile, chats and workspace views.
+1. Use the [agent and team generator](packages/agent-scaffold/README.md#create-a-role-or-team), run `npm run check:definitions` and [register the installation](packages/dashboard/README.md#add-an-agent). The host supplies the profile, chats and workspace views.
 2. Connect external services through Eve MCP with each caller’s grant. Use a local tool for app logic. Keep reusable guidance in skills and give distinct work to a specialist when useful.
 3. Keep notes in Markdown, guest lists in a structured table and conversations in Eve. Share resources explicitly when adding a teammate. Group membership controls navigation.
 4. Try one chat. For recurring work, enable [workspace jobs](packages/agent-runtime/tools/workspace-jobs.ts) and check what the scheduled identity can access.
