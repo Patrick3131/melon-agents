@@ -1,4 +1,3 @@
 import { defineDynamic } from "eve/tools";
-import { fileResolver } from "../../src/workspace/tools";
-import { workspaceGrant } from "../../src/workspace/access";
-export default defineDynamic(fileResolver(workspaceGrant));
+import { workspaceHost } from "../../src/workspace/host";
+export default defineDynamic(workspaceHost.files);

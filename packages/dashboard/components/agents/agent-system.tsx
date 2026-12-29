@@ -1,3 +1,4 @@
+import { alphabetical } from "../../lib/alphabetical";
 import type { AgentBehavior, AgentRole, Definition } from "@melon/agent-contract";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -53,12 +54,13 @@ export function AgentSystem({ def, role, team, roleHref, behaviors, metadata, ch
   const bundles = skillsForRole(def, role?.id);
   const published = toolsForRole(def.capabilities ?? [], role?.id);
   const actionLabel = actionLabels(published, def.roles);
+  const names = new Map(published.map(tool => [toolKey(tool), actionLabel(tool)]));
   function details(item: AgentBehavior) {
-    const tools = item.tools?.flatMap(name => {
-      const tool = published.find(t => toolKey(t) === name);
+    const tools = item.tools?.slice().sort((a,b) => alphabetical(names.get(a) ?? a, names.get(b) ?? b)).flatMap(name => {
+      const tool = names.get(name);
       if (!tool && role) return [];
       return [tool
-        ? <a key={name} href={tabHash("Tools", role) + "/" + encodeURIComponent(name)}>{actionLabel(tool)}</a>
+        ? <a key={name} href={tabHash("Tools", role) + "/" + encodeURIComponent(name)}>{tool}</a>
         : <code key={name}>{name} (unlisted)</code>];
     });
     const linked = behaviors.filter(other => item.related?.includes(other.id) || other.related?.includes(item.id));

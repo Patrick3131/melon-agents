@@ -24,13 +24,13 @@ const server = createServer(async (req, res) => {
   const names = tools.map((t) => t.function.name);
   const instructions = messages.filter(m => ["system", "developer"].includes(m.role));
   assert.equal(JSON.stringify(instructions).includes("/workspace/documents"), hosted);
-  const prefix = hosted ? "audit__" : "";
-  const root = names.includes(prefix + "discover_ads");
-  // The shared host includes Eve's deferred tool discovery and task controls.
+  const root = names.includes(hosted ? "audit__discover_ads" : "discover_ads");
+  const prefix = hosted && root ? "audit__" : "";
+  // Both hosted roles can manage tasks. No audit tools are deferred.
   assert.deepEqual(
     names.sort(),
     [
-      ...(hosted && root ? ["eve__search", "eve__tool", "eve__task_cancel", "eve__task_wait"] : []),
+      ...(hosted ? ["eve__task_cancel", "eve__task_wait"] : []),
       ...(hosted
         ? [
             "read_file",
@@ -39,7 +39,7 @@ const server = createServer(async (req, res) => {
             "glob",
             "grep",
             "bash",
-          ].map(name => root ? name : prefix + name).concat(root ? [] : ["workflow"])
+          ].map(name => root ? name : "audit__" + name).concat(root ? [] : ["workflow"])
         : []),
       ...(root ? [prefix + "discover_ads", prefix + "delegate"] : []),
       prefix + "inspect_pages",
@@ -246,6 +246,9 @@ async function dashboard() {
     assert.deepEqual(audit.roles.map(role => role.id), ["lead", "delegate"]);
     const byName = new Map(audit.capabilities.map(tool => [tool.name, tool.roleIds]));
     assert.deepEqual(byName.get("audit__delegate"), ["lead"]);
+    assert.ok(!byName.has("audit__investigator"), "The investigator runs only through the delegate workflow");
+    assert.deepEqual(byName.get("audit__inspect_pages"), ["lead"]);
+    assert.deepEqual(byName.get("inspect_pages"), ["delegate"]);
     assert.ok(!byName.has("audit__bash"));
     assert.deepEqual(byName.get("bash"), ["lead", "delegate"]);
     assert.equal(audit.capabilities.find(t => t.name === "bash").byRole.delegate.name, "audit__bash");

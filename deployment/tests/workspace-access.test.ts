@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { openLocalFolder, openMarkdownSnapshot, roleLessons } from "@melon/agent-runtime/document-root";
+import type { Installation, KnowledgeSource } from "@melon/agent-runtime/host";
+
+const dir = mkdtempSync(join(tmpdir(), "workspace-access-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+Object.assign(process.env, {
+  MELON_WORLD: "local", WORKFLOW_LOCAL_DATA_DIR: dir,
+  MELON_WORKBENCH: "local", MELON_INTERNAL_KEY: crypto.randomUUID(),
+});
+const { installations } = await import("../../apps/backend/src/installation");
+const { roleGrant } = await import("../../apps/backend/src/workspace/access");
+const { workspaceRequest } = await import("../../apps/backend/src/workspace/api");
+const { fileResolver } = await import("../../apps/backend/src/workspace/tools");
+const { legacyScope, workingScope } = await import("../../apps/backend/src/workspace/session");
+const base = installations[0].agent;
+const agent = "workspace-fixture";
+const mount = "fixture";
+const current = {
+  authenticator: "workbench-operator", principalId: "local-operator", principalType: "user" as const,
+  attributes: { melonMount: mount, address: "dashboard" },
+};
+const lead = { id: "lead", auth: { current, initiator: current } };
+const child = {
+  ...lead, id: "child", parent: { sessionId: lead.id, rootSessionId: lead.id, callId: "task", turn: { id: "turn", sequence: 0 } },
+};
+const entry: Installation = {
+  agent: { ...base, definition: { ...base.definition, id: agent }, eve: {
+    mount, subagents: { reviewer: {} }, workspaceRoles: ["coordinator", "reviewer"], workspaceWriters: ["coordinator"],
+  } },
+  sharedWorkspace: { id: "shared", label: "Fixture", audience: "team" },
+};
+installations.push(entry);
+const scope = { agent, audience: "team", author: "member", writable: false };
+const request = (query: string, input?: object) => {
+  const origin = "http://localhost:3211";
+  return workspaceRequest(new Request(origin + "/api/workspaces/" + agent + "?" + query, {
+    method: input ? "POST" : "GET",
+    headers: { origin, "content-type": "application/json", "x-melon-workbench": "dashboard" },
+    body: input ? JSON.stringify(input) : undefined,
+  }), agent);
+};
+
+test("missing, misspelled and misbound roles never reach installation policy", async () => {
+  const callers: (string | undefined)[] = [];
+  entry.access = (_, role) => {
+    callers.push(role);
+    return { ...scope, writable: true };
+  };
+  const other = { ...current, attributes: { ...current.attributes, melonMount: "other" } };
+  assert.equal(await roleGrant("reviewr")(child), null);
+  assert.equal(await roleGrant("reviewer")(lead), null);
+  assert.equal(await roleGrant("reviewer")({ ...child, auth: { current: other, initiator: other } }), null);
+  assert.equal(await roleGrant()(child), null);
+  assert.deepEqual(callers, []);
+  assert.equal((await roleGrant("reviewer")(child))?.writable, false);
+  assert.equal((await roleGrant()(lead))?.writable, true);
+  assert.deepEqual(callers, ["reviewer", "coordinator"]);
+});
+
+test("layout migration requires a verified binding and never adds folder writes", () => {
+  const folder = { id: "a", label: "A", writable: false, root: "/fixture/a" };
+  const previous = workingScope({ ...scope, knowledge: [folder] });
+  const assigned = { ...scope, binding: "original" };
+  assert.ok(legacyScope(previous, assigned));
+  assert.ok(!legacyScope(previous, scope));
+  assert.ok(!legacyScope(previous, { ...assigned, writable: true }));
+  assert.ok(!legacyScope(previous, { ...assigned, knowledge: [{ ...folder, writable: true }] }));
+  assert.ok(!legacyScope(workingScope(assigned), { ...assigned, binding: "rotated" }));
+  assert.equal(workingScope(assigned), workingScope({ ...assigned, knowledge: [folder] }));
+  assert.notEqual(workingScope(assigned), workingScope({ ...assigned, knowledge: [{ ...folder, writable: true }] }));
+  assert.notEqual(workingScope(assigned), workingScope({ ...assigned, binding: "rotated" }));
+});
+
+test("dashboard and tools load only the exact authorized path, recover and withhold revoked results", async () => {
+  let binding = "scope-1";
+  let outage = false;
+  let revoke = false;
+  const reads: string[] = [];
+  const projection: KnowledgeSource = {
+    id: "library", label: "Library", access: () => "read",
+    open(caller) {
+      if (caller?.kind === "agent") assert.ok(caller.query);
+      return {
+        kind: "on-demand", paths: ["a.md", "b.md"], scope: binding,
+        async read(file) {
+          reads.push(file);
+          if (outage) throw Error("private provider details");
+          if (revoke) binding += "-changed";
+          return "private result " + reads.length;
+        },
+      };
+    },
+  };
+  const root = join(dir, "note");
+  let snapshot = "v1";
+  const local: KnowledgeSource = {
+    id: "style", label: "Style", access: () => "write",
+    document: { file: "note.md", maxLength: 30, writerRoles: ["reviewer"] },
+    open: () => openLocalFolder(root, { "note.md": "First" }),
+  };
+  entry.access = () => ({ ...scope, binding });
+  entry.sharedWorkspace!.knowledge = [projection, local,
+    roleLessons("reviewer", "Reviewer", () => join(dir, "lesson"), () => true),
+    { id: "other", label: "Other", access: () => "read",
+      open: () => openMarkdownSnapshot(join(dir, "snapshot"), { "other.md": snapshot }) },
+  ];
+  const view = "view=knowledge/library";
+  const index = await (await request("folder=library")).text();
+  assert.match(index, /a\.md/);
+  assert.doesNotMatch(index, /scope-1|private result/);
+  assert.deepEqual(await (await request(view)).json(), [{ path: "a.md" }, { path: "b.md" }]);
+  assert.deepEqual(await (await request(view + "&q=private")).json(), []);
+  assert.equal((await request(view + "&file=../b.md")).status, 404);
+  assert.equal((await request(view, { path: "a.md", body: "forbidden", parent: null })).status, 403);
+  const resolve = roleGrant("reviewer");
+  const { mounted } = await import("../../apps/backend/src/workspace/knowledge");
+  const { mountDocuments, withDocuments } = await import("@melon/agent-runtime/document-mount");
+  const justBash = await import("just-bash");
+  const fs = await mountDocuments({
+    justBash, defaultFilesystem: new justBash.InMemoryFs(), resolveProjectPath: path => path, storagePath: dir,
+  });
+  const shell = new justBash.Bash({ fs, cwd: "/workspace" });
+  const mounts = mounted((await resolve(child))?.knowledge);
+  const run = (command: string) => withDocuments(join(dir, "docs"), () => shell.exec(command), mounts, false);
+  assert.equal((await run("cat knowledge/style/note.md")).stdout, "First");
+  assert.notEqual((await run("cat knowledge/library/a.md")).exitCode, 0);
+  assert.doesNotMatch((await run("grep -r private knowledge")).stdout, /private result/);
+  await assert.rejects(run("echo bypass > knowledge/style/note.md"), /EROFS/);
+  assert.equal(readFileSync(join(root, "note.md"), "utf8"), "First");
+  const ctx = {
+    session: child, abortSignal: new AbortController().signal,
+    async memo(_: unknown, load: () => Promise<unknown>) {
+      const result = structuredClone(await load());
+      assert.doesNotMatch(JSON.stringify(result), /private result/);
+      return result;
+    },
+  };
+  const tools = await fileResolver(resolve, roleGrant("reviewer", true))(ctx as never) as unknown as
+    Record<string, { execute(input: object, context: unknown): Promise<{ content: string; revision: string }> }>;
+  const call = (name: string, input: object) => tools[mount + "__" + name].execute(input, ctx);
+  const read = (file: string) => call("read_file", { filePath: "/workspace/knowledge/" + file });
+  assert.ok(tools.fixture__save_lessons && tools.fixture__save_document);
+  const lesson = (await (await request("view=knowledge/lessons_reviewer&file=lessons.md")).json()).revision;
+  for (const name of ["bash", "write_file", "edit_file"]) assert.ok(!tools["fixture__" + name]);
+  const style = "style/note.md";
+  const revision = (await read(style)).content.match(/Revision ([a-f0-9]+)/)![1];
+  const save = (body: string, file = style) => call("save_document", {
+    path: "/workspace/knowledge/" + file, revision, body,
+  });
+  await assert.rejects(save("bad", "style/other.md"), { status: 403 });
+  await assert.rejects(save("x".repeat(31)), { status: 413 });
+  snapshot = "v2";
+  const saved = await save("Second");
+  const edit = (body: string, path = "note.md") =>
+    request("view=knowledge/style", { path, parent: saved.revision, body });
+  assert.equal((await edit("x".repeat(31))).status, 413);
+  assert.equal((await edit("bad", "sibling.md")).status, 403);
+  assert.equal((await edit("Latest operator wording")).status, 200);
+  await assert.rejects(save("stale"), { status: 409 });
+  assert.equal(readFileSync(join(root, "note.md"), "utf8"), "Latest operator wording");
+  assert.deepEqual(reads, []);
+  assert.equal((await (await request(view + "&file=b.md")).json()).body, "private result 1");
+  assert.match((await read("library/a.md")).content, /private result 2/);
+  outage = true;
+  await assert.rejects(read("library/a.md"), { status: 503, message: "Document temporarily unavailable" });
+  outage = false;
+  assert.match((await read("library/a.md")).content, /private result 4/);
+  revoke = true;
+  await assert.rejects(read("library/a.md"), /access changed/);
+  await assert.rejects(call("save_lessons", { revision: lesson, body: "Wrong assignment" }), { status: 403 });
+  assert.equal((await request(view + "&file=b.md")).status, 403);
+  assert.deepEqual(reads, ["b.md", "a.md", "a.md", "a.md", "a.md", "b.md"]);
+});
+
+test("workspace continuation rechecks eligibility at preparation and signed dispatch", async () => {
+  const { registerWorkspaceJobs } = await import("../../apps/backend/src/scheduled-tools");
+  const { acceptWake } = await import("../../apps/backend/src/scheduled-wake");
+  const { registerConversation, sql } = await import("../../apps/backend/src/store");
+  const conversation = await registerConversation(agent, lead.id, "dashboard");
+  let eligible = false;
+  entry.workspaceSchedules = { adapter: mount + "_jobs", audience: "Fixture" };
+  entry.conversations = { dashboardChat: true, canContinueSchedule: async id => id === lead.id && eligible };
+  const { definition } = registerWorkspaceJobs({
+    agent, mount, allow: () => true, canContinueSchedule: entry.conversations.canContinueSchedule,
+  });
+  const prepare = async (mode: "new" | "continue") =>
+    definition.preparePayload!({ task: "Check", mode }, { session: lead } as never);
+  assert.deepEqual(await prepare("new"), { task: "Check" });
+  await assert.rejects(prepare("continue"), /dashboard chat/);
+  eligible = true;
+  assert.deepEqual(await prepare("continue"), { task: "Check", conversation });
+  eligible = false;
+  const body = JSON.stringify({ agent, workspace: true, conversation, occurrence: "one", task: "Check",
+    title: "Reminder", at: Date.now() });
+  const token = createHmac("sha256", process.env.MELON_INTERNAL_KEY!).update("scheduled-wake/").update(body).digest("hex");
+  const res = await acceptWake(new Request("http://localhost/api/scheduled-wake", {
+    method: "POST", body, headers: { authorization: "Bearer wake." + token },
+  }), () => assert.fail("Attached private session"), installations, () => assert.fail("Redirected stale job"));
+  assert.equal(res.status, 404);
+  assert.deepEqual(await sql("SELECT * FROM melon_schedule_sessions WHERE agent=$1", [agent]), []);
+});

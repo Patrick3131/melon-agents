@@ -64,14 +64,17 @@ export interface Agent {
     publicSystemPaths?: readonly string[];
     /** Roles with a host document mount. Resolver permissions still govern each invocation. */
     workspaceRoles?: readonly string[];
+    /** Public roster for general workspace writes. Runtime grants may be narrower. */
+    workspaceWriters?: readonly string[];
     /** Eve mount filename. Public descriptors use local names within this mount. */
     mount?: string;
     models?: AgentModels;
     lead?: Partial<Omit<AgentRole, "kind">>;
     /** Public descriptions keyed by Eve resolver slug, then by tool name. */
-    dynamicTools?: Record<string, Record<string, { description: string; condition?: string; inputSchema: unknown }>>;
-    specialistTools?: Record<string, { description: string; condition?: string; inputSchema: unknown; roleIds?: string[] }>;
-    subagents?: Record<string, Partial<Omit<AgentRole, "kind">>>;
+    dynamicTools?: Record<string, Record<string, { description: string; condition?: string; deferred?: boolean; inputSchema: unknown }>>;
+    specialistTools?: Record<string, { description: string; condition?: string; deferred?: boolean; inputSchema: unknown; roleIds?: string[] }>;
+    /** Mirror Eve's tool: false for specialists reachable only through a custom delegate. */
+    subagents?: Record<string, Partial<Omit<AgentRole, "kind">> & { tool?: false }>;
   };
   previousVersion?(version: string): Agent | undefined;
   coordinate?(input: Json, host: WorkHost): Promise<void>;

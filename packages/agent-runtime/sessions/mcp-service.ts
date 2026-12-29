@@ -108,7 +108,7 @@ export function mcpService(service: Service) {
           connections: [{ id, name, description, status: "connected", actions: visible.length, contexts }],
           tools: visible.map(tool => ({
             name: mount + "__" + id + "__" + tool.name, service: name, label: labels[id + "__" + tool.name],
-            roleIds, conditional: true, description: tool.description ?? tool.name, schema: tool.inputSchema,
+            roleIds, deferred: true, conditional: true, description: tool.description ?? tool.name, schema: tool.inputSchema,
           })),
         };
       } catch {

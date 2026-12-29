@@ -13,7 +13,7 @@ export function bindWebTool(
   return defineTool({
     description: tool.description,
     inputSchema: tool.inputSchema,
-    toModelOutput: offloadContent(),
+    toModelOutput: offloadContent({ fallback: "summary" }),
     async execute(input: Record<string, unknown>, context) {
       const { session, abortSignal } = context;
       if (!allowed(session)) throw Error("Research access denied");

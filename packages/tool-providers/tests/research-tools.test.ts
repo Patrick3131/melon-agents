@@ -44,9 +44,15 @@ test("research and audit tools share the Pi metadata adapter", async () => {
   assert.deepEqual(registry.map((t) => t.name).sort(), definitions.map((t) => t.name).sort());
   for (const def of definitions) {
     const t = registry.find((v) => v.name === def.name)!;
-    assert.ok(t.description.startsWith(def.description));
-    for (const line of [def.promptSnippet, ...(def.promptGuidelines ?? [])])
-      if (line) assert.ok(t.description.includes(line), def.name);
+    if (def === pi.crawlToolDefinition || def === pi.crawlReadToolDefinition) {
+      // The Eve host supplies session-scoped paths and may lack Pi's fallback.
+      assert.doesNotMatch(t.description, /fallback=true/);
+      assert.match(t.description, /path/);
+    } else {
+      assert.ok(t.description.startsWith(def.description));
+      for (const line of [def.promptSnippet, ...(def.promptGuidelines ?? [])])
+        if (line) assert.ok(t.description.includes(line), def.name);
+    }
     assert.doesNotMatch(t.description, /Browser interaction requires approval/);
     assert.equal(t.inputSchema.type, "object");
     assert.ok(t.inputSchema.properties);

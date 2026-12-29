@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installations } from "../src/installation";
-import { shareRegistry, stageApp } from "./stage";
+import { relocateSandboxRoots, shareRegistry, stageApp } from "./stage";
 
 const root = resolve(import.meta.dirname, "..");
 const app = mkdtempSync(resolve(root, "../../deployment/.eve-host-"));
@@ -15,6 +15,7 @@ try {
   const loader = build ? ["--import", "tsx"] : [];
   execFileSync(process.execPath, [...loader, cli, ...process.argv.slice(2)], { cwd: app, stdio: "inherit" });
   if (build) {
+    relocateSandboxRoots(app);
     const templates = ".eve/sandbox-cache/just-bash/templates";
     cpSync(join(app, templates), join(root, templates), { recursive: true });
     const output = join(root, ".output");

@@ -37,7 +37,7 @@ test("Eve receives crawl input guidance without calling the provider", async t =
   t.after(() => rm(root, { recursive: true, force: true }));
   const fetcher = t.mock.method(globalThis, "fetch", async () => { throw Error("Unexpected request"); });
   const crawl = researchTools({ ...config, crawlRoot: root }).find(tool => tool.name === "crawl")!;
-  assert.match(crawl.description, /web_answer/);
+  assert.doesNotMatch(crawl.description, /web_answer|fallback/);
   const result = await crawl.run({ urls: [url, url], deepCrawl: { maxDepth: 1 } }, AbortSignal.timeout(6000), undefined, "input");
   assert.deepEqual(result.rows, []);
   assert.match(result.note ?? "", /exactly one start URL/);
@@ -58,6 +58,8 @@ test("saved pages survive tool resolution but remain private to one specialist s
   const first = await run("crawl", { urls: [url] });
   const path = first.rows[0].excerpt.match(/^Saved page: (.+)/)?.[1];
   assert.ok(path);
+  assert.ok(first.rows[0].excerpt.length < 3300);
+  assert.match(first.rows[0].excerpt, /team@example.com/);
   const full = await run("crawl_read", { path, mode: "full", maxChars: 30000 });
   assert.ok(full.rows[0].excerpt.indexOf("tail-marker-812") > 12000);
   const read = await run("crawl_read", { path, maxChars: 1500 });
@@ -126,4 +128,39 @@ test("Eve receives one copy of page text and can continue a saved read", async (
     assert.equal(raw.evidence.ranges[0].text, text);
     assert.deepEqual(await tool.toModelOutput({ text, evidence: {} }), { type: "text", value: text });
   }
+});
+
+test("Eve previews the source and links, then reopens the saved evidence only in the same session", async t => {
+  const { melonWebTools } = await import("../src/research-web");
+  const crawlRoot = await mkdtemp(join(tmpdir(), "eve-public-page-"));
+  t.after(() => rm(crawlRoot, { recursive: true, force: true }));
+  const fetcher = t.mock.method(globalThis, "fetch", async () => Response.json({
+    success: true, results: [{ url, success: true, status_code: 200, redirected_url: url + "/open",
+      markdown: "Apply by email to work@example.org.\n".repeat(12),
+      links: { internal: [{ href: "/terms", text: "Terms" }], external: [] } }],
+  }));
+  function tools(session: string) {
+    const { crawl, crawl_read } = melonWebTools({ ...config, crawlRoot });
+    const ctx = { session: { id: session }, abortSignal: AbortSignal.timeout(6000) } as Parameters<typeof crawl.execute>[1];
+    return { crawl, ctx, read: (path: string) => crawl_read.execute({ path, mode: "full" }, ctx) };
+  }
+  const { crawl, ctx } = tools("sales");
+  const raw = await crawl.execute({ urls: [url] }, ctx);
+  const model = await crawl.toModelOutput!(raw) as { value: { text: string; pages: {path: string; retrievedAt: string; finalUrl: string; truncated: boolean}[] } };
+  const page = model.value.pages[0];
+  assert.equal(page.finalUrl, url + "/open");
+  assert.ok(Date.parse(page.retrievedAt));
+  assert.equal(page.truncated, false);
+  assert.match(model.value.text, /work@example.org/);
+  assert.match(model.value.text, /\/terms/);
+  assert.ok(page.path && !page.path.startsWith("/"));
+  assert.ok(!JSON.stringify(raw).includes(crawlRoot));
+  assert.doesNotMatch(JSON.stringify([model, crawl.inputSchema]), /fallback/);
+  assert.match(JSON.stringify(await tools("sales").read(page.path)), /work@example.org/);
+  await assert.rejects(async () => tools("other").read(page.path), /session/);
+  assert.equal(fetcher.mock.callCount(), 1);
+  const enabled = melonWebTools({ ...config, deepseekKey: "test-key" });
+  assert.match(JSON.stringify(enabled.crawl.inputSchema), /"fallback"/);
+  await assert.rejects(async () => enabled.crawl.execute({ urls: [url], fallback: true, includeLinks: true }, ctx), /one public web page/);
+  assert.equal(fetcher.mock.callCount(), 1);
 });

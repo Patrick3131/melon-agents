@@ -1,9 +1,29 @@
 // Invoke with node --import tsx. Never load the production installation list here.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, globSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
+
+// A dynamic resolver cannot be invoked safely without an authorized session.
+// Check the documented slots and callers here. The installation tests live grants.
+export function checkToolCatalog(source, { eve, definition }) {
+  const roles = new Set([
+    eve.lead?.id ?? "coordinator",
+    ...Object.entries(eve.subagents ?? {}).map(([local, role]) => role.id ?? local),
+  ]);
+  function check(name, tool) {
+    assert.ok(tool.description?.trim(), "Missing tool description for " + name);
+    for (const role of tool.roleIds ?? [])
+      assert.ok(roles.has(role), "Unknown tool caller " + role + " for " + name);
+  }
+  for (const [slot, tools] of Object.entries(eve.dynamicTools ?? {})) {
+    assert.ok(globSync("tools/" + slot + ".{ts,js,mjs,mts}", { cwd: source }).length, "Missing dynamic tool slot " + slot);
+    for (const [name, tool] of Object.entries(tools)) check(name, tool);
+  }
+  for (const [name, tool] of Object.entries(eve.specialistTools ?? {})) check(name, tool);
+  for (const tool of definition.capabilities ?? []) check(tool.name, tool);
+}
 
 export async function inspect(root, id, mode = "info", stage, command = []) {
   assert.match(id, /^[a-z]+(?:-[a-z0-9]+)*$/);
@@ -24,6 +44,8 @@ export async function inspect(root, id, mode = "info", stage, command = []) {
   assert.equal(entry.agent.definition.id, id);
   const mount = entry.agent.eve?.mount;
   assert.ok(mount, "Missing mount for " + id);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  checkToolCatalog(resolve(dir, pkg.eve.extension.source), entry.agent);
   if (entry.access) {
     const session = { id: "unauthenticated", auth: { current: null }, parent: null };
     assert.equal(await entry.access(session), null, "Anonymous access granted by " + id);

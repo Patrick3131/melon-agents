@@ -140,6 +140,7 @@ try {
   for (const f of [
     "workspace/session",
     "workspace/knowledge",
+    "workspace/lessons",
     "workspace/tools",
     "store",
     "config",

@@ -109,6 +109,20 @@ export function workspaceChecks(root, {
     return mounts;
   }
 
+  // Agent IDs are literal identities. Ordinary variable names, service verbs
+  // such as "directory.lookup" and explanatory text are not routing decisions.
+  function checkAgentIds(path, source) {
+    if (!ids.some(id => source.includes(id))) return;
+    const visit = node => {
+      if (ts.isStringLiteralLike(node)) {
+        const id = node.text.replace(/^agents\//, "");
+        assert.ok(!ids.includes(id), path + " names " + id);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile(path, source, ts.ScriptTarget.Latest));
+  }
+
   function checkAll(owner) {
     if (owner) assert.ok(workspaces.some(w => w.folder === owner), "Unknown workspace " + owner);
     for (const { folder, dependencies, devDependencies, peerDependencies } of workspaces) {
@@ -123,8 +137,8 @@ export function workspaceChecks(root, {
         const file = unix(path);
         const source = readFileSync(join(cwd, file), "utf8");
         checkToolOwner(folder + "/" + file, source);
-        if (folder !== "deployment" && !folder.startsWith("agents/")) for (const id of ids)
-          assert.ok(!source.includes(id), folder + "/" + file + " names " + id);
+        if (folder !== "deployment" && !folder.startsWith("agents/"))
+          checkAgentIds(folder + "/" + file, source);
         for (const ref of ts.preProcessFile(source, true, true).importedFiles)
           checkImport(folder, file, ref.fileName);
       }

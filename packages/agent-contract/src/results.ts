@@ -6,6 +6,8 @@ export interface WorkspaceResource {
   collection?: { id: string; name: string; shared?: boolean };
   label?: string;
   folder?: string;
+  /** Open the sole document directly in the workspace explorer. */
+  singleFile?: string;
   audience: string;
   actions: string;
   storage: string;

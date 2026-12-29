@@ -1,11 +1,12 @@
 import policy from "../../checks.config.json" with { type: "json" };
 import { workspaceChecks } from "@melon/agent-standards";
 import assert from "node:assert/strict";
-import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { shareRegistry, stageApp } from "../../apps/backend/scripts/stage";
+import { relocateSandboxRoots, shareRegistry, stageApp } from "../../apps/backend/scripts/stage";
 import { installations } from "../../apps/backend/src/installation";
 import { agentViews } from "../agent-views.config";
 
@@ -60,6 +61,25 @@ test("a shared build registry still loads the selected deployment", async () => 
     const staged = await import(join(app, "src/registry.mjs"));
     const deployment = await import("../agents.config");
     assert.equal(staged.install, deployment.install);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+test("relocated Eve metadata opens lead and child sandboxes from the installed backend", async () => {
+  const app = mkdtempSync(join(tmpdir(), "eve build-"));
+  try {
+    const dir = join(app, ".output/server");
+    mkdirSync(dir, { recursive: true });
+    const data = { appRoot: app, nodes: { child: { appRoot: app } }, source: app };
+    const file = join(dir, "host.mjs");
+    writeFileSync(file, "export default JSON.parse(" + JSON.stringify(JSON.stringify(data)) + ");");
+    relocateSandboxRoots(app);
+    const { default: metadata } = await import(pathToFileURL(file).href);
+    assert.equal(metadata.appRoot, process.cwd());
+    assert.equal(metadata.nodes.child.appRoot, process.cwd());
+    assert.equal(metadata.source, app);
+    assert.throws(() => relocateSandboxRoots(app), /appRoot/);
   } finally {
     rmSync(app, { recursive: true, force: true });
   }

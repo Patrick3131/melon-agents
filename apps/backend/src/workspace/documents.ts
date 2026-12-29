@@ -11,6 +11,7 @@ import { storage } from "../config";
 // The caller supplies an authorization function bound to the authenticated
 // product and audience. No document operation accepts an agent or workspace ID.
 export type DocumentGrant = {
+  binding?: string;
   knowledge?: Collection[];
   collectionRoot?: string;
   agent: string;
@@ -21,7 +22,7 @@ export type DocumentGrant = {
 type Authorize = () => Promise<DocumentGrant | null>;
 
 export class DocumentError extends Error {
-  constructor(public readonly status: 400 | 403 | 404 | 409 | 413) {
+  constructor(public readonly status: 400 | 403 | 404 | 409 | 413 | 503) {
     super(
       {
         400: "Invalid document request",
@@ -29,6 +30,7 @@ export class DocumentError extends Error {
         404: "Document unavailable",
         409: "This file changed. Copy your draft and reopen the latest file before saving.",
         413: "Document too large",
+        503: "Document temporarily unavailable",
       }[status],
     );
   }
@@ -98,8 +100,9 @@ export function documents(authorize: Authorize) {
     )
       throw new DocumentError(403);
     const root = grant.collectionRoot ?? directoryFor(grant);
-    binding ??= root;
-    if (binding !== root) throw new DocumentError(403);
+    const identity = JSON.stringify([grant.agent, grant.audience, grant.author, grant.binding, root]);
+    binding ??= identity;
+    if (binding !== identity) throw new DocumentError(403);
     return root;
   }
 

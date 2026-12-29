@@ -1,5 +1,6 @@
 import { codexModel } from "./codex";
-import { customProvider, gateway, wrapLanguageModel } from "ai";
+import { workflowDescription, workflowInput } from "../tools/workflow-help";
+import { customProvider, gateway, wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { createHash, randomUUID } from "node:crypto";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { defineDynamic } from "eve/models";
@@ -16,7 +17,37 @@ export function delegatedModel(parent: string, override?: string) {
   return openAICompatibleConfig() ? "openai-compatible/" + override : override;
 }
 
-export function selectModel(sessionId: string, override?: string) {
+// Eve rebuilds the Code Mode description after registration. Reflect only
+// the resolved catalog in the model request. Never change tool admission.
+function visibleTools(transports?: ReadonlySet<string>): LanguageModelMiddleware {
+  return {
+    specificationVersion: "v4",
+    async transformParams({ params }) {
+      const tools = params.tools?.filter(tool => !transports?.has(tool.name));
+      const discovery = tools?.some(tool => tool.name === "eve__search");
+      return { ...params, tools: tools?.map(tool => {
+        if (tool.type !== "function" || tool.name !== "workflow") return tool;
+        const { properties } = tool.inputSchema;
+        if (!properties?.js || typeof properties.js !== "object") return tool;
+        return {
+          ...tool, description: workflowDescription(!!transports, discovery),
+          inputSchema: { ...tool.inputSchema, properties: {
+            ...properties, js: { ...properties.js, description: workflowInput },
+          } },
+        };
+      }) };
+    },
+  };
+}
+
+export function selectModel(sessionId: string, override?: string, transports?: ReadonlySet<string>) {
+  const selection = resolveModel(sessionId, override);
+  if (!transports && typeof selection === "string") return selection;
+  const resolved = typeof selection === "string" ? { model: gateway(selection) } : selection;
+  return { ...resolved, model: wrapLanguageModel({ model: resolved.model, middleware: visibleTools(transports) }) };
+}
+
+function resolveModel(sessionId: string, override?: string) {
   if (override?.startsWith("codex/")) {
     return { model: codexModel(override.slice("codex/".length), codexEffort().value), modelContextWindowTokens: codexWindow() };
   }
@@ -93,7 +124,9 @@ export function configureProvider(overrides: (string | undefined)[] = []) {
   Object.assign(sdk, { AI_SDK_DEFAULT_PROVIDER: customProvider({
     languageModels: {
       ...Object.fromEntries([...ids].map(modelId => [
-        "openai-compatible/" + modelId, compatibleModel({ ...config, modelId }),
+        "openai-compatible/" + modelId, wrapLanguageModel({
+          model: compatibleModel({ ...config, modelId }), middleware: visibleTools(),
+        }),
       ])),
       ...(summary && { [summary]: compatibleModel(config, undefined, true) }),
     },

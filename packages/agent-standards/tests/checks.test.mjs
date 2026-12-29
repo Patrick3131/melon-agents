@@ -11,8 +11,13 @@ import { workspaceChecks } from "../index.mjs";
 test("the preset catches multiple Eve tools and restricts environment reads to configs", async () => {
   const eslint = new ESLint({ overrideConfigFile: true, overrideConfig: config });
   const errors = async (text, filePath) => (await eslint.lintText(text, { filePath }))[0].messages.map(m => m.ruleId);
-  assert.deepEqual(await errors('import { defineTool as tool } from "eve/tools"; tool({}); tool({});', "agent/tools/a.ts"),
+  assert.deepEqual(await errors('import { defineTool as tool } from "eve/tools"; tool({description:"read"}); tool({description:"write"});', "agent/tools/a.ts"),
     ["melon/one-tool-per-file"]);
+  for (const options of ["{}", "{description: '  '}"]) {
+    const [result] = await eslint.lintText('import { defineTool } from "eve/tools"; defineTool(' + options + ');', { filePath: "agent/tools/a.ts" });
+    assert.equal(result.messages[0]?.messageId, "description");
+  }
+  assert.deepEqual(await errors('import { defineTool } from "eve/tools"; defineTool({...existing});', "agent/tools/a.ts"), []);
   const env = "export const key = process.env.KEY;";
   assert.deepEqual(await errors(env, "agent/lib/a.ts"), ["no-restricted-properties"]);
   assert.deepEqual(await errors(env, "config.ts"), []);
@@ -44,6 +49,11 @@ test("workspace scans reject private imports, relative crossings and agent IDs i
   for (const specifier of ["@example/runtime/tools/private", "@example/demo", "../../packages/runtime/index"]) {
     assert.throws(() => checkImport("apps/backend", "index.ts", specifier));
   }
+  write("packages/runtime/index.ts", 'const demo = "demo.lookup"; // demo service');
+  checkAll();
+  write("apps/backend/index.ts", 'const member = "agents/demo";');
+  assert.throws(checkAll, /names demo/);
+  write("apps/backend/index.ts", 'import "@example/runtime/tools/read";');
   write("packages/runtime/index.ts", 'export const id = "demo";');
   assert.throws(checkAll, /names demo/);
   write("packages/runtime/index.ts", 'export const load = () => import("@example/backend");');
@@ -91,4 +101,21 @@ test("a broken sibling is isolated but duplicate mounts fail registration", t =>
   checks.checkOwner("agents/demo");
   assert.throws(checks.checkAll,/must register/);
   assert.throws(checks.checkMounts,/Duplicate mount/);
+});
+
+test("host inspection catches orphaned catalog slots, blank descriptions and stale grants", async t => {
+  const { checkToolCatalog } = await import("../runner/inspect.mjs");
+  const { root, write } = fixture(t);
+  const agent = {
+    eve: { dynamicTools: { assigned: { read: { description: "Load an assignment" } } } },
+    definition: { capabilities: [{ name: "edit", roleIds: ["reviewer"], description: "Edit" }] },
+  };
+  assert.throws(() => checkToolCatalog(root, agent), /Missing dynamic tool slot assigned/);
+  mkdirSync(join(root, "tools"));
+  write("tools/assigned.ts", 'throw Error("Never load a live resolver")');
+  assert.throws(() => checkToolCatalog(root, agent), /Unknown tool caller reviewer/);
+  agent.eve.subagents = { review_worker: { id: "reviewer" } };
+  checkToolCatalog(root, agent);
+  agent.eve.dynamicTools.assigned.read.description = "  ";
+  assert.throws(() => checkToolCatalog(root, agent), /Missing tool description for read/);
 });

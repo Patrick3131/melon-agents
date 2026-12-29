@@ -8,8 +8,8 @@ import { Markdown } from "../markdown";
 type FileEntry = { name: string; href: string };
 type Revision = { revision: string; files: FileEntry[] };
 
-export function TextPreview({name,text}:{name:string;text:string}) {
-  return /\.md$/i.test(name) ? <Markdown text={text}/> : <pre>{text}</pre>;
+export function TextPreview({name,text,fileHref}:{name:string;text:string;fileHref?:(path:string)=>string}) {
+  return /\.md$/i.test(name) ? <Markdown text={text} fileHref={fileHref}/> : <pre>{text}</pre>;
 }
 
 function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {

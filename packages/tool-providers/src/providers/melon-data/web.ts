@@ -1,12 +1,13 @@
 import { dataToolMetadata } from "./metadata";
 import { randomUUID } from "node:crypto";
-import { defineTool, type DynamicToolSet } from "eve/tools";
+import { sep } from "node:path";
+import { defineTool, type DynamicToolEntry } from "eve/tools";
 import {
   executeWebAnswer,
   WebAnswerClientError,
   webAnswerFailure,
   webAnswerToolDefinition,
-  type WebAnswerParams,
+  type CrawlEvidence, type ReadEvidence, type WebAnswerParams,
 } from "@melonlabs/melon-data";
 import type { NativeWebTool } from "../../web/types";
 import { type ProviderConfig, serviceOrigin } from "../../config";
@@ -20,7 +21,7 @@ type MelonTool = ReturnType<typeof dataToolMetadata> & {
   ): Promise<unknown>;
 };
 
-function melonDefinitions(config: ProviderConfig): MelonTool[] {
+function melonDefinitions(config: ProviderConfig, sessionPaths = false): MelonTool[] {
   const tools: MelonTool[] = [];
   if (config.discoveryUrl) {
     const origin = serviceOrigin(config.discoveryUrl, "DISCOVERY_BASE_URL");
@@ -44,9 +45,18 @@ function melonDefinitions(config: ProviderConfig): MelonTool[] {
     tools.push({
       ...tool,
       async execute(input, scope, signal) {
-        const result = await execute(input, scope, signal);
+        const defaults = sessionPaths && tool.name === "crawl" && input.returnMode === undefined
+          ? { returnMode: "inline", maxCharsPerPage: 4000, includeLinks: !input.fallback }
+          : {};
+        const result = await execute({ ...defaults, ...input }, scope, signal);
         const text = "text" in result ? result.text : result.content.map(part => part.text).join("\n");
-        return { text, evidence: result.details.evidence };
+        const output = { text, evidence: result.details.evidence };
+        if (!sessionPaths) return output;
+        // Eve resolves dynamic tools anew between turns. Use a relative path
+        // inside this session rather than an in-memory alias or a host path.
+        const prefix = sessionDirectory(config.crawlRoot, scope) + sep;
+        return JSON.parse(JSON.stringify(output, (_key, value) =>
+          typeof value === "string" ? value.replaceAll(prefix, "") : value));
       },
     });
   }
@@ -91,9 +101,12 @@ export function scopedMelonWebTools(
   );
 }
 
-export function melonWebTools(config: ProviderConfig): DynamicToolSet {
+// These are schema-backed tools. Eve also accepts provider-native search entries without a schema.
+export type ResearchTools = Readonly<Record<string, Extract<DynamicToolEntry, { inputSchema: unknown }>>>;
+
+export function melonWebTools(config: ProviderConfig) {
   return Object.fromEntries(
-    melonDefinitions(config).map(
+    melonDefinitions(config, true).map(
       ({ name, description, inputSchema, execute }) => [
         name,
         defineTool({
@@ -103,7 +116,15 @@ export function melonWebTools(config: ProviderConfig): DynamicToolSet {
           // extracted ranges in text, so avoid sending their bodies twice.
           ...(name === "crawl" || name === "crawl_read" ? {
             toModelOutput(output: unknown) {
-              const { text, evidence } = output as { text: string; evidence: { nextCall?: unknown } };
+              const { text, evidence } = output as { text: string; evidence: CrawlEvidence | ReadEvidence };
+              if ("pages" in evidence) {
+                const pages = evidence.pages.map(page => ({
+                  finalUrl: page.finalUrl, retrievedAt: page.acquiredAt, truncated: page.delivery?.omitted ?? true,
+                  usability: page.usability,
+                  path: page.views.find(view => view.kind === "requested")?.path ?? null,
+                }));
+                return { type: "json" as const, value: { text, pages } };
+              }
               return evidence.nextCall
                 ? { type: "json" as const, value: { text, nextCall: evidence.nextCall } }
                 : { type: "text" as const, value: text };
@@ -112,7 +133,7 @@ export function melonWebTools(config: ProviderConfig): DynamicToolSet {
           execute: (input, ctx) =>
             execute(input, ctx.session.id, ctx.abortSignal),
         }),
-      ],
+      ] as const,
     ),
   );
 }

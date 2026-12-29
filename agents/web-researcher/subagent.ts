@@ -3,16 +3,16 @@ import { defineAgent, defineDynamic, type DefinedAgent } from "eve";
 import { defineInstructions } from "eve/instructions";
 import { workflowGuide } from "@melon/agent-runtime/workflow";
 import { webTools, type ResearchAccess } from "@melon/agent-runtime/web-tools";
+import role from "./agent.generated.json";
 import { researchPrompt } from "./agent/lib/prompt";
 
 export { webCapabilities } from "@melon/agent-runtime/web-tools";
 
-const instructions = researchPrompt("coordinator", workflowGuide);
+const instructions = researchPrompt(workflowGuide);
 
 export const webRole = {
-  name: "Web researcher",
-  description:
-    "Discover and verify public websites, documents and company claims. Use for independent corroboration and original listings. Prefer a connected platform specialist for native posts, comments or transcripts when available.",
+  name: role.name,
+  description: role.description,
   systemInstructions: instructions,
 };
 export const webInstructions = defineInstructions({ content: instructions });

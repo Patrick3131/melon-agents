@@ -43,9 +43,9 @@ const model = createServer(async (req, res) => {
       const instructions = input.messages.filter(m => ["system", "developer"].includes(m.role));
       assert.match(JSON.stringify(instructions), /For discovery/);
       assert.doesNotMatch(JSON.stringify(instructions), /crawl_read|Web Answer|contact_enrichment|verify_email/);
-      assert.ok(!input.tools.some(t => t.function.name === "partner__web_answer"));
+      assert.ok(!input.tools.some(t => t.function.name === "web_answer"));
       if (!text.includes("One ad sample requested"))
-        return modelReply(input, res, ["partner__ad_library", { platform: "meta", keyword: "Fahrradtaschen", country: "DE" }]);
+        return modelReply(input, res, ["ad_library", { platform: "meta", keyword: "Fahrradtaschen", country: "DE" }]);
       return modelReply(input, res, "bounded-sample");
     }
     if (calls === 9) return modelReply(input, res, ["partner__brand_research", {
@@ -170,13 +170,13 @@ try {
   const capabilities = partner.capabilities.map(tool => tool.name);
   assert.equal(roles.length, 4);
   for (const role of ["brand", "creator", "contact"]) assert.ok(roles.includes(role));
-  for (const name of ["partner__creator_research", "partner__brand_research", "partner__contact_research", "partner__youtube_search", "partner__web_answer"])
+  for (const name of ["partner__creator_research", "partner__brand_research", "partner__contact_research", "youtube_search", "web_answer"])
     assert.ok(capabilities.includes(name), name);
-  for (const name of ["partner__crawl", "partner__crawl_read", "partner__crawl_interact"])
+  for (const name of ["crawl", "crawl_read", "crawl_interact"])
     assert.deepEqual(partner.capabilities.find(t => t.name === name)?.roleIds?.toSorted(), ["brand", "contact", "creator"]);
-  const enrichment = partner.capabilities.find(t => t.name === "partner__contact_enrichment");
+  const enrichment = partner.capabilities.find(t => t.name === "contact_enrichment");
   assert.deepEqual(enrichment?.roleIds, ["contact"]);
-  assert.deepEqual(partner.capabilities.find(t => t.name === "partner__verify_email")?.roleIds, ["contact"]);
+  assert.deepEqual(partner.capabilities.find(t => t.name === "verify_email")?.roleIds, ["contact"]);
   assert.doesNotMatch(JSON.stringify(catalog), /fixture-hunter|fixture-verifier/);
   const audit = catalog.find(agent => agent.id === "ad-destination-audit");
   assert.ok(!audit.roles.some(role => role.id.startsWith("partner__")));

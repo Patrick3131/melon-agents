@@ -60,7 +60,8 @@ test("a new Eve tool and specialist appear without a second catalog registration
     def.roles?.map((r) => r.id),
     ["coordinator", "partner__brand_research", "new_specialist"],
   );
-  assert.deepEqual(def.capabilities, [
+  assert.deepEqual(def.capabilities?.map(tool => tool.name), ["new_tool", "partner__brand_research", "new_specialist"]);
+  assert.deepEqual(def.capabilities?.slice(0, 1), [
     {
       name: "new_tool",
       description: "Fresh",
@@ -88,12 +89,12 @@ test("supplements only decorate installed Eve roles and dynamic resolvers", () =
   assert.equal(def.roles?.[1].description, "Actual brand description");
   assert.deepEqual(
     def.capabilities?.filter((t) => t.roleIds?.includes("coordinator")).map((t) => t.name),
-    ["new_tool", "partner__local", "partner__roster"],
+    ["new_tool", "partner__local", "partner__brand_research", "partner__roster"],
   );
   assert.ok(def.capabilities?.find(t => t.name === "partner__roster")?.schema?.properties);
 });
 test("non-Eve workflows retain their catalog and inspection rejects unrelated requests", async () => {
-  assert.equal(await publicDefinition({ ...agent, eve: undefined }), agent.definition);
+  assert.equal(await publicDefinition({ agent: { ...agent, eve: undefined } }), agent.definition);
   assert.equal(isInspection(new Request("http://localhost/eve/v1/info")), false);
   assert.equal(
     isInspection(new Request("http://localhost/eve/v1/session", { method: "POST" })),
@@ -140,6 +141,7 @@ test("audit sessions publish both system prompts and exclude partnership special
     ["lead", "delegate"],
   );
   assert.ok(def.capabilities?.some(t => t.name === "audit__delegate"));
+  assert.ok(!def.capabilities?.some(t => t.name === "audit__investigator"));
   assert.ok(def.roles?.every((r) => r.systemInstructions?.includes("submit_assessment")));
   assert.ok(!def.capabilities?.some((t) => t.name.startsWith("partner__")));
   assert.ok(
@@ -159,6 +161,23 @@ test("workspace tools are conditional and shared by registered host roles", () =
   }
 });
 
+test("the catalog limits revision-only writers to their registered tools and schemas", async () => {
+  const { roleLessons } = await import("@melon/agent-runtime/document-root");
+  const source = roleLessons("brand", "Researcher", () => "", () => false);
+  const def = projectEve(agent.definition, { ...agent.eve, workspaceWriters: ["coordinator"] },
+    info(["files"]), "profile", [source, {
+      ...source, lesson: undefined, id: "guide", document: { file: "note.md", maxLength: 80, writerRoles: ["brand"] },
+    }]);
+  const tool = (name: string) => def.capabilities?.find(item => item.name === name);
+  for (const name of ["bash", "edit_file", "write_file"])
+    assert.deepEqual(tool(name)?.roleIds, ["coordinator"]);
+  for (const name of ["save_lessons", "save_document"]) {
+    assert.deepEqual(tool(name)?.roleIds, ["brand"]);
+    assert.ok(Object.hasOwn(tool(name)?.schema?.properties ?? {}, "revision"));
+    assert.equal(tool(name)?.byRole?.brand?.name, "partner__" + name);
+  }
+});
+
 test("Session views and the product catalog discover the same native specialists and tools", async () => {
   const { sessionDefinitions } = await import("@melon/agent-contract/eve");
   const source = info();
@@ -167,7 +186,7 @@ test("Session views and the product catalog discover the same native specialists
   assert.equal(lead.id, "coordinator");
   assert.deepEqual(children.map(child => child.id), ["partner__brand_research", "new_specialist"]);
   assert.deepEqual(lead.agentIds, children.map(child => child.id));
-  assert.deepEqual(lead.capabilities?.map(tool => tool.name), ["new_tool"]);
+  assert.deepEqual(lead.capabilities?.map(tool => tool.name), ["new_tool", "partner__brand_research", "new_specialist"]);
   assert.equal(lead.workspace, false);
   assert.equal(JSON.stringify(lead).includes("fixture-private"), false);
 });
@@ -194,7 +213,7 @@ test("published prompts reference local tool names across mounts", () => {
 test("research providers are available only on specialist roles", () => {
   const view = projectEve(agent.definition, agent.eve!, info());
   for (const name of ["ad_library", "reddit", "web_answer", "youtube_search", "youtube_channel", "social_profile"]) {
-    const matches = (view.capabilities ?? []).filter(t => t.name === "partner__" + name);
+    const matches = (view.capabilities ?? []).filter(t => t.name === name);
     assert.equal(matches?.length, 1, name);
     assert.deepEqual(matches[0].roleIds, ["brand"]);
     if (name === "ad_library") assert.ok(matches[0].schema?.properties);
@@ -317,8 +336,10 @@ test("behavior links bind the current installation and role even if lead and spe
       { ...behavior, id: "d", roleIds: ["unknown"] },
     ],
   }, {
-    mount: "partner", specialistTools: { publish: tool }, dynamicTools: { publish: { publish: tool } },
+    mount: "partner", specialistTools: { publish: tool }, dynamicTools: { publish: { publish: { ...tool, deferred: true } } },
   }, info(["partner__publish"]));
   assert.deepEqual(projected.behaviors?.map(b => b.tools), [["partner__publish"], ["publish"], ["publish", "partner__publish"], []]);
   assert.equal(projected.capabilities?.find(t => t.name === "publish")?.condition, tool.condition);
+  assert.equal(projected.capabilities?.find(t => t.name === "partner__publish")?.deferred, true);
+  assert.ok(!projected.capabilities?.find(t => t.name === "publish")?.deferred);
 });

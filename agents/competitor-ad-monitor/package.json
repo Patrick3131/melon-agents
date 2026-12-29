@@ -42,6 +42,6 @@
     }
   },
   "devDependencies": {
-    "eve": "1.20.0"
+    "eve": "1.30.0"
   }
 }

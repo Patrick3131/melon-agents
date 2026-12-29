@@ -32,6 +32,7 @@ type Viewer = {
   maxLength?: number;
   views: {
     id: string; label: string; audience?: string; alias?: boolean; writable?: boolean;
+    paths?: string[];
     document?: { file: string; maxLength: number };
     syncedAt?: string; revision?: string; stale?: boolean; unavailable?: boolean;
   }[];
@@ -414,7 +415,7 @@ function Collection({
                 </button>}
                 <div>
                   <h3>{path}</h3>
-                  {team ? <small>{writable ? "You can edit" : "Read only"}</small> :
+                  {team ? <small>{folder?.document && folder.audience && folder.audience + " · "}{writable ? "You can edit" : "Read only"}</small> :
                   folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>
                     : <small>{new Date(current.saved).toLocaleString()}</small>}
                 </div>
@@ -448,7 +449,8 @@ function Collection({
                 )}
               </div>
               {current.body || path !== defaultFile || team
-                ? <TextPreview name={raw ? "" : path} text={current.body} />
+                ? <TextPreview name={raw ? "" : path} text={current.body}
+                    fileHref={team ? relative => team.href(path.slice(0, path.lastIndexOf("/") + 1) + relative) : undefined} />
                 : <p>{session.hint}</p>}
             </>
           ) : (
@@ -529,11 +531,12 @@ export function TeamFolder({ agent, folder, team, branch }: {
     retry: false,
   });
   const files = pages.data?.pages.flatMap(page => page.files);
-  const file = !team.selected || team.creating ? undefined : team.file ?? files?.[0]?.path;
+  const file = !team.selected || team.creating ? undefined : team.file ?? (view?.paths ? undefined : files?.[0]?.path);
   const fileKey = (path?: string) => ["workspace-file", agent, view?.id, session?.viewer, path];
   const document = useQuery({
     queryKey: fileKey(file),
     enabled: !branch && !!file && !!view && !view.unavailable && !denied(pages.error),
+    ...(view?.paths && { gcTime: 0, staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: false }),
     queryFn: ({ signal }) => request<Doc>({ agent }, { view: view!.id, file: file! }, undefined, signal),
     retry: false,
   });
@@ -572,16 +575,17 @@ export function TeamFolder({ agent, folder, team, branch }: {
       {pages.isFetchingNextPage ? "Loading…" : "More files"}
     </button>}
   </div>;
-  return <section className={s.browser} aria-label={view.label}>
+  return <section className={s.browser} aria-label={view.document ? undefined : view.label}>
     {view.syncedAt && <small>{view.stale ? "Sync failed. Last synced " : "Synced "}{new Date(view.syncedAt).toLocaleString()}</small>}
     {team.creating && (!view.writable || view.document) ? <p role="status">Cannot create files here.</p> :
       !file && !team.creating ? <p role="status">{pages.error ? "Couldn’t load files." :
-        !files ? "Reading folder…" : "No files yet."}</p> :
+        !files ? "Reading folder…" : files.length ? "Select a file" : "No files yet."}</p> :
       file && document.isPending ? <p role="status">Opening file…</p> :
       file && document.error ? <p role="alert">File unavailable. <button onClick={() => void document.refetch()}>Retry</button></p> :
       <Collection key={JSON.stringify([session.viewer, agent, folder, file, team.creating])} session={session}
         view={view.id} folders={[view]} refreshSources={refresh}
-        team={{ ...team, file, document: document.data, remember, refreshFile: () => void document.refetch() }} />}
+        team={{ ...team, file, document: view.paths && document.isFetching ? undefined : document.data,
+          remember, refreshFile: () => void document.refetch() }} />}
   </section>;
 }
 

@@ -44,7 +44,7 @@ async function lookupTurn(
     if (!row || !await admitted(entry.conversations, task.contextId, signal) || signal.aborted) return;
     for await (const event of sessions.attach(task.contextId).stream({ follow: false, signal })) {
       if (event.type !== "delivery.consumed") continue;
-      // Eve 1.20/1.21 keys A2A tasks by session and delivery. Match the actual
+      // Eve keys A2A tasks by session and delivery. Match the actual
       // event, never the latest turn (a context can have several). If Eve's
       // encoding changes, omit the link instead of guessing a destination.
       const { deliveryId, turnId } = event.data;

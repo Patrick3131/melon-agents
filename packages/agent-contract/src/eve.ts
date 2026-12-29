@@ -30,7 +30,7 @@ export function projectEve(
   info: AgentInfoResult,
   workspaceTools?: Record<
     string,
-    { description?: string; inputSchema: unknown }
+    { description?: string; inputSchema: unknown; roleIds?: readonly string[] }
   >,
   view: "profile" | "directory" = "profile",
   resolveSettings?: (child?: string) => AgentRole["settings"],
@@ -63,7 +63,8 @@ export function projectEve(
   const roles: AgentRole[] = [
     lead,
     ...children.map((child) => {
-      const extra = options.subagents?.[child.name];
+      const extra = { ...options.subagents?.[child.name] };
+      delete extra.tool;
       return {
         kind: "delegate" as const,
         id: child.name,
@@ -71,8 +72,8 @@ export function projectEve(
         activation: "When delegated",
         ...extra,
         ...(resolveSettings && { settings: resolveSettings(child.name) }),
-        model: options.models?.subagents[child.name] ?? extra?.model,
-        description: child.description || extra?.description || label(child.name),
+        model: options.models?.subagents[child.name] ?? extra.model,
+        description: child.description || extra.description || label(child.name),
       };
     }),
   ];
@@ -93,11 +94,12 @@ export function projectEve(
     const variants = { ...current.byRole };
     for (const id of tool.roleIds ?? []) {
       if (!current.roleIds?.includes(id))
-        variants[id] = { description: tool.description, schema: tool.schema, ...tool.byRole?.[id] };
+        variants[id] = { description: tool.description, schema: tool.schema, deferred: !!tool.deferred, ...tool.byRole?.[id] };
     }
     tools.set(tool.name, {
       ...current, roleIds: callers, byRole: variants,
       ...(tool.conditional && { conditional: true }),
+      ...(tool.deferred && (!tool.roleIds || tool.roleIds.some(id => current.roleIds?.includes(id))) && { deferred: true }),
     });
   }
   for (const t of info.tools.static) {
@@ -118,9 +120,9 @@ export function projectEve(
         : {}),
     });
   }
-  // Eve lists dynamic subagents separately and adds taskId only at model-call time.
+  // Eve lists local delegates separately and adds taskId at model-call time.
   for (const child of children) {
-    if (!child.configResolver) continue;
+    if (options.subagents?.[child.name]?.tool === false || tools.has(prefix + child.name)) continue;
     const description = child.description || options.subagents?.[child.name]?.description;
     if (!description) continue;
     const schema = agentTool.inputSchema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
@@ -146,6 +148,7 @@ export function projectEve(
       const roleIds = roles.slice(1).map(role => role.id)
         .filter(id => !tool.roleIds || tool.roleIds.includes(id));
       if (roleIds.length) add({
+        ...(tool.deferred && { deferred: true }),
         name, description: tool.description, schema: toolSchema(tool.inputSchema), roleIds,
         ...(tool.condition && { condition: tool.condition, conditional: true }),
       });
@@ -155,6 +158,8 @@ export function projectEve(
   for (const { slug, logicalPath } of info.tools.dynamic) {
     if (workspaceTools && workspaceRoles.length && slug === "files") {
       for (const [name, tool] of Object.entries(workspaceTools)) {
+        const roleIds = workspaceRoles.filter(id => !tool.roleIds || tool.roleIds.includes(id));
+        if (!roleIds.length) continue;
         const schema = toolSchema(tool.inputSchema);
         // A shared resolver exposes one capability. Only the extension's
         // runtime ID differs for delegates. Unrelated mounts stay distinct.
@@ -162,11 +167,11 @@ export function projectEve(
           name,
           description: tool.description ?? name,
           schema,
-          roleIds: workspaceRoles,
+          roleIds,
           conditional: true,
           ...(prefix && roles.length > 1 && {
             byRole: Object.fromEntries(
-              roles.slice(1).filter(role => workspaceRoles.includes(role.id)).map(role => [role.id, { name: prefix + name }]),
+              roles.slice(1).filter(role => roleIds.includes(role.id)).map(role => [role.id, { name: prefix + name }]),
             ),
           }),
         });
@@ -179,6 +184,7 @@ export function projectEve(
     )) {
       add({
         conditional: true,
+        ...(tool.deferred && { deferred: true }),
         name: name === local ? slug : prefix + name,
         ...source(logicalPath),
         ...(tool.condition && { condition: tool.condition }),
@@ -193,7 +199,12 @@ export function projectEve(
       roles.some((r) => r.id === id),
     );
     if (roleIds?.length === 0) continue;
-    add({ ...tool, name: prefix + tool.name, roleIds });
+    // The extension namespace belongs to the lead. A child's dynamic tools
+    // run in its own local catalog, even when both roles use the same tool.
+    if (!roleIds || roleIds.includes(lead.id))
+      add({ ...tool, name: prefix + tool.name, roleIds: roleIds && [lead.id] });
+    const delegates = roleIds?.filter(id => id !== lead.id);
+    if (delegates?.length) add({ ...tool, roleIds: delegates });
   }
   return {
     ...def,

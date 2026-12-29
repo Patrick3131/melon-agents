@@ -1,5 +1,6 @@
 import { workspaceResources } from "@melon/agent-runtime/host";
-import { collections } from "./knowledge";
+import { collections, readProjection } from "./knowledge";
+import { createHash } from "node:crypto";
 import { workspaceGuides } from "./guides";
 import { z } from "zod";
 import { DocumentError, documents } from "./documents";
@@ -54,8 +55,9 @@ export async function workspaceRequest(request: Request, agent: string) {
           defaultFile: doc?.file, maxLength: doc?.maxLength,
           label: doc?.label, hint: doc?.hint,
           resources, results: mode === "local" && Boolean(entry?.results || resources?.length),
-          views: [{ id, label }, ...sources.map(({ id, label, writable, revision, syncedAt, stale, unavailable }) =>
+          views: [{ id, label }, ...sources.map(({ id, label, writable, revision, syncedAt, stale, unavailable, projection }) =>
             ({ id: "knowledge/" + id, label, writable: indexOnly ? undefined : writable, revision, syncedAt, stale, unavailable,
+              paths: projection?.paths,
               audience: shared.knowledge?.find(item => item.id === id)?.audience,
               document: shared.knowledge?.find(item => item.id === id)?.document }))],
         });
@@ -85,10 +87,39 @@ export async function workspaceRequest(request: Request, agent: string) {
       });
     }
     if (!id) throw new DocumentError(400);
-    const authorize = async () => {
+    if (["activity", "history", "revision"].some((key) => params.has(key)))
+      throw new DocumentError(400);
+    const selected = async () => (await knowledge()).find(item => item.id === source);
+    const initial = source === undefined ? undefined : await selected();
+    if (source !== undefined && !initial) throw new DocumentError(403);
+    const projection = initial?.projection;
+    if (projection) {
+      if (write) throw new DocumentError(403);
+      const path = params.get("file");
+      let result;
+      try {
+        if (path !== null) {
+          const body = await readProjection(projection, path);
+          result = { path, body, saved: new Date().toISOString(),
+            revision: createHash("sha256").update(body).digest("hex") };
+        } else {
+          const query = z.string().max(180).parse(params.get("q") ?? "").toLowerCase();
+          const offset = z.number().int().nonnegative().parse(Number(params.get("offset") ?? 0));
+          const paths = projection.paths.filter(name => name.toLowerCase().includes(query)).sort();
+          const files = paths.slice(offset, offset + 100).map(path => ({ path }));
+          result = params.get("summary") === "1" ? { files, count: paths.length, bytes: 0 } : files;
+        }
+      } finally {
+        const current = (await selected())?.projection;
+        if (operator(request) !== mode || current?.scope !== projection.scope ||
+            JSON.stringify(current.paths) !== JSON.stringify(projection.paths)) throw new DocumentError(403);
+      }
+      return json(result);
+    }
+    const authorize = async (first = false) => {
       if (operator(request) !== mode) return null;
       if (source !== undefined) {
-        const match = (await knowledge()).find(item => item.id === source);
+        const match = first ? initial : await selected();
         if (!match?.root || !shared) return null;
         return { agent, audience: shared.audience, author: "dashboard",
           writable: match.writable, collectionRoot: match.root };
@@ -106,13 +137,11 @@ export async function workspaceRequest(request: Request, agent: string) {
         : null;
     };
     const store = documents(authorize);
-    const grant = await authorize();
+    const grant = await authorize(true);
     if (!grant) throw new DocumentError(403);
     if (doc) {
       await store.initialize({[doc.file]: ""});
     }
-    if (["activity", "history", "revision"].some((key) => params.has(key)))
-      throw new DocumentError(400);
     let result;
     if (
       source === undefined && !doc && !write &&

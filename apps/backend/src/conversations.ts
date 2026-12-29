@@ -368,8 +368,12 @@ export async function startChat(request: Request, from: (address: string) => Sen
   const input = message.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "Invalid message" }, { status: 400 });
   const { key, text } = input.data;
+  const context = await entry.conversations.dashboardContext?.(request.signal).catch(() => null);
+  if (context === null)
+    return Response.json({ error: "Chat assignment unavailable. Check the connection before retrying." }, { status: 409 });
+  const auth = operatorAuth(mount, "dashboard");
   const receipt = await from("dashboard/" + mount + "/" + key).send(operatorPrefix + text, {
-    auth: operatorAuth(mount, "dashboard"), idempotencyKey: key,
+    auth: { ...auth, attributes: { ...context, ...auth.attributes } }, idempotencyKey: key,
   });
   const id = await registerConversation(agentId, receipt.sessionId, "dashboard");
   await sql("UPDATE melon_channel_sessions SET subject=$1 WHERE id=$2 AND subject IS NULL",
@@ -392,10 +396,15 @@ export async function controlChannel(request: Request, id: string, attach: (id: 
     const input = message.safeParse(await request.json().catch(() => null));
     if (!input.success) return Response.json({ error: "Invalid message" }, { status: 400 });
     const { key, text } = input.data;
+    const context = row.address === "dashboard"
+      ? await entry.channel?.dashboardContext?.(request.signal, { id: row.session_id, query: sql }).catch(() => null)
+      : undefined;
+    if (context === null) return missing();
     const scheduleMode = input.data.scheduleMode;
     await attach(row.session_id).send(operatorPrefix + text, {
       turnPolicy: input.data.turnPolicy ?? "queue",
-      auth: scheduleMode ? { ...auth, attributes: { ...auth.attributes, scheduleMode } } : auth, idempotencyKey: key,
+      auth: { ...auth, attributes: { ...context, ...auth.attributes, ...(scheduleMode ? { scheduleMode } : {}) } },
+      idempotencyKey: key,
     });
     await sql("UPDATE melon_channel_sessions SET updated=$1 WHERE id=$2", [new Date().toISOString(), id]);
     return Response.json({ accepted: true }, { status: 202 });

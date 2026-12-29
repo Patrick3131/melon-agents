@@ -7,6 +7,7 @@ test("the roster follows published roles and only summarizes the selected team's
   const desk: Definition = {
     id: "desk", name: "Help desk", description: "Handle requests", version: "1",
     inputSchema: {}, outputSchema: {}, example: null, groups: ["Support"],
+    teamGuides: { Support: "Handle urgent cases first.", Finance: "PRIVATE" },
     instructions: "PRIVATE INSTRUCTIONS",
     skills: ["reply-writing"],
     capabilities: [{ name: "search", label: "Search tickets", description: "PRIVATE USAGE", schema: { internal: "PRIVATE SCHEMA" } }],
@@ -15,6 +16,7 @@ test("the roster follows published roles and only summarizes the selected team's
   };
   const hidden = { ...desk, id: "other", name: "Outside agent", groups: ["Finance"] };
   const roster = teamMarkdown("Support", [desk, hidden]);
+  assert.match(roster, /Handle urgent cases first/);
   assert.match(roster, /Editor via Help desk — Revise replies/);
   assert.match(roster, /Search tickets/);
   assert.match(roster, /reply-writing/);

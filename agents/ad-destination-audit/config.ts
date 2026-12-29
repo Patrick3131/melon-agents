@@ -1,5 +1,8 @@
 import type { AgentModels } from "@melon/agent-contract";
 
+// Only the audited delegate tool may dispatch investigations.
+export const investigatorOptions = { tool: false } as const;
+
 // Leave undefined to inherit the deployment default or the lead's model.
 export const models: AgentModels<"investigator"> = {
   lead: undefined,

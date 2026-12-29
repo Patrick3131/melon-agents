@@ -56,7 +56,7 @@ function webResponse(names, text, messages) {
   const followup = text.includes("web-followup");
   assert.ok(calls < 28, "Unexpected research loop");
   if (names.includes("tracker__web_researcher")) {
-    assert.ok(!names.includes("tracker__crawl"));
+    assert.ok(!names.some((name) => /^(?:tracker__)?(?:crawl|web_answer)$/.test(name)));
     if (!started.has("coordinator")) {
       started.add("coordinator");
       return ["tracker__bash", { command: "echo coordinator-only > notes.txt && cat notes.txt" }];
@@ -102,18 +102,9 @@ function webResponse(names, text, messages) {
       return ["eve__task_wait", {}];
     return followup ? "Follow-up verified." : "Focus proposed.";
   }
-  for (const tool of [
-    "crawl",
-    "crawl_read",
-    "crawl_interact",
-    "web_answer",
-    ...basics,
-    "workflow",
-  ])
-    assert.ok(
-      names.some((name) => name.split("__").at(-1) === tool),
-      tool + ": " + names.join(","),
-    );
+  // Eve mounts the delegate on the coordinator and exposes the delegate's own tools locally.
+  for (const tool of ["crawl", "crawl_read", "crawl_interact", "web_answer", ...basics, "workflow"])
+    assert.ok(names.includes(tool), tool + ": " + names.join(","));
   assert.ok(
     !names.some((n) =>
       /web_fetch|partner__|manage|remember|people|schedule|focus|youtube|reddit|ad_library/.test(n),
@@ -124,19 +115,18 @@ function webResponse(names, text, messages) {
     assert.match(text, /Website evidence/);
     if (!started.has("read")) {
       started.add("read");
-      return [names.find((n) => n.split("__").at(-1) === "bash"), { command: "cat notes.txt" }];
+      return ["bash", { command: "cat notes.txt" }];
     }
     assert.match(last, /device-makers-812/);
     return "Reused research.";
   }
   if (!started.has("write")) {
     started.add("write");
-    const write = names.find((n) => n.split("__").at(-1) === "write_file");
     return [
       "workflow",
       {
-        js: `const data = await tools.tracker__web_answer({query:"example.com target audience"});
-      await tools.${write}({filePath:"notes.txt",content:data.content});
+        js: `const data = await tools.web_answer({query:"example.com target audience"});
+      await tools.write_file({filePath:"notes.txt",content:data.content});
       return data.content;`,
       },
     ];
@@ -225,23 +215,22 @@ function respond({ messages, tools }) {
   if (baseline) {
     if (text.includes("analysis-fixture") && !names.includes("tracker__manage")) {
       assert.ok(analysisRequest);
-      assert.ok(names.includes("tracker__remember"), names.join(","));
       assert.ok(
         !names.some((n) =>
-          ["no_reply", "web_fetch", "tracker__manage", "tracker__people", "tracker__focus"].includes(n),
+          ["no_reply", "web_fetch", "manage", "people", "focus"].includes(n.split("__").at(-1)),
         ),
       );
-      for (const name of [...basics, "workflow"]) assert.ok(names.includes(name), names.join(","));
+      for (const name of [...basics, "workflow", "read_post", "remember"]) assert.ok(names.includes(name), names.join(","));
       if (messages.at(-1).role !== "tool")
         return ["workflow", {
-          js: `const post = await tools.tracker__read_post({url:${JSON.stringify(analysisRequest.url)}});
+          js: `const post = await tools.read_post({url:${JSON.stringify(analysisRequest.url)}});
           await tools.bash({command:"echo analyst-ready"});
           return post.text.slice(-40);`,
         }];
       if (!started.has("analyst")) {
         started.add("analyst");
         assert.match(String(messages.at(-1).content), /Clinical evaluation literature screening/);
-        return ["tracker__remember", analysisRequest];
+        return ["remember", analysisRequest];
       }
       assert.equal(JSON.parse(messages.at(-1).content).saved, true);
       return "Interpretation cached.";
@@ -787,7 +776,7 @@ try {
     assert.deepEqual(roles("remember"), ["post_analyst"]);
     assert.deepEqual(roles("read_post"), ["post_analyst"]);
     assert.ok(!tools.includes("web_fetch"));
-    const interaction = def.capabilities.find((t) => t.name === "tracker__crawl_interact");
+    const interaction = def.capabilities.find((t) => t.name === "crawl_interact");
     assert.deepEqual(interaction?.roleIds, ["web_researcher"]);
     assert.ok(interaction.schema.properties.scripts);
     assert.match(JSON.stringify(interaction.schema.properties.actions), /click/);

@@ -1,3 +1,4 @@
+import role from "./agent.generated.json";
 import { behaviors } from "./system";
 import { defineAgent } from "@melon/agent-contract";
 import { selectedModelId } from "@melon/agent-runtime";
@@ -12,18 +13,18 @@ export default defineAgent({
   meta: {
     behaviors,
     id: "web-researcher",
-    name: "Web Researcher",
+    name: role.name,
     workspace: false,
     channelOnly: { channel: "Dashboard", examples: [example.message] },
-    version: "0.1.1",
-    description: "Investigate public questions, verify claims and return original sources and evidence gaps.",
+    version: "0.1.3",
+    description: role.description,
     instructions: task.content,
     capabilities: webCapabilities("coordinator"),
   },
   selectedModel: selectedModelId,
   eve: {
     models, mount,
-    lead: { name: "Web Researcher", systemInstructions: task.content },
+    lead: { name: role.name, systemInstructions: task.content },
     dynamicTools: { read_file: { read_file } },
   },
   input: z.strictObject({ message: z.string().trim().min(1) }),

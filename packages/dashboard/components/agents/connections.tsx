@@ -1,3 +1,4 @@
+import { alphabetical } from "../../lib/alphabetical";
 import type { AgentRole, Definition, ToolCatalog } from "@melon/agent-contract";
 import { ChevronRight, RefreshCw } from "lucide-react";
 
@@ -124,7 +125,7 @@ export function Connections({ def, discovery, role, target, active }: {
     {dashboard && catalog?.notices.map(n => <p key={n} role="status">{n}</p>)}
     {!!actions.length && <div className={styles.agentLinks}>
       Connected actions for this role · {actions.length}
-      {actions.map(action => <a key={toolKey(action)} href={tabHash("Tools", role) + "/" + encodeURIComponent(toolKey(action))}>
+      {actions.sort((a,b) => alphabetical(a.label ?? a.name, b.label ?? b.name)).map(action => <a key={toolKey(action)} href={tabHash("Tools", role) + "/" + encodeURIComponent(toolKey(action))}>
         {action.label ?? action.name}
       </a>)}
     </div>}

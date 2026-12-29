@@ -9,9 +9,11 @@ export function scheduleAdapter<T>(
   connect: () => Promise<ScheduleClient<T>>,
   provider: ReturnType<typeof sqlSchedules>,
 ) {
+  // Channel invokeTool requires a static tool. Keep execution authenticated.
   return defineTool({
-    description: "Internal schedule adapter for authenticated workbench requests only.",
-    deferred: true,
+    description: "Internal transport only. Unavailable to agents. Use the assigned scheduling tool for schedules.",
+    // A deferred adapter would advertise eve__search to every session.
+    // The host removes registered transports from the model request instead.
     availableInSubagents: false,
     inputSchema: z.discriminatedUnion("action", [
       z.object({ action: z.literal("tick") }),
@@ -28,10 +30,11 @@ export function scheduleAdapter<T>(
       const auth = ctx.session.auth.current;
       if (
         auth?.authenticator !== "schedule-adapter" ||
+        auth.principalType !== "service" ||
         auth.principalId !== name ||
         auth.attributes.clock !== String(input.action === "tick")
       )
-        throw Error("Access denied");
+        throw Error("Internal transport. Do not retry. Use your assigned scheduling tool for schedules.");
       const client = await connect();
       if (input.action === "tick") {
         await provider.tick(() => client.list({ limit: 1 }));

@@ -14,10 +14,11 @@ export interface Capability {
   /** Public attribution only. Missing means the caller was not published. */
   roleIds?: string[];
   conditional?: boolean;
+  deferred?: boolean;
   /** Public description of the context needed to invoke this action. */
   condition?: string;
   /** Only fields that differ for a caller, including Eve's mounted runtime ID. */
-  byRole?: Record<string, { name?: string; description?: string; schema?: FieldSchema }>;
+  byRole?: Record<string, { name?: string; description?: string; schema?: FieldSchema; deferred?: boolean }>;
 }
 /** Effective generation settings only. Omitted settings mean the resolver is unknown. */
 export interface ModelSettings {
@@ -105,6 +106,8 @@ export interface AgentBehavior {
 export interface Definition {
   /** Optional directory facets. Access is resolved independently for each resource. */
   groups?: string[];
+  /** Publishable team guidance keyed by group name. Never include private instructions. */
+  teamGuides?: Record<string, string>;
   /** Short published examples for local directory search. */
   examples?: string[];
   resources?: import("./results.ts").WorkspaceResource[];

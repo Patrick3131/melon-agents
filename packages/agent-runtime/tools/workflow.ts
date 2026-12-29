@@ -1,6 +1,16 @@
 import { workflow } from "eve/tools/workflow";
-export default workflow({ mode: "execute", tools: true });
+import { z } from "zod";
 
-export const workflowGuide = `Use workflow (Code Mode) to run standalone JavaScript, even for one calculation. No tool calls are required. Prefer it for dates, parsing, filtering, comparison and deduplication. A complete workflow for converting a hexadecimal Unix timestamp to UTC can be as short as \`return new Date(parseInt("65a00000", 16) * 1000).toISOString()\`. Use Bash primarily for filesystem operations and available shell utilities. Python and Node.js executables may be unavailable.
+import { workflowDescription, workflowInput } from "./workflow-help";
 
-Use direct tools for simple lookups. For repeated or parallel calls in workflow, use await tools.toolName(args) with the exact exposed name. Use search() to discover tools. Await every started call and return only relevant results. Respect permissions and rate limits. Check completed operations before retrying a partial failure.`;
+// Keep Eve's own durable admission and resume hooks.
+export function workflowTool(exclude?: readonly string[]) {
+  return Object.assign(workflow({ mode: "execute", tools: true, exclude }), {
+    description: workflowDescription(!!exclude?.length),
+    inputSchema: z.strictObject({ js: z.string().describe(workflowInput) }),
+  });
+}
+
+export default workflowTool();
+
+export const workflowGuide = `Use direct tools for simple lookups. Workflow can calculate, filter or combine independent calls. Return only useful results and check completed operations before retrying a partial failure.`;

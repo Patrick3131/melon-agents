@@ -2,6 +2,8 @@
 
 Melon Data is the default. Configure `DISCOVERY_BASE_URL` for research, plus `MELON_CRAWL_URL` and optional `CRAWL4AI_API_TOKEN` for browser checks. Use complete HTTP(S) service origins. Self-hosted crawlers must restrict redirects and DNS resolution to public destinations.
 
+For Eve's public page tools, pass only `urls` to `crawl` for an inline preview, link targets and a full session-local copy. `crawl_read` can reopen the exact path in a later turn. A different session needs the public URL and relevant passage. The optional DeepSeek fallback requires `DEEPSEEK_API_KEY` and an eligible single public Markdown page.
+
 To use Monid for every workspace on this backend, set these server variables and restart. Recreate the backend container for Compose.
 
 ```dotenv

@@ -1,5 +1,6 @@
 import { ChevronRight, Folder } from "lucide-react";
 import type { ReactNode } from "react";
+import { alphabetical } from "../../lib/alphabetical";
 import s from "./documents.module.css";
 
 export type FolderExpansion = {
@@ -44,9 +45,9 @@ export function FileTree<T extends { path: string }>({
         className={s.folder}
         style={{ paddingLeft: depth > 0 && depth <= 4 ? 12 : 0 }}
       >
-        {node.files.map(renderFile)}
+        {node.files.sort((a,b) => alphabetical(a.path, b.path)).map(renderFile)}
         {[...node.folders]
-          .sort(([a], [b]) => a.localeCompare(b))
+          .sort(([a], [b]) => alphabetical(a, b))
           .map(([label, child]) => {
             const path = prefix + label + "/";
             return <details key={label} open={searching || expanded?.isOpen(path)}>

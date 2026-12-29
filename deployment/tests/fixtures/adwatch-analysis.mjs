@@ -108,17 +108,18 @@ export function scripted() {
     assert.ok(bash, names.join(","));
     const result = messages.at(-1).content;
     const role = names.includes("adwatch__manage") ? "lead" : "analyst";
-    if (names.includes("adwatch__results") && !loaded.has(role)) {
+    const hasResults = names.includes(role === "lead" ? "adwatch__results" : "results");
+    if (hasResults && !loaded.has(role)) {
       loaded.add(role);
       const name = role === "lead" ? "adwatch__analyze" : "analyze";
       assert.ok(JSON.stringify(messages).includes("/skills/" + name + "/SKILL.md"));
       return ["eve__skill", { name }];
     }
-    if (!names.includes("adwatch__results")) {
+    if (!hasResults) {
       assert.doesNotMatch(JSON.stringify(messages), /Profile exported ads/);
       const web = names.find((n) => n.endsWith("web_answer"));
       assert.ok(web, names.join(","));
-      assert.ok(!names.some((n) => /adwatch__(ad_library|manage|schedule|focus)/.test(n)));
+      assert.ok(!names.some((n) => /ad_library|manage|schedule|focus|results/.test(n)));
       if (!isolationChecked) {
         isolationChecked = true;
         return [bash, { command: "cat documents/brief.md" }];
@@ -170,19 +171,19 @@ export function scripted() {
         ),
         names.join(","),
       );
-      assert.ok(names.includes("adwatch__focus"));
+      for (const name of ["focus", "results", "ad_library"]) assert.ok(names.includes(name), names.join(","));
       if (!focusRead) {
         focusRead = true;
-        return ["adwatch__focus", {}];
+        return ["focus", {}];
       }
       if (!step) assert.match(JSON.parse(result).revision, /^[a-f0-9]{64}$/);
     }
     switch (step++) {
       case 0:
-        return ["adwatch__ad_library", { platform: "meta", country: "US", keyword: "staffing" }];
+        return ["ad_library", { platform: "meta", country: "US", keyword: "staffing" }];
       case 1:
         assert.match(result, /Migration included/);
-        return ["adwatch__results", { section: "export", run: "before", compareRun: "after" }];
+        return ["results", { section: "export", run: "before", compareRun: "after" }];
       case 2: {
         const data = JSON.parse(result);
         assert.match(data.path, /^\/workspace\/ads-[a-f0-9-]+\.jsonl$/);
@@ -254,12 +255,12 @@ export async function verifyDocs(root) {
   assert.match(skill.files["scripts/analyze.sh"], /matchedCopyEdits/);
   const roles = (name) =>
     def.capabilities
-      .find((t) => t.name === "adwatch__" + name)
+      .find((t) => t.name === name)
       ?.roleIds?.slice()
       .sort();
-  for (const name of ["manage", "schedule", "ad_analyst"]) assert.deepEqual(roles(name), ["coordinator"]);
-  for (const name of ["focus", "results", "ad_library"])
-    assert.deepEqual(roles(name), ["ad_analyst", "coordinator"]);
+  for (const name of ["manage", "schedule", "ad_analyst", "focus", "results", "ad_library"])
+    assert.deepEqual(roles("adwatch__" + name), ["coordinator"]);
+  for (const name of ["focus", "results", "ad_library"]) assert.deepEqual(roles(name), ["ad_analyst"]);
   assert.deepEqual(roles("web_answer"), ["web_researcher"]);
   assert.match(def.roles.find((r) => r.id === "ad_analyst").systemInstructions, /denominators/);
   assert.match(def.roles.find((r) => r.id === "coordinator").runtimeContext, /digest/);

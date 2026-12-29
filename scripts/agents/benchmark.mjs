@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { scaffold } from "../../packages/agent-scaffold/index.ts";
+import { roleFiles, scaffold } from "../../packages/agent-scaffold/index.ts";
 import { plan, workspaces } from "@melon/agent-standards/planner";
 import { chdir, cwd } from "node:process";
 
@@ -71,8 +71,8 @@ for (let round = 0; round < (smoke ? 1 : 6); round++)
         "node_modules/@melon/example": { resolved: "agents/example", link: true },
       };
       for (let i = 1; i < size; i++) {
-        const role = scaffold({ ...input, name: "other-" + i });
-        for (const file of ["agent.md", "agent.generated.json"]) write("agents/other-" + i + "/" + file, role[file]);
+        const role = roleFiles({ ...input, name: "other-" + i });
+        for (const [file, body] of Object.entries(role)) write("agents/other-" + i + "/" + file, body);
         const fail = "node -e 'process.exit(1)'";
         write("agents/other-" + i + "/package.json", {
           name: "other-" + i,

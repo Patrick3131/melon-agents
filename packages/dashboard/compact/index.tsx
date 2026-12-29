@@ -41,6 +41,18 @@ type Host = {
   sources: Source[];
   linkLabel?: (url: string) => string | undefined;
 };
+type Origin = (signal: AbortSignal) => Promise<{ id: string; key: string } | undefined>;
+const Origins = createContext<Set<Origin> | undefined>(undefined);
+
+// A record may point at a prior conversation. Resolve only on open and
+// only when the page presents one unambiguous record.
+export function useChatOrigin(resolve: Origin) {
+  const origins = useContext(Origins);
+  useLayoutEffect(() => {
+    origins?.add(resolve);
+    return () => { origins?.delete(resolve); };
+  }, [origins, resolve]);
+}
 const Registration = createContext<((page: Page) => () => void) | undefined>(
   undefined,
 );
@@ -58,6 +70,7 @@ export function useChatPage(suggestion: Suggestion) {
   return discuss;
 }
 export function ChatHost({ children, ...props }: Host) {
+  const [origins] = useState(() => new Set<Origin>());
   const [page, set] = useState<Page>();
   const register = useCallback((value: Page) => {
     set(value);
@@ -70,8 +83,8 @@ export function ChatHost({ children, ...props }: Host) {
   return (
     <Registration.Provider value={register}>
       <Discuss.Provider value={discuss}>
-        {children}
-        <Workspace {...props} page={page} delegate={delegate} />
+        <Origins.Provider value={origins}>{children}</Origins.Provider>
+        <Workspace origins={origins} {...props} page={page} delegate={delegate} />
       </Discuss.Provider>
     </Registration.Provider>
   );
@@ -81,6 +94,7 @@ function Workspace({
   delegate,
   ...props
 }: Omit<Host, "children"> & {
+  origins: Set<Origin>;
   page?: Page;
   delegate: { current: ((d: Suggestion) => void) | undefined };
 }) {
@@ -187,6 +201,9 @@ function Workspace({
     loading(true);
     if (mode !== "more") store([]);
     if (mode === "menu") pick(true);
+    const origin = mode === "open" && !explicit && props.origins.size === 1
+      ? [...props.origins][0] : undefined;
+    const preferred = origin?.(run.signal).catch(() => undefined);
     const next = await Promise.all(
       props.sources.map((source) => {
         const prior = catalogs.find((c) => c.source.url === source.url);
@@ -198,6 +215,7 @@ function Workspace({
         );
       }),
     );
+    const choice = await preferred;
     if (run.signal.aborted) return;
     const all = next.flatMap((c) => c.targets);
     const allowed = (d: Draft) =>
@@ -220,6 +238,14 @@ function Workspace({
     const prior = state.current.drafts.find(
       (d) => d.local === state.current.selection,
     );
+    if (mode === "open" && !explicit && (origin || props.origins.size) &&
+        !prior?.text && !prior?.attempt && !prior?.queue?.length) {
+      const link = origin && choice && props.origins.has(origin) && props.origins.size === 1 &&
+        resolveLink(all, new URLSearchParams({chat: choice.id, chatScope: choice.key}));
+      if (link) start(link.target, link.id);
+      else pick(true);
+      return;
+    }
     if (mode === "link") {
       const link = resolveLink(all, new URLSearchParams(location.search));
       if (link) {

@@ -22,6 +22,8 @@ checks.checkMounts();
 
 Run `agent-standards guidance-length` from the consuming repository or import `checkGuidance` from `@melon/agent-standards/guidance`. Each AGENTS.md and CONTEXT.md may have up to 75 physical lines. The runner checks tracked and non-ignored untracked files, or walks an archive without node_modules.
 
+Tool declarations need a non-empty description. Host inspection also checks dynamic slots and declared callers without invoking privileged resolvers. Compare each role’s authorized tool set with the catalog in your installation tests.
+
 ## Verification CLI
 
 Use Node 24.22.1 or later with npm workspaces, Turbo and tsx. Add these root scripts and give each agent its own `lint`, `typecheck` and `test` scripts.
@@ -58,5 +60,9 @@ Run `agent-standards definitions` to validate all roles and teams. Use `--write`
 
 - Each direct folder in `agents/`, each specialist folder in the Eve extension or standalone subagents directory, and each direct folder in `teams/` is checked. An existing parent never exempts a new child.
 - Agent sections in order are Mission, Responsibilities, Collaboration, Boundaries, What good looks like and References. Team sections are Mission, Objectives, Collaboration and References. Use nonempty headings and content. Unfinished sections, broken local reference links, duplicate or unknown members and stale generated files fail.
+- In the role's References section link `[worked cases](references/good.md)`. Include `## Example` and `## Contrast` with `### Input` and `### Expected` under each. Give distinct inputs with observable outcomes. The outcomes may match. Additional notes are welcome. Use anonymized examples and keep actual correspondence and mutable lessons out of source control.
 - On adoption list only preexisting role folders in `legacy-agents.json` as an array of exact repository-relative paths. Each missing definition warns. A migrated or deleted role must leave the list. CI preflight rejects additions against a verified baseline that already has the list. Retain the empty array after migration.
+- A scaffold package declaring `"agentSamples": "message"` generates `examples/input.json` and `examples/contrast.json` from its two worked inputs. Leave the field absent for custom input schemas.
 - Generated team directories contain only member IDs, names and descriptions in stable order. Membership cannot authorize tools. Structural checks cannot verify role quality or runtime access.
+
+A specialist mounting an existing role may use `agent.source.json` instead of a second `agent.md`. Set `source` to a top-level role path such as `agents/directory` or to a direct dependency pinned to a tarball under `vendor/` containing `package/agent.md` and its linked references, including `package/references/good.md`. An optional `name` changes the mount label. The generated JSON is checked before install. The host still supplies tools, authorization and any required skills.

@@ -8,7 +8,9 @@ When changing the hosted or standalone package layout, generate a sample under a
 
 ## Create a role or team
 
-Follow the [Melon Brain design guide](https://github.com/Patrick3131/melon-brain/blob/main/playbooks/build-an-agent.md). Keep Eve's installation paths. A standalone or lead definition lives at `agents/<id>/agent.md`. A local specialist uses `agents/<id>/agent/subagents/<local_name>/agent.md`. Teams use `teams/<id>/team.md`. Keep optional reference material beside the owning document in `references/`. Use relative Markdown links such as `[examples](references/examples.md)`.
+If the local Melon Brain checkout is available, start with `melon-brain/playbooks/agent-framework/README.md`. For the support triage generator commands and JSON inputs, see `melon-brain/playbooks/melon-agents/setup.md`.
+
+Keep Eve's installation paths. A standalone or lead definition lives at `agents/<id>/agent.md`. A local specialist uses `agents/<id>/agent/subagents/<local_name>/agent.md`. Teams use `teams/<id>/team.md`. Each role links its public-safe `references/good.md` from References. Keep additional material beside that file.
 
 Run from the Melon Agents root. The CLI writes new folders exclusively. It does not install dependencies, register roles, grant access or deploy anything.
 
@@ -49,6 +51,6 @@ For the team, supply registered role paths in a JSON spec. Membership describes 
 ## Edit and migrate
 
 1. Edit the Markdown. The two frontmatter lines are `name`, then `description` for agents or `members` for teams. Use a single line per value, a JSON array for members and JSON quoting for text with special characters. Keep the generated headings in order. Use level three or deeper for subsections.
-2. Remove the exact migrated role from the root legacy list. Run `npm run check:definitions -- --write` and commit the Markdown and generated JSON together. The JSON is a build input so bundled code never needs to read a writable prompt file. Keep private operational records out of the bundle.
+2. Edit the worked cases in `references/good.md`. Give the Example and Contrast distinct inputs. They may lead to the same decision. Remove the exact migrated role from the root legacy list. Run `npm run check:definitions -- --write` and commit the Markdown and generated JSON together. The generated cases drive scaffold evals. For message agents with `agentSamples` set to `message`, the same command regenerates both JSON inputs used by the CLI and catalog. Remove the flag when adopting a custom input schema. Keep private examples and learned notes outside the package.
 3. Use the generated name and description in the catalog. Pass the role, optional authorized team and stable principles to `roleContext` from `@melon/agent-contract`. Use its systemInstructions for Eve and its files for an authorized read-only workspace view. Mount approved references separately. Append the current assignment and changing records to history or retrieve them with tools.
 4. Verify the resulting behavior with the example and contrasting case. The [format checks](../agent-standards/README.md#role-definitions) check shape and generated data. Review the actual tool grants, access and handoffs separately.

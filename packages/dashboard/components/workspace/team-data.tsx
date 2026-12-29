@@ -7,6 +7,7 @@ import { ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, Panel
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { alphabetical } from "../../lib/alphabetical";
 import { api } from "../../lib/api";
 import { revealFolder } from "../../lib/collections";
 import { teamLink, teamMarkdown } from "../../lib/teams";
@@ -60,7 +61,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const [narrow, resize] = useState(() => typeof window !== "undefined" && matchMedia("(max-width: 930px)").matches);
   const showingIndex = narrow && landing;
   const current = !showingIndex && active ? link(active) : undefined;
-  const parent = active?.resource.folder ? current : undefined;
+  const parent = active?.resource.folder && !active.resource.singleFile ? current : undefined;
 
   // Persist navigation only. Selections reveal their ancestors without closing other branches.
   const [expanded, expand] = useState<Set<string>>(() => {
@@ -102,15 +103,24 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     const duplicate = resources.some(v => v !== entry && label(v.resource) === title);
     return <span>{title}{duplicate && <small> · {members.find(m => m.id === entry.agent)?.name}</small>}</span>;
   }
+  const entries = [
+    ...(team ? [{ name: "TEAM.md", folder: false, entry: null }] : []),
+    ...folders.map(entry => ({ name: label(entry.resource), folder: !entry.resource.singleFile, entry })),
+  ].sort((a, b) => Number(a.folder) - Number(b.folder) || alphabetical(a.name, b.name));
   const tree = <nav aria-label="Workspace explorer" className={s.tree} onClick={event => {
     if ((event.target as Element).closest("a")) show(false);
   }}>
     <h3>Files</h3>
-    {team && <Link prefetch={false} href={rosterLink} aria-current={generated ? "page" : undefined}>
-      <FileText size={15} aria-hidden /> <span>TEAM.md</span>
-    </Link>}
-    {folders.map(entry => {
+    {entries.map(({ entry }) => {
+      if (!entry) return <Link key={rosterLink} prefetch={false} href={rosterLink} aria-current={generated ? "page" : undefined}>
+        <FileText size={15} aria-hidden /> <span>TEAM.md</span>
+      </Link>;
       const id = link(entry);
+      const { singleFile } = entry.resource;
+      if (singleFile) return <Link key={id} prefetch={false} href={link(entry, singleFile)}
+        aria-current={current === id ? "page" : undefined}>
+        <FileText size={15} aria-hidden />{resourceName(entry)}
+      </Link>;
       const open = expanded.has(id);
       const Icon = open ? FolderOpen : Folder;
       return <div key={id}>
@@ -123,7 +133,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     })}
     {!folders.length && <p>No folders</p>}
     <h3>Tables</h3>
-    {sheets.map(entry => <Link key={link(entry)} prefetch={false} href={link(entry)}
+    {sheets.sort((a,b) => alphabetical(label(a.resource), label(b.resource))).map(entry => <Link key={link(entry)} prefetch={false} href={link(entry)}
       aria-current={current === link(entry) ? "page" : undefined}>
       <Table2 size={15} aria-hidden />{resourceName(entry)}
     </Link>)}
@@ -144,7 +154,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     const Icon = resource.folder ? Folder : Table2;
     const href = link(active);
     return <>
-      <header>
+      {!resource.singleFile && <header>
         <div className={s.title}>
           <Icon size={17} aria-hidden />
           <h2>{label(resource)}</h2>
@@ -154,7 +164,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
           <Users size={14} aria-hidden />
           <span>{resource.audience} · {resource.actions}</span>
         </div>
-      </header>
+      </header>}
       {resource.folder ?
         <div className={s.files} data-workspace="">
           <TeamFolder agent={active.agent} folder={resource.folder} team={folderProps(active)} />

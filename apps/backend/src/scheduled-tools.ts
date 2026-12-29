@@ -2,6 +2,7 @@ import { defineSchedule, schedules, type ScheduleHandlerArgs, type ScheduleClien
 import { sqlSchedules } from "@melon/agent-runtime/schedule-provider";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { workspaceSchedules } from "@melon/agent-runtime/workspace-schedules";
+import type { Installation } from "@melon/agent-runtime/host";
 import { scheduleAdapter } from "@melon/agent-runtime/schedule-adapter";
 import { localEve, workbenchMode } from "./config";
 import { sendWorkspaceWake } from "./scheduled-wake";
@@ -75,6 +76,7 @@ export function registerWorkspaceJobs(options: {
   agent: string;
   mount: string;
   allow: Parameters<typeof workspaceSchedules>[0]["allow"];
+  canContinueSchedule?: NonNullable<Installation["conversations"]>["canContinueSchedule"];
   instructions?: string;
 }) {
   const { agent, mount, allow, instructions } = options;
@@ -85,7 +87,10 @@ export function registerWorkspaceJobs(options: {
     id, mount, clock: id + "-clock", adapter, provider: jobs.provider, allow,
     async conversation(session) {
       const [row] = await sql("SELECT id FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2 AND address='dashboard'", [agent, session.id]);
-      return typeof row?.id === "string" ? row.id : undefined;
+      if (typeof row?.id !== "string") return;
+      const eligible = options.canContinueSchedule;
+      if (eligible && !await eligible(session.id, sql, AbortSignal.timeout(5000))) return;
+      return row.id;
     },
     deliver: input => sendWorkspaceWake({
       ...input, agent,

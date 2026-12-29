@@ -16,11 +16,11 @@ export async function readCatalog(request: Request, installed: readonly Installa
   const mode = operator(request);
   return Promise.all(entries.map(async entry => {
     if (summary === "1") {
-      const def = await publicDefinition(entry.agent, "directory");
+      const def = await publicDefinition(entry, "directory");
       return directoryEntry({ ...def, ...catalogServices(entry, mode),
         skillBundles: entry.skillBundles ?? def.skillBundles });
     }
-    return catalogEntry(await publicDefinition(entry.agent), entry, mode === "private" ? mode : !!mode, installed);
+    return catalogEntry(await publicDefinition(entry), entry, mode === "private" ? mode : !!mode, installed);
   }));
 }
 

@@ -4,7 +4,7 @@ export function workspaceGuides(agent: string): Record<string, string> {
   const entry = installations.find(entry => entry.agent.definition.id === agent);
   const layout = entry?.layout;
   const defaults = entry?.sharedWorkspace?.defaults?.() ?? {};
-  if (!layout) return defaults;
+  if (!layout || entry?.sharedWorkspace?.knowledge?.some(source => source.id === "guide")) return defaults;
   return {
     ...defaults,
     "AGENTS.md": `# Working with these files

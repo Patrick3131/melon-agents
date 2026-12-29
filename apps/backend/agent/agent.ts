@@ -8,9 +8,12 @@ const byMount = new Map(installations.map(({ agent }) => [agent.eve?.mount, agen
 configureProvider([...byMount.values()].flatMap(models =>
   models ? [models.lead, ...Object.values(models.subagents)] : [],
 ));
+const transports = new Set(installations.flatMap(entry =>
+  [entry.scheduleTool, entry.workspaceSchedules?.adapter].filter((name): name is string => !!name),
+));
 const model = defineDynamic(({ session }) => {
   const mount = session.auth.current?.attributes.melonMount;
-  return selectModel(session.id, typeof mount === "string" ? byMount.get(mount)?.lead : undefined);
+  return selectModel(session.id, typeof mount === "string" ? byMount.get(mount)?.lead : undefined, transports);
 });
 
 export default defineAgent({

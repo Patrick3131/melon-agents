@@ -110,3 +110,16 @@ test("an exact record and draft survive a scoped workspace deep link", () => {
   query.delete("view");
   assert.equal(workspaceSelection(scope, query).active, undefined);
 });
+
+test("shared single files have one direct destination and preserve the default folder", () => {
+  const single = { ...view, folder: "status", singleFile: "status.json",
+    collection: { id: "shared", name: "Shared", shared: true } };
+  const notes = { ...view, id: "notes", folder: "notes" };
+  const members = [agent("a", single, notes), agent("b", single)];
+  const read = (query: string) => workspaceSelection({ team: "test", members, tab: "files" }, new URLSearchParams(query));
+  const home = read("");
+  assert.equal(home.folders.length, 2);
+  assert.equal(home.active?.resource, notes);
+  assert.equal(read("agent=a&view=clips").file, "status.json");
+  assert.equal(read("agent=missing&view=clips").active, undefined);
+});

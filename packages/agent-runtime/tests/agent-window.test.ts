@@ -176,3 +176,45 @@ test("Eve web summaries use low effort independently of main OpenCode calls", as
   await sdk.AI_SDK_DEFAULT_PROVIDER!.languageModel(summary.model).doGenerate({ prompt: [] });
   assert.deepEqual(efforts, ["max", "low"]);
 });
+
+test("model requests omit schedule transports and preserve real discovery", async t => {
+  const saved = { ...process.env };
+  t.after(() => { process.env = saved; });
+  Object.assign(process.env, {
+    OPENAI_COMPATIBLE_BASE_URL: "https://example.invalid",
+    OPENAI_COMPATIBLE_API_KEY: "test",
+    OPENAI_COMPATIBLE_MODEL: "demo",
+  });
+  const seen: string[][] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    const names = body.tools.map((tool: {function: {name: string}}) => tool.function.name);
+    seen.push(names);
+    const workflow = body.tools[names.indexOf("workflow")].function;
+    assert.equal(JSON.stringify(workflow).includes("search("), names.includes("eve__search"));
+    assert.match(workflow.description, /specialist agents directly/);
+    return Response.json({ choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] });
+  });
+  const selected = selectModel("lead", undefined, new Set(["jobs"]));
+  assert.ok(typeof selected === "object");
+  for (const names of [["jobs","read"], ["jobs","read","eve__search"]]) {
+    const tools = names.map(name => ({type:"function" as const, name, inputSchema:{type:"object" as const}}));
+    await selected.model.doGenerate({ prompt: [], tools: [...tools, {
+      type: "function", name: "workflow", description: "search()",
+      inputSchema: { type: "object", properties: { js: { type: "string", description: "search()" } } },
+    }] });
+  }
+  assert.deepEqual(seen, [["read","workflow"],["read","eve__search","workflow"]]);
+});
+
+test("host and specialist workflows leave discovery to the active Eve catalog", async () => {
+  const { default: specialist, workflowTool, workflowGuide } = await import("@melon/agent-runtime/workflow");
+  const lead = workflowTool(["team__research"]);
+  assert.match(lead.description, /specialist agents directly/);
+  for (const tool of [specialist, lead]) {
+    const schema = tool.inputSchema["~standard"].jsonSchema.input({ target: "draft-2020-12" });
+    assert.doesNotMatch(JSON.stringify([tool.description, schema, workflowGuide]), /\bsearch\(/);
+    assert.deepEqual(schema.required, ["js"]);
+    assert.equal(schema.additionalProperties, false);
+  }
+});

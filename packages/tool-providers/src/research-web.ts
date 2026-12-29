@@ -1,17 +1,17 @@
-import { defineTool, type DynamicToolSet } from "eve/tools";
+import { defineTool } from "eve/tools";
 import { redditTool } from "./providers/melon-data/reddit";
 import { providerConfig, type ProviderConfig } from "./config";
 import { melonResearch } from "./providers/melon-data/research";
-import { melonWebTools } from "./providers/melon-data/web";
+import { melonWebTools, type ResearchTools } from "./providers/melon-data/web";
 
-export { providerConfig, melonWebTools };
+export { providerConfig, melonWebTools, type ResearchTools };
 
 // The caller selects public research groups and owns session authorization.
 // Keep web evidence scoped to the Eve session through the existing web adapter.
 export function melonResearchTools(
   groups: readonly ("web" | "reddit" | "youtube" | "social")[],
   config: ProviderConfig = providerConfig(),
-): DynamicToolSet {
+): ResearchTools {
   const web = groups.includes("web") ? melonWebTools(config) : {};
   if (!config.discoveryUrl) return web;
   const { youtube, social } = melonResearch(config);

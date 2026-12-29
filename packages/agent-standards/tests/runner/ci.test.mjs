@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ciJobs, plan, workspaces } from "../../runner/plan.mjs";
 import { comparison, docsOnly, checkLinks } from "../../runner/preflight.mjs";
+import { roleFiles } from "../../../agent-scaffold/index.ts";
 
 const work = workspaces();
 function selection(...files) {
@@ -97,6 +98,21 @@ test("preflight and CI compare committed trees, retain both sides of renames and
     env: { ...process.env, GITHUB_OUTPUT: output },
   });
   assert.equal(readFileSync(output, "utf8"), "docs=true\nbase=" + base + "\n");
+  // Even a consumer treating all Markdown as docs must validate worked cases first.
+  mkdirSync(join(dir, "agents/demo/references"), { recursive: true });
+  const files = roleFiles({
+    name: "demo", description: "Summarize the input.", instructions: "Return one sentence summarizing the request.",
+    example: "I need a ticket.", expected: "Request a ticket.", contrast: "I have one.", contrastExpected: "No new request.",
+  });
+  for (const [file, body] of Object.entries(files)) writeFileSync(join(dir, "agents/demo", file), body);
+  writeFileSync(join(dir, "checks.config.json"), JSON.stringify({ ci: { docs: ["**/*.md"] } }));
+  const valid = commit();
+  writeFileSync(join(dir, "agents/demo/references/good.md"), files["references/good.md"].replace("No new request.", "TODO"));
+  commit();
+  assert.throws(() => execFileSync(process.execPath, [resolve("packages/agent-standards/runner/preflight.mjs"), valid], {
+    cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output }, stdio: "pipe",
+  }), /good\.md.*Contrast \/ Expected/);
+  git("checkout", "-q", "--detach", docs);
   mkdirSync(join(dir, "agents/demo/agent/lib"), { recursive: true });
   writeFileSync(join(dir, "agents/demo/package.json"), '{"name":"@melon/demo"}');
   const lib = "agents/demo/agent/lib/logic.ts";

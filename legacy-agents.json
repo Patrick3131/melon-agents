@@ -10,6 +10,5 @@
   "agents/competitor-ad-monitor/agent/subagents/web_researcher",
   "agents/linkedin-competitor-tracker",
   "agents/linkedin-competitor-tracker/agent/subagents/post_analyst",
-  "agents/linkedin-competitor-tracker/agent/subagents/web_researcher",
-  "agents/web-researcher"
+  "agents/linkedin-competitor-tracker/agent/subagents/web_researcher"
 ]

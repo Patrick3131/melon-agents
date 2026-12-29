@@ -11,6 +11,17 @@ import { type ProviderConfig, serviceOrigin } from "../../config";
 import { assertPublicWebUrl } from "../../web/public-url";
 import type { ResearchTool } from "../../research/types";
 
+// Only shorten a recoverable default preview. Keep the saved page, explicit
+// output modes and follow-up reads intact.
+function savedPreview(text: string) {
+  if (text.length <= 2800) return text;
+  const evidence = [...new Set(text.slice(1600,-500).split(/\r?\n/)
+    .filter(line => /mailto:|jobLocation|addressLocality|[\w.+-]+@[\w.-]+\.[a-z]+/i.test(line))
+    .map(line => line.slice(0,320)))].slice(0,2);
+  return [text.slice(0,1600), "...", ...evidence, "...", text.slice(-500),
+    "Preview only. Use crawl_read with the saved path for full evidence."].join("\n");
+}
+
 export function sessionDirectory(root: string, sessionId: string) {
   return resolve(root, createHash("sha256").update(sessionId).digest("hex"));
 }
@@ -58,16 +69,32 @@ export function crawlConfig(
   };
 }
 
-function crawlParameters(tool: typeof crawlToolDefinition | typeof crawlInteractToolDefinition | typeof crawlReadToolDefinition) {
-  if (tool === crawlReadToolDefinition) return tool.parameters;
-  return {
-    ...tool.parameters,
-    additionalProperties: false,
-    properties: {
-      ...tool.parameters.properties,
-      save: { type: "boolean", description: "Save for crawl_read in this session (default true)." },
-    },
+function crawlMetadata(tool: typeof crawlToolDefinition | typeof crawlInteractToolDefinition | typeof crawlReadToolDefinition, config: ProviderConfig) {
+  if (tool === crawlReadToolDefinition) return {
+    ...dataToolMetadata(tool),
+    description: "Read a saved page from this session without refetching. Use the exact returned path. Supply a query for relevant passages or mode=window for exact lines.",
   };
+  const properties: Record<string, unknown> = {
+    ...tool.parameters.properties,
+    save: { type: "boolean", description: "Save for crawl_read in this session (default true)." },
+  };
+  if (tool === crawlToolDefinition) {
+    if (config.deepseekKey) {
+      properties.fallback = { type: "boolean", description: "Retry a blocked public webpage once via DeepSeek Fetch. Use only urls with one non-PDF domain URL and fallback=true. No browser, cache, link or traversal options." };
+    } else delete properties.fallback;
+    properties.egressSession = { ...tool.parameters.properties.egressSession, description: "Optional sticky egress for a sequence of related requests. Use true to start, or a previous handle to resume." };
+  }
+  const metadata = dataToolMetadata(tool, { ...tool.parameters, additionalProperties: false, properties });
+  if (tool === crawlToolDefinition) {
+    metadata.description = "Read known public pages. Pass just urls, e.g. {\"urls\":[\"https://example.org/page\"]}. Complete pages are saved by default. Use crawl_read with the returned path for omitted passages. Search result pages are unsupported.";
+  }
+  return metadata;
+}
+
+// The SDK emits this suggestion even without credentials and on successful reads.
+// The configured schema above is the only place to offer an optional fallback.
+function withoutRetryHint(text: string) {
+  return text.replace(/\s*If a page was blocked, showed a bot challenge, or returned no usable content, you can retry the same public URL once with fallback=true in a single-URL Markdown crawl\./, "");
 }
 
 async function fetchPages(
@@ -85,8 +112,16 @@ async function fetchPages(
     return executeCrawlInteract(params, crawler, { cwd, signal });
   }
   const params = input as unknown as CrawlToolParams;
+  if (params.fallback && !config.deepseekKey) throw new CrawlValidationError("Alternate retrieval is unavailable. Use the original public page or report the gap.");
   await Promise.all(params.urls.map(assertPublicWebUrl));
-  return executeCrawl(params, crawler, { cwd, signal });
+  try {
+    const result = await executeCrawl(params, crawler, { cwd, signal });
+    for (const part of result.content) part.text = withoutRetryHint(part.text);
+    return result;
+  } catch (error) {
+    if (error instanceof Error) error.message = withoutRetryHint(error.message);
+    throw error;
+  }
 }
 
 async function readPage(config: ProviderConfig, scope: string, input: Record<string, unknown>, signal?: AbortSignal) {
@@ -102,7 +137,7 @@ export function crawlTools(config: ProviderConfig, options: { interaction: boole
   if (config.webProvider !== "melon-data" || !config.crawlUrl) return [];
   const definitions = [crawlToolDefinition, crawlReadToolDefinition, ...(options.interaction ? [crawlInteractToolDefinition] : [])];
   return definitions.map(tool => ({
-    ...dataToolMetadata(tool, crawlParameters(tool)),
+    ...crawlMetadata(tool, config),
     async execute(input: Record<string, unknown>, scope: string, signal?: AbortSignal) {
       if (!scope) throw Error("A crawl session is required.");
       if (tool === crawlReadToolDefinition) return readPage(config, scope, input, signal);
@@ -157,7 +192,7 @@ export function crawlResearch(config: ProviderConfig): ResearchTool[] {
       const rows = results.filter(page => page.success).map(page => {
         const file = savedFiles.find(f => f.url === page.url);
         const path = file && relative(cwd, file.path);
-        const preview = results.length === 1 ? text : path
+        const preview = results.length === 1 ? (path && input.returnMode === undefined ? savedPreview(text) : text) : path
           ? "Open the saved page with crawl_read for evidence."
           : "See the combined crawl output for this URL.";
         return {

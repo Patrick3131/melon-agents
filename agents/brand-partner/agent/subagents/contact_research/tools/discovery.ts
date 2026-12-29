@@ -5,6 +5,6 @@ export default defineDynamic(ctx => {
   const actions = discovery("contact", ctx);
   if (!actions) return null;
   return Object.fromEntries(actions.map(({ name, ...action }) =>
-    [name, defineTool({ ...action, toModelOutput: offloadContent() })],
+    [name, defineTool({ ...action, toModelOutput: offloadContent({ fallback: "summary" }) })],
   ));
 });

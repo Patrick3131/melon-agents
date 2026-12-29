@@ -136,7 +136,7 @@ export async function research(
       : tool.name + ": unavailable. Try another public source or report the gap.");
   }
   const output = { sources, gaps, next, content, ...(transcript && { transcript }) };
-  // Eve cannot offload larger results. Avoid its unbounded inline fallback here.
+  // Model summaries do not bound stored results or values returned to Code Mode.
   if (new TextEncoder().encode(JSON.stringify(output)).length > 10 * 1024 * 1024)
     return { sources: [], gaps: [tool.name + ": result too large. Request a smaller page, transcript window or fewer items."] };
   return output;

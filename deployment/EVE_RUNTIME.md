@@ -33,7 +33,7 @@ A local operator can send follow-ups to an authorized thread through Eve’s att
 
 Register server entries in [agents.config.ts](agents.config.ts). The shared views work by default. Only register a lazy view in [agent-views.config.ts](agent-views.config.ts) for custom rendering. Each hosted package exposes an Eve extension from `agent/`. The agent’s `host/eve/` contains its mount and application-level adapters. Shared assessment tools, instrumentation, sandbox and session delivery live in `packages/agent-runtime`.
 
-Eve resolves mounts by path and compiles workflows inside its app. The backend build stages the generic host and selected host adapters in a temporary directory. Duplicate slots fail the build. Only server output and prepared sandbox templates are installed. Run `npm run build -w @melon/backend` or `npm run eval -w @melon/backend -- <name>` to use the assembled app.
+Eve resolves mounts by path and compiles workflows inside its app. The backend build stages the generic host and selected host adapters in a temporary directory. Duplicate slots fail the build. Only server output and prepared sandbox templates are installed. Eve 1.30 embeds the temporary build directory in sandbox metadata. [The build](../apps/backend/scripts/stage.ts) resolves the recorded app roots from the server’s working directory at startup. Start the server from the backend directory beside the installed templates. On Eve upgrades, verify the output format with a relocated fixture and remove the adjustment once Eve handles relocation. Run `npm run build -w @melon/backend` or `npm run eval -w @melon/backend -- <name>` to use the assembled app.
 
 Eve scopes tools and specialists by mount. The catalog matches inspected slots to local metadata and qualifies dynamic tools that inspection cannot enumerate. The dashboard keeps the full ID in tool details. The optional CLI and MCP package builds separately in `dist/standalone`.
 
@@ -55,7 +55,7 @@ Eve uses the mount path in workflow and child IDs.
 | Investigator sessions and cancellation | Reserve each target until evidence is accepted. Callbacks live in one backend process. After restart, resume from committed targets. | `coordination.test.ts`, `resume.test.ts` |
 | Declared researchers and tasks | Continue with Eve’s task ID. Resolve instructions and tools from the same turn scope using [dynamic capabilities](https://eve.dev/docs/guides/dynamic-capabilities). Read evidence from recorded provider calls. | `test:eve-partner`, `test:eve-conversation` |
 | Dashboard cancellation | Melon owns run status outside Eve. Check it once at a time and use Eve cancellation for the affected turn or dedicated assessment session. | `run-cancellation.test.ts`, audit fixture |
-| Workflows, streams and selectors | `eve-delivery` supplies retry keys missing from the JS client via HTTP. Persist client state, reports, approvals, ownership, paid calls and redacted events. | Management and resume tests |
+| Workflows, streams and selectors | Use Eve’s client with `operationId` for creation and `idempotencyKey` for sends. Resume accepted deliveries by ID. Persist client state, reports, approvals, ownership, paid calls and redacted events. | Management and resume tests |
 | Channel inspection | Index human root sessions on `delivery.consumed` and scheduled results from Eve delivery receipts. Recheck access, then project a read-only snapshot with `sessions.attach` and `conversationOf`. | `conversations.test.ts`, signed Slack fixture |
 | Slack webhook and thread context | Use shared `agentSlack` for every installation. Match the explicit mount before exposing a conversation, tool or workspace. Bridge local Socket Mode, filter history and enforce team, user and channel access. A mention starts a thread. For ordinary replies from authorized users in permitted channels, use Eve’s `isSubscribed()`, deferred status and Slack-only `no_reply`. | `reviews.test.ts`, `tracker-slack.mjs`, `test:eve-partner` |
 | Sandbox, file tools and hooks | Mount only the authorized directory at `/workspace/documents`. Verify write origin at the proxy. | `documents.test.ts`, proxy tests |
@@ -100,11 +100,11 @@ An installation can register one `sharedWorkspace`. Melon resolves its audience 
 
 Eve’s `offloadContent()` saves large tool returns in the session sandbox. Keep only selected findings in shared documents. Strip sensitive fields before returning from `execute` because Code Mode sees the structured output directly.
 
-Use native `offloadContent()` and check our [access and redaction rules](../packages/agent-runtime/tests/web-access.test.ts) and the signed Slack fixture.
+Use `offloadContent({ fallback: "summary" })` for large web results when the sandbox cannot store them. Check our [access and redaction rules](../packages/agent-runtime/tests/web-access.test.ts) and the signed Slack fixture.
 
 ## Conversation activity
 
-Delegate through native subagent tools and reuse the idle `taskId` for follow-ups. Keep Code Mode on specialists. Eve requires a static workflow tool, which would make it available to unrelated sessions on the shared root. A child invoked inside a workflow ends with that call. Only active and idle tasks can receive follow-ups.
+Delegate through native subagent tools and reuse the idle `taskId` for follow-ups. Eve supports dynamic Code Mode. Scope each workflow to the roles and tools authorized for that session. A child invoked inside a workflow ends with that call. Only active and idle tasks can receive follow-ups.
 
 Eve resolves retention per agent. Static agents set `experimental.workflow` to the shared `sessionHistory`. Since [#7861](https://github.com/vercel/eve/issues/7861), Eve also rejects this field at compile time on dynamic researchers. Keep their session and turn checks in the resolver. The local workbench uses [Eve’s trace policy](https://eve.dev/docs/observability/otel) to keep their session streams under the world’s default retention. It has no trace exporter. Review content capture before adding any destination. Outside local mode Eve’s audience policy applies to dynamic agents.
 
@@ -144,6 +144,12 @@ npm run verify:agent -- ad-destination-audit
 
 ### Optional knowledge folders
 
+For an authorized live view, return `kind: "on-demand"`, fixed relative `paths`, a stable assignment `scope` and a request-local `read(path)` from the source’s `open(caller)`. Verify permission during every open. Only an exact dashboard or agent `read_file` request invokes the loader. The explorer and workspace guide expose names. Shell and search have no body to scan. A read failure leaves the chat usable. Never copy a live view into a snapshot.
+
+List `eve.workspaceRoles` when specialists have distinct workspace bindings. Each specialist must bind its registered local role and have an authenticated parent under the same mount. `eve.workspaceWriters` narrows general folder writes. For a single local file, declare `document.file`, `maxLength` and `writerRoles` on a source whose access policy checks the caller. Even a permitted agent gets a read-only mount. Use the revision shown by `read_file` with `save_document`. Role notes use `save_lessons`.
+
+The optional `access` result field `binding` is reserved for an assignment verified against the original session on every call. Include its revision. An unchanged binding tolerates layout changes, while general write grants stay pinned. A changing file body does not change the assignment.
+
 [Registration and permissions](../packages/host/README.md#workspace-folders) extend the same per-call binding used by Documents. Eve supplies the [JustBash filesystem hook](https://eve.dev/docs/sandbox/just-bash). The hook alone has no caller identity. The existing adapter binds the authorized sources under a second MountableFs at `/workspace/knowledge`. OverlayFs enforces reader access and ReadWriteFs persists editor changes. Both block symlink traversal. The installation resolves each source on the server. Source identity, paths and write capability are checked before and after each tool. The dashboard reuses the same collection roots and revision checks. Tests in `deployment/tests/documents.test.ts` exercise mixed grants, a reused shell, hidden sources, dashboard reads, stale drafts and rejected moves.
 
 ## Ad monitor delivery
@@ -155,6 +161,8 @@ Use the native Eve schedule handler for the installation clock and `to(slack).se
 Use [mcpService](../packages/agent-runtime/sessions/mcp-service.ts) for stateless Streamable HTTP services. The installation supplies the resource URL, an external grant file, the operation list, operator setup instructions and a session-to-caller mapping. The runtime binds one unexpired grant to the resource, mount, authenticator and principal. A job, review or consultation needs its own identity. The runtime rechecks the grant when Eve requests a token. Dashboard discovery only lists permitted actions under the dashboard grant. Optionally register named caller contexts for grant status. A configured job or consultation has a matching local grant. No remote check or account disclosure occurs for those contexts. A missing grant, failed discovery and a successful connection with no permitted actions are separate states.
 
 For independent jobs, [workspaceJobs](../packages/agent-runtime/tools/workspace-jobs.ts) publishes the scheduling action. [registerWorkspaceJobs](../apps/backend/src/scheduled-tools.ts) binds the schedule, clock and dashboard adapter to one mount. Register its definition, clock and tool as the three static Eve entry points. The installation supplies session access, task guidance and timezone. Jobs can start a fresh session or resume a dashboard chat for the same agent.
+
+Pass the same `canContinueSchedule(sessionId, query, signal)` to `registerWorkspaceJobs` and the installation’s `conversations` registration to exclude private or otherwise ineligible chats. Workspace jobs check before storing a continuation and again before dispatch. A rejected continuation leaves the original conversation untouched. A new job can still start an independent session.
 
 For a peer conversation, the caller authorizes the operation and projects the question into the context it can share. [callPeer](../packages/agent-runtime/sessions/peer-client.ts) routes the message to a local Eve A2A endpoint. A returned result reference binds to the destination and calling session. Follow-ups with that reference retain the task context even when another question has occupied the same lane. New questions start independently.
 
@@ -169,3 +177,8 @@ Use Eve A2A to continue a conversation after an MCP task completes. The host exp
 Eve dynamic schedule sends start independent sessions, including sends into existing Slack threads. Keep that path for fresh work. Index the receipt by agent and occurrence, then resolve each delivery’s turn through Eve events. Keep scheduled owner DMs read-only until a verified thread binding arrives.
 
 For installations that opt in, prepare the conversation reference from the authorized caller at creation. Eve’s server session reader cannot send a turn. The internal signed request in `apps/backend/src/scheduled-wake.ts` binds a short-lived request to the exact occurrence and message, then uses the workbench channel’s writable `attachSession`. Reject changed audiences, active turns, pending interactions and expired sessions. Queue with a separate service principal, restricted grants and a stable delivery key. The installation must enforce unattended restrictions even when Eve clears the schedule marker. Verify in backend history tests and Studio’s signed DM and dashboard fixtures.
+
+### Tool compatibility
+
+- Eve 1.30 offers `eve__search` when the resolved catalog has additional tools or connections. Its Code Mode tool also recommends `search()` in every description and JS field. The host and specialists use [workflowTool](../packages/agent-runtime/tools/workflow.ts). Eve regenerates its descriptions at registration, so [the model middleware](../packages/agent-runtime/models/model.ts) also aligns these two fields with the resolved catalog. Eve still controls authorization, durable execution and cancellation.
+- Just Bash 3.6.4 rejects ripgrep’s `--context` flag and ignores `-C` in JSON mode. [The grep adapter](../packages/agent-runtime/tools/sandbox/grep.ts) gets matches through Eve and reads nearby lines under the same sandbox grant. Recheck [the installed sandbox test](../packages/agent-runtime/tests/grep.test.ts) on upgrades.

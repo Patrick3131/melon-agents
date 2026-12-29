@@ -43,16 +43,17 @@ function respond({ messages, tools }) {
   assert.ok(count <= 14, "Unexpected fixture loop in phase " + phase);
   const root = names.includes("partner__brand_research");
   assert.ok(!names.includes("partner__research_partnership"));
-  assert.equal(names.includes("partner__web_answer"), !root);
-  assert.ok(!names.includes("partner__web_search_searxng"));
+  const variants = name => names.filter(n => n.split("__").at(-1) === name);
+  assert.deepEqual(variants("web_answer"), root ? [] : ["web_answer"]);
+  assert.deepEqual(variants("web_search_searxng"), []);
   assert.equal(names.includes("workflow"), !root, "Only researchers use Code Mode");
   if (root) {
     for (const name of ["brand_research", "creator_research", "contact_research"])
       assert.ok(names.includes("partner__" + name), name);
     for (const name of ["youtube_search", "youtube_channel", "social_profile", "ad_library"])
-      assert.ok(!names.includes("partner__" + name), name);
+      assert.deepEqual(variants(name), [], name);
   } else {
-    searchTool ??= tools.find(t => t.function.name === "partner__youtube_search")?.function;
+    searchTool ??= tools.find(t => t.function.name === "youtube_search")?.function;
   }
   console.log(
     phase,
@@ -116,12 +117,12 @@ function respond({ messages, tools }) {
     return "Shared note available.";
   }
   for (const name of ["bash", "read_file", "write_file", "edit_file", "glob", "grep"]) {
-    assert.deepEqual(names.filter(n => n.split("__").at(-1) === name), [root ? name : "partner__" + name]);
+    assert.deepEqual(variants(name), [root ? name : "partner__" + name]);
   }
-  for (const tool of ["partner__crawl", "partner__crawl_read", "partner__crawl_interact"])
-    assert.equal(names.includes(tool), !root, tool);
-  assert.equal(names.includes("partner__verify_email"), phase === 7 && !root);
-  assert.equal(names.includes("partner__contact_enrichment"), phase === 7 && !root);
+  for (const tool of ["crawl", "crawl_read", "crawl_interact"])
+    assert.deepEqual(variants(tool), root ? [] : [tool], tool);
+  for (const tool of ["verify_email", "contact_enrichment"])
+    assert.deepEqual(variants(tool), phase === 7 && !root ? [tool] : [], tool);
   if (phase === 7 && root) {
     if (!started.has(phase)) {
       started.add(phase);
@@ -188,20 +189,20 @@ function respond({ messages, tools }) {
     if (phase === 7) {
       if (!started.has("verification")) {
         started.add("verification");
-        return ["partner__verify_email", { email: "partnerships@example.com" }];
+        return ["verify_email", { email: "partnerships@example.com" }];
       }
       assert.match(text, /Find the exact address in public research evidence first/);
     }
     if (phase === 0) {
       if (!started.has("answer")) {
         started.add("answer");
-        return ["partner__web_answer", { query: "fahrradtaschen in DE" }];
+        return ["web_answer", { query: "fahrradtaschen in DE" }];
       }
       assert.match(text, /linkless-answer-marker/);
       assert.doesNotMatch(text, /web_answer: no public results/);
       if (!started.has("transcript")) {
         started.add("transcript");
-        return ["partner__youtube_transcript", { video_id: "abcdefghijk" }];
+        return ["youtube_transcript", { video_id: "abcdefghijk" }];
       }
       if (!started.has("extract")) {
         const path = last.match(/\/tmp\/\.eve\/tool-results\/[a-zA-Z0-9_.-]+\.json/)?.[0];
@@ -215,10 +216,10 @@ function respond({ messages, tools }) {
       assert.match(text, /transcript-tail-812/);
       if (!started.has("workflow-evidence")) {
         started.add("workflow-evidence");
-        return ["workflow", { js: `const data = await tools.partner__youtube_transcript({video_id:"abcdefghijk", format:"segments"});
+        return ["workflow", { js: `const data = await tools.youtube_transcript({video_id:"abcdefghijk", format:"segments"});
           const segment = data.transcript.segments[0];
-          const ads = await tools.partner__ad_library({platform:"meta",keyword:"fahrradtaschen",country:"DE"});
-          const post = await tools.partner__social_post({shortcode:"DfSl0YxhJiA"});
+          const ads = await tools.ad_library({platform:"meta",keyword:"fahrradtaschen",country:"DE"});
+          const post = await tools.social_post({shortcode:"DfSl0YxhJiA"});
           const content = [ads.sources[0],post.sources[0]].map(row => JSON.stringify(row)).join("\\n");
           await tools.partner__write_file({filePath:"documents/research/signals.jsonl",content});
           await tools.partner__write_file({filePath:"documents/research/segments.jsonl",content:JSON.stringify(segment)});
@@ -366,11 +367,12 @@ const server = createServer(async (req, res) => {
       }
       // Inspect the parent while the first researcher is waiting for its model.
       if (!posts.length && !started.has("answer") &&
-          args.tools.some(t => t.function.name === "partner__web_answer")) {
-        const description = name => args.tools.find(t => t.function.name === "partner__" + name)?.function.description;
+          args.tools.some(t => t.function.name === "web_answer")) {
+        const description = name => args.tools.find(t => t.function.name === name)?.function.description;
         assert.match(description("social_profile"), /identity and counts/);
         assert.match(description("social_profile_posts"), /pinned posts/);
-        assert.match(description("crawl"), /Use deepCrawl only/);
+        assert.match(description("crawl"), /\burls\b/);
+        assert.match(description("crawl"), /\bcrawl_read\b/);
         const headers = { origin: root, "x-melon-workbench": "dashboard" };
         const [row] = await fetch(root + "/api/conversations?agent=brand-partner", { headers }).then(r => r.json());
         const activity = await fetch(root + "/api/conversations/" + row.id + "?activity=1", { headers }).then(r => r.json());
@@ -381,7 +383,7 @@ const server = createServer(async (req, res) => {
       }
       if (
         posts.length === 5 &&
-        args.tools.some((t) => t.function.name === "partner__web_answer")
+        args.tools.some((t) => t.function.name === "web_answer")
       ) {
         cancellingStudy.resolve();
         await delay(6000);
@@ -634,7 +636,7 @@ try {
     // Eve appends the workflow return type when a tool declares outputSchema.
     const [description, signature] = searchTool.description.split("\n\nIn workflow programs, ");
     assert.equal(search.description, description);
-    assert.match(signature, /^tools\.partner__youtube_search.*sources:/);
+    assert.match(signature, /^tools\.youtube_search.*sources:/);
     assert.deepEqual(search.schema.required, searchTool.parameters.required);
     assert.deepEqual(search.schema.properties, searchTool.parameters.properties);
     const recent = () => fetch(list, { headers }).then(r => r.json());

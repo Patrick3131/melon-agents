@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
@@ -7,6 +8,30 @@ const sections = {
 };
 const read = file => readFileSync(file, "utf8");
 const todo = /^(?:TODO|TBD|FIXME)\b/i;
+const workedCases = "references/good.md";
+
+// Keep the worked examples available to evals and file readers, out of the role prompt.
+function casesFrom(good) {
+  function part(markdown, level, title, label) {
+    const headings = [...markdown.matchAll(/^(#{1,3}) (.+)$/gm)].filter(m => m[1].length <= level);
+    const matches = headings.filter(m => m[1].length === level && m[2].trim() === title);
+    const heading = matches[0];
+    const end = headings[headings.indexOf(heading) + 1]?.index;
+    const value = heading && markdown.slice(heading.index + heading[0].length, end).trim();
+    if (matches.length !== 1 || !value || todo.test(value) || /^(?:placeholder\b|\.{3}$|…$)/i.test(value))
+      throw Error(workedCases + ": missing, duplicate or incomplete " + label);
+    return value;
+  }
+  const cases = ["Example", "Contrast"].map(title => {
+    const section = part(good, 2, title, title);
+    return {
+      input: part(section, 3, "Input", title + " / Input"),
+      expected: part(section, 3, "Expected", title + " / Expected"),
+    };
+  });
+  if (cases[0].input === cases[1].input) throw Error(workedCases + ": Contrast / Input must differ from Example / Input");
+  return cases;
+}
 
 function field(line, key) {
   if (!line?.startsWith(key + ": ")) throw Error("expected " + key + " in frontmatter");
@@ -59,6 +84,44 @@ export function directory(members, roles) {
   });
 }
 
+function localFile(base, path) {
+  let file = base;
+  for (const segment of path.split("/")) {
+    file = join(file, segment);
+    if (lstatSync(file).isSymbolicLink()) throw Error("unexpected link " + path);
+  }
+  if (!lstatSync(file).isFile()) throw Error("expected file " + path);
+  return file;
+}
+
+function definition(load, kind) {
+  const data = parseDefinition(load(kind + ".md"), kind);
+  let good;
+  for (const [, ref] of data.instructions.matchAll(/\]\((references\/[^)#\s]+)/g)) {
+    if (!/^references\/(?:[\w.-]+\/)*[\w.-]+$/.test(ref) || ref.split("/").some(part => part === "." || part === ".."))
+      throw Error("invalid reference " + ref);
+    const content = load(ref);
+    if (ref === workedCases) good = content.replaceAll("\r\n", "\n");
+  }
+  if (kind === "team") return data;
+  const references = data.instructions.split(/^#{1,2} References$/m)[1];
+  if (good === undefined || !/\]\(references\/good\.md[#)]/.test(references))
+    throw Error("link " + workedCases + " from References");
+  return { ...data, good, cases: casesFrom(good) };
+}
+
+// Only direct, pinned vendor archives and local top-level agents can supply
+// specialist mounts. Never execute package code during pre-install checks.
+function vendoredRole(root, source) {
+  const spec = JSON.parse(read(join(root, "package.json"))).dependencies?.[source];
+  if (typeof spec !== "string" || !/^file:vendor\/[\w.-]+\.tgz$/.test(spec))
+    throw Error("expected a local agent or vendored role package");
+  const archive = localFile(root, spec.slice(5));
+  const load = path => execFileSync("tar", ["-xOf", archive, "package/" + path],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return definition(load, "agent");
+}
+
 export function checkDefinitions(root, { write = false, warn = console.warn } = {}) {
   const file = join(root, "legacy-agents.json");
   const entries = existsSync(file) ? JSON.parse(read(file)) : [];
@@ -67,40 +130,74 @@ export function checkDefinitions(root, { write = false, warn = console.warn } = 
   const errors = [];
   const outputs = [];
   const roles = new Map();
-  function inspect(dir, kind) {
+  const cache = new Map();
+  function local(dir, kind) {
+    if (!cache.has(dir)) cache.set(dir, definition(path => {
+      try {
+        return read(localFile(root, dir + "/" + path));
+      } catch {
+        throw Error("invalid reference " + path + " in " + dir);
+      }
+    }, kind));
+    return cache.get(dir);
+  }
+  function shared(dir) {
+    const { source, name } = JSON.parse(read(localFile(root, dir + "/agent.source.json")));
+    if (typeof source !== "string") throw Error("invalid role source");
+    const key = "package:" + source;
+    if (/^agents\/[a-z][a-z0-9-]*$/.test(source)) return mounted(local(source, "agent"), name);
+    if (!cache.has(key)) cache.set(key, vendoredRole(root, source));
+    return mounted(cache.get(key), name);
+  }
+  function mounted(role, name) {
+    if (name === undefined) return role;
+    if (typeof name !== "string" || !name.trim() || /[\r\n]/.test(name)) throw Error("invalid mount name");
+    return { ...role, name };
+  }
+  function generated(output, data) {
+    const content = JSON.stringify(data, null, 2) + "\n";
+    const dest = join(root, output);
+    const stat = lstatSync(dest, { throwIfNoEntry: false });
+    if (stat && !stat.isFile()) throw Error("invalid output " + output);
+    if (!stat || read(dest) !== content) {
+      if (!write) throw Error("run agent-standards definitions --write and commit " + output);
+      outputs.push([dest, content]);
+    }
+  }
+  function inspect(dir, kind, messageSamples = false) {
     const path = dir + "/" + kind + ".md";
     const source = join(root, path);
+    const ref = join(root, dir, "agent.source.json");
+    const linked = kind === "agent" && existsSync(ref);
     if (kind === "agent" && legacy.delete(dir)) {
-      if (existsSync(source)) errors.push("Remove migrated " + dir + " from legacy-agents.json");
+      if (linked || existsSync(source)) errors.push("Remove migrated " + dir + " from legacy-agents.json");
       else warn("Legacy role: migrate " + path + " and remove its exception");
       return;
     }
     try {
-      if (!existsSync(source) || !lstatSync(source).isFile()) throw Error("missing definition");
-      const data = parseDefinition(read(source), kind);
-      for (const [, ref] of data.instructions.matchAll(/\]\((references\/[^)#\s]+)/g)) {
-        const target = resolve(root, dir, ref);
-        if (!target.startsWith(resolve(root, dir, "references") + sep) ||
-            !existsSync(target) || !lstatSync(target).isFile()) throw Error("invalid reference " + ref);
-      }
+      if (linked && (existsSync(source) || existsSync(join(root, dir, workedCases)) || !dir.includes("/subagents/")))
+        throw Error("only a specialist without its own agent.md may reference another role");
+      if (!linked && (!existsSync(source) || !lstatSync(source).isFile())) throw Error("missing definition");
+      const data = linked ? shared(dir) : local(dir, kind);
       if (kind === "agent") roles.set(dir, data);
       else data.members = directory(data.members, roles);
-      const output = dir + "/" + kind + ".generated.json";
-      const content = JSON.stringify(data, null, 2) + "\n";
-      const dest = join(root, output);
-      if (existsSync(dest) && !lstatSync(dest).isFile()) throw Error("invalid output " + output);
-      if (!existsSync(dest) || read(dest) !== content) {
-        if (!write) throw Error("run agent-standards definitions --write and commit " + output);
-        outputs.push([dest, content]);
+      generated(dir + "/" + kind + ".generated.json", data);
+      if (messageSamples) {
+        const samples = dir + "/examples";
+        if (!lstatSync(join(root, samples), { throwIfNoEntry: false })?.isDirectory())
+          throw Error("expected examples directory");
+        generated(samples + "/input.json", { message: data.cases[0].input });
+        generated(samples + "/contrast.json", { message: data.cases[1].input });
       }
     } catch (error) {
       errors.push(path + ": " + error.message);
     }
   }
   for (const dir of children(root, "agents")) {
-    inspect(dir, "agent");
     const manifest = join(root, dir, "package.json");
-    const source = existsSync(manifest) ? JSON.parse(read(manifest)).eve?.extension?.source : null;
+    const pkg = existsSync(manifest) ? JSON.parse(read(localFile(root, dir + "/package.json"))) : {};
+    inspect(dir, "agent", pkg.agentSamples === "message");
+    const source = pkg.eve?.extension?.source;
     const folders = new Set(["agent", "standalone"]);
     if (source) {
       const absolute = resolve(root, dir, source);

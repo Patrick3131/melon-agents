@@ -7,8 +7,10 @@ export type Query = (statement: string, args?: (string | number)[]) => Promise<R
 type Session = Pick<HookContext["session"], "id" | "auth" | "parent">;
 type Scope = { run: string; owner?: string } | {
   audience: string; author: string; writable: boolean;
+  /** Stable identity of a stored assignment verified by access() on every call. */
+  binding?: string;
 };
-export type Access = (session: Session) => Scope | null | Promise<Scope | null>;
+export type Access = (session: Session, role?: string, query?: Query) => Scope | null | Promise<Scope | null>;
 export type WorkspaceFiles = {
   initialize(defaults: Record<string, string>): Promise<void>;
   read(path: string): Promise<{body: string; revision: string}>;
@@ -17,21 +19,25 @@ export type WorkspaceFiles = {
 
 export type KnowledgeCaller =
   | { kind: "dashboard"; mode: "local" | "private" }
-  | { kind: "agent"; session: Session; author: string; audience: string };
+  | { kind: "agent"; session: Session; author: string; audience: string; role?: string; query?: Query };
 
 export type KnowledgeSource = {
   collection?: WorkspaceResource["collection"];
-  /** Optional dashboard restriction for a single protected document. */
-  document?: { file: string; maxLength: number };
+  /** Single role note. Sandbox reads only, updates use the document revision. */
+  lesson?: true;
+  /** Limit writes to a revision-checked document. Agent editing also requires an explicit role. */
+  document?: { file: string; maxLength: number; inExplorer?: boolean; writerRoles?: readonly string[] };
   id: string;
   label: string;
   audience?: string;
   access(caller: KnowledgeCaller): "read" | "write" | null;
   // Resolve only after authorization. Snapshots can never accept local edits.
-  open(): KnowledgeStorage | Promise<KnowledgeStorage>;
+  open(caller?: KnowledgeCaller): KnowledgeStorage | Promise<KnowledgeStorage>;
 };
 type KnowledgeStorage =
   | { kind: "local"; root: string }
+  /** Authorize at open. Load a single named file only when explicitly requested. */
+  | { kind: "on-demand"; paths: readonly string[]; scope: string; read(path: string): Promise<string> }
   | { kind: "snapshot"; root: string; revision: string; syncedAt: string; stale?: boolean };
 
 export type ResolveConversation = (agent: string, session: string) =>
@@ -54,11 +60,12 @@ function publicCollection(collection: WorkspaceResource["collection"]) {
 /** Project grants without opening a mount. Recheck effective writability when opening it. */
 export function workspaceFolders(entry: Installation, mode: "local" | "private" = "local"): WorkspaceResource[] {
   return entry.sharedWorkspace?.knowledge?.flatMap(source => {
-    if (source.document) return [];
+    if (source.document && !source.document.inExplorer) return [];
     const grant = source.access({ kind: "dashboard", mode });
     if (grant !== "read" && grant !== "write") return [];
     return [{
       id: "folder-" + source.id, folder: source.id, name: source.label,
+      ...(source.document && { singleFile: source.document.file }),
       audience: source.audience ?? entry.sharedWorkspace!.label,
       actions: grant === "read" ? "Read only" : "Can edit local files", storage: "Files",
       collection: publicCollection(source.collection) ?? { id: "files", name: "Files" },
@@ -123,8 +130,12 @@ export type Installation = {
   conversations?: {
     toolLabels?: Record<string, string>;
     dashboardChat?: boolean;
+    /** Server-selected local context. Restore only persisted scope on continuation. Null refuses access. */
+    dashboardContext?(signal: AbortSignal, prior?: { id: string; query: Query }): Promise<Record<string, string> | null>;
     /** Recheck private session access before exposing even a title or a no-tool continuation. */
     authorizeSession?(sessionId: string, query: Query, signal: AbortSignal): Promise<boolean>;
+    /** Checked on creation and dispatch of jobs that request an existing chat. */
+    canContinueSchedule?(sessionId: string, query: Query, signal: AbortSignal): Promise<boolean>;
     ownerSchedules?: boolean;
     dashboardSession?(conversation: string): Promise<string | undefined>;
     /** Extra channel hooks. Dashboard chat and delegated conversations are handled by the host. */

@@ -71,8 +71,13 @@ export async function acceptWake(request: Request, attach: (id: string) => Sessi
     const [prior] = conversation ? await sql(
       "SELECT session_id FROM melon_channel_sessions WHERE id=$1 AND agent=$2 AND address='dashboard'", [conversation, agent],
     ) : [];
-    if (conversation && (!prior || (entry.conversations.authorizeSession &&
-        !await entry.conversations.authorizeSession(String(prior.session_id), sql, request.signal)))) return deny();
+    if (conversation) {
+      const { authorizeSession, canContinueSchedule } = entry.conversations;
+      const id = prior?.session_id;
+      if (typeof id !== "string" ||
+          (canContinueSchedule && !await canContinueSchedule(id, sql, request.signal)) ||
+          (authorizeSession && !await authorizeSession(id, sql, request.signal))) return deny();
+    }
     const target = prior ? attach(String(prior.session_id)) : from("dashboard/" + mount + "/workspace-" + occurrence);
     const receipt = await target.send(task, {
       turnPolicy: "queue", idempotencyKey: "workspace/" + occurrence,
@@ -103,6 +108,8 @@ export async function acceptWake(request: Request, attach: (id: string) => Sessi
     [agent, occurrence, conversation]);
   if (previous) return Response.json({ deliveryId: previous.delivery });
   const id = String(row.session_id);
+  if (channel.canContinueSchedule && !await channel.canContinueSchedule(id, sql, request.signal))
+    return skip("access");
   try {
     const snapshot = await readSession(id, AbortSignal.timeout(10000));
     if (!snapshot) return skip("expired");

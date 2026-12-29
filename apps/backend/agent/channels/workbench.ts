@@ -101,7 +101,7 @@ export default defineChannel({
         agent.providerTools?.(signal),
         access === "local" ? entry.connections?.(signal) : undefined,
       ]);
-      const definition = catalogEntry(await publicDefinition(agent), entry, access === "private" ? access : !!access, installations);
+      const definition = catalogEntry(await publicDefinition(entry), entry, access === "private" ? access : !!access, installations);
       return json({
         tools: [...(connections?.tools ?? []), ...(definition.capabilities ?? []), ...(providers?.tools ?? []).map(tool => ({
           ...tool, name: mountedName(agent.eve?.mount, tool.name),

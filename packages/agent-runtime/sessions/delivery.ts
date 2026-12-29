@@ -4,7 +4,7 @@ import {
   type ClientSessionState,
 } from "eve/client";
 import { delivery, emptySessionView, foldEvents, reply } from "eve/events";
-import { z } from "zod";
+import type { z } from "zod";
 
 export { eveOrigin } from "./config";
 
@@ -34,31 +34,13 @@ export function watchRun(active: (() => Promise<boolean>) | undefined, interval:
   };
 }
 
-// Use Eve’s HTTP channel for keyed submission and its stream and selectors
-// for observation. Never retry by dispatching an unkeyed turn.
+// Session creation and turn delivery have separate retry keys in Eve.
 export function runSession(origin: string, bearer: string) {
   const client = new Client({ baseUrl: origin, auth: { bearer } });
-  async function submit(suffix: string, payload: object, signal?: AbortSignal) {
-    const response = await fetch(origin + "/eve/v1/session" + suffix, {
-      method: "POST",
-      redirect: "error",
-      signal,
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + bearer,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok)
-      throw Error("Eve rejected session request (" + response.status + ")");
-    return response.json();
-  }
   return {
     async create(operationId: string) {
-      const { sessionId, inbox } = z
-        .object({ sessionId: z.string(), inbox: z.string().optional() })
-        .parse(await submit("", { operationId }));
-      return client.sessions.attach(sessionId, { inbox }).state;
+      const { session } = await client.sessions.create({ operationId });
+      return session.state;
     },
     attach(state: ClientSessionState) {
       return client.sessions.attach(state.sessionId, state);
@@ -72,30 +54,20 @@ export function runSession(origin: string, bearer: string) {
       accepted?: string,
       record?: (deliveryId: string, turnId?: string) => Promise<void>,
     ) {
-      const outputSchema = z.toJSONSchema(schema, { target: "draft-7" });
-      delete outputSchema.$schema;
-      const receipt = accepted
-        ? { deliveryId: accepted }
-        : z.object({ deliveryId: z.string() }).parse(
-            await submit(
-              "/" + encodeURIComponent(session.id),
-              {
-                message,
-                idempotencyKey,
-                outputSchema,
-              },
-              signal,
-            ),
-          );
-      if (!accepted) await record?.(receipt.deliveryId);
+      const deliveryId = accepted ?? (await session.send(message, {
+        idempotencyKey, outputSchema: schema, signal,
+      })).deliveryId;
+      if (!accepted) await record?.(deliveryId);
+      // A report may refer to a specialist from a previous turn. Read the
+      // complete session even when resuming an already accepted delivery.
       let view = emptySessionView();
       let observed: string | undefined;
       for await (const event of session.stream({ signal })) {
         view = foldEvents(view, [event]);
-        const call = delivery(view, receipt.deliveryId);
+        const call = delivery(view, deliveryId);
         if (call?.turnId && !observed) {
           observed = call.turnId;
-          await record?.(receipt.deliveryId, observed);
+          await record?.(deliveryId, observed);
         }
         if (call?.status !== "settled") continue;
         if (call.outcome !== "handled" || !call.turnId)

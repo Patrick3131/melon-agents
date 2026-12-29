@@ -1,5 +1,6 @@
 "use client";
 
+import { alphabetical } from "../../lib/alphabetical";
 import type { AgentRole, Definition, ToolCatalog, WorkspaceResource } from "@melon/agent-contract";
 import {
   Braces, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Folder, Info, MessageSquarePlus,
@@ -96,15 +97,19 @@ function Tools({ def, role, catalog, ...reader }: Member & InspectorProps & { ca
   const tools = [...registered, ...live];
   const label = actionLabels(tools, def.roles);
   const mcp = usesDashboardActions(def, role) && !def.catalogNotice;
-  const entries = tools.map(tool => {
+  const entries = tools.sort((a,b) => alphabetical(label(a), label(b))).map(tool => {
     const key = toolKey(tool);
+    const delegation = def.roles?.find(r => r.kind === "delegate" && key.endsWith("__" + r.id));
+    const shared = def.roles?.filter(r => r.id !== role?.id && tool.roleIds?.includes(r.id));
     const related = behaviorsForTool(def, key, role?.id);
     return {
       id: key,
       name: label(tool),
-      group: tool.service ? tool.service + " · Connected actions" : "Registered tools",
-      keywords: [tool.name, tool.description, tool.condition, tool.service && "MCP"].join(" "),
+      group: tool.deferred ? "Deferred tools" : tool.service ? tool.service + " · Connected actions" : delegation ? "Delegate to a specialist" : "Direct tools",
+      keywords: [tool.deferred ? "deferred" : "direct", tool.name, tool.description, tool.condition, tool.service && "MCP"].join(" "),
       content: <div className={styles.toolDetail}>
+        {!!shared?.length && <p>Also available to {shared.map(r => r.kind === "lead" ? "Coordinator" : r.name).join(", ")}</p>}
+        {tool.deferred && <p>Discover with Search before calling this tool.</p>}
         <Markdown text={tool.description} />
         {tool.conditional && <p className={styles.callout}>{tool.condition ?? "Availability depends on the caller and session."}</p>}
         {tool.limitations && <p className={styles.callout}>{tool.limitations}</p>}

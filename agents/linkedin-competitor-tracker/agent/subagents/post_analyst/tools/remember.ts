@@ -11,5 +11,4 @@ const remember = defineTool({
   },
 });
 
-// Returning a named map preserves the extension prefix for subagent tools.
 export default defineDynamic(({ session }) => analystAccess(session) ? { remember } : null);
