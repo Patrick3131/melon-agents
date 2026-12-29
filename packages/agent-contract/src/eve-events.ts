@@ -2,7 +2,7 @@ import { failureOutput } from "./tool-previews";
 import { agentCallActivity } from "eve/client";
 
 import { inspectionText, referenceNotice, safeText } from "./inspection-content";
-import type { Assignment } from "./inspection";
+import type { Assignment } from "./inspection.ts";
 
 import { calls, deliveries, parts, reply, type CallObservation, activeTurn, activity, failure, runs, session, turns, usage, type SessionView } from "eve/events";
 import { inspectFailure, sessionMetrics } from "./inspection";

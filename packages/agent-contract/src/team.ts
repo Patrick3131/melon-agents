@@ -58,8 +58,12 @@ export function roleContext(role: RoleDocument, team?: TeamDocument, options: { 
       role.instructions.replaceAll(/\]\(references\/good\.md(?=[#)])/g, "](good.md"),
   };
   if (role.good) files["good.md"] = role.good;
+  // Keep the emitted declaration independent of the optional team parameter.
+  const catalog: Pick<Definition, "groups" | "teamGuides"> = team
+    ? { groups: [team.name], teamGuides: { [team.name]: team.instructions } }
+    : {};
   return {
-    catalog: team ? { groups: [team.name], teamGuides: { [team.name]: team.instructions } } : {},
+    catalog,
     systemInstructions: sections.filter(Boolean).join("\n\n"),
     files,
   };

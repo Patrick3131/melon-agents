@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, renameSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -44,7 +44,8 @@ export function verifyAgent(name) {
     );
     execFileSync(
       "tsc",
-      ["--noEmit", "--esModuleInterop", "--module", "NodeNext", "--strict", "--target", "ES2023", check],
+      ["--noEmit", "--esModuleInterop", "--module", "NodeNext", "--strict", "--target", "ES2023", check,
+        ...globSync("contract/*.d.ts", { cwd: installed }).map(file => join(installed, file))],
       { cwd: dir, stdio: "inherit" },
     );
     execFileSync("node", [check], { cwd: dir, stdio: "inherit" });
