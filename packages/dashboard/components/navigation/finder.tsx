@@ -1,13 +1,13 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useQueries } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import type { Definition } from "@melon/agent-contract";
 import { BookOpen, Bot, ChevronRight, FileText, Folder, MessagesSquare, Search, Table2, Users, Workflow, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { agentLabels, canChat, destinationLink, destinationTeam, directory, directoryMembers, findDestinations, type Destination, type PinKind } from "../../lib/directory";
-import { folderListing } from "../../lib/collections";
+import { api } from "../../lib/api";
 import { chatTitle, recentChats } from "../../lib/chat-navigation";
-import { scopedPath, teamLink, teamNames, teamResources } from "../../lib/teams";
+import { scopedPath, teamLink, teamNames } from "../../lib/teams";
 import { useActivityPage } from "../runs/use-activity-page";
 import { Pin } from "./team-controls";
 import s from "./navigation.module.css";
@@ -56,12 +56,21 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
   const enabled = delayed.length >= 2 && input === delayed;
   const { rows, page } = useActivityPage(members.map(a => a.id),
     {type:"chats",team,agent:"",q:delayed,status:""},enabled);
-  const folders = enabled ? teamResources(members).filter(v=>v.resource.folder) : [];
-  const listings = useQueries({ queries: folders.map(({agent,resource})=>({
-    queryKey:["search-files",agent,resource.folder,delayed],
-    queryFn:({signal}:{signal:AbortSignal})=>folderListing(agent,resource.folder!,delayed,0,signal),
-    retry:false, gcTime:0,
-  })) });
+  type SearchPage = {
+    files: { agent: string; view: string; path: string; label: string }[];
+    next?: number;
+    unavailable: string[];
+  };
+  const listings = useInfiniteQuery({
+    queryKey: ["search-files", members.map(m => m.id), team, delayed],
+    enabled: enabled && !!members.length,
+    initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) => api<SearchPage>(
+      "workspaces/" + encodeURIComponent(members[0].id) + "?" +
+      new URLSearchParams({ team, search: delayed, offset: String(pageParam) }), { signal, redirect: "error" }),
+    getNextPageParam: last => last.next,
+    retry: false, gcTime: 0,
+  });
   const labels = agentLabels(members);
   const owner = (id: string) => team || members.find(a => a.id === id)?.groups?.[0] || "";
   const chats: Hit[] = !enabled ? [] : recentChats(rows,new Set(labels.keys())).map(row=>({
@@ -71,21 +80,17 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
   if (enabled && (page.hasNextPage || rows.length>chats.length)) chats.push({
     title:"See all matching chats",detail:delayed,icon:MessagesSquare,href:scopedPath("/activity",team,{type:"chats",q:delayed}),
   });
-  const files: Hit[] = listings.flatMap((list,i)=>{
-    const {agent,resource}=folders[i];
-    if (list.isError) return [];
-    return (list.data?.files ?? []).map(({path})=>({
-      icon:FileText,title:path,detail:"File · "+(resource.label || resource.name),
-      href:teamLink(owner(agent),"files",{agent,view:resource.id,file:path}),pin:"file" as const,
-    }));
-  });
-  const unavailable = listings.flatMap((list,i) => {
-    const {resource} = folders[i];
-    return list.isError ? [resource.label || resource.name] : [];
-  });
+  const pages = enabled ? listings.data?.pages ?? [] : [];
+  const files: Hit[] = pages.flatMap(list => list.files.map(({ agent, view, label, path }) => ({
+    icon: FileText, title: path, detail: "File · " + label,
+    href: teamLink(owner(agent), "files", { agent, view, file: path }), pin: "file" as const,
+  })));
+  const unavailable = [...new Set(pages.flatMap(p => p.unavailable))];
+  if (enabled && listings.isError) unavailable.push("Files");
   if (enabled && page.isError) unavailable.unshift("Chats");
   return { hits:[...chats,...files],
-    loading:input.length>=2 && (!enabled||page.isPending||listings.some(l=>l.isPending)),
+    more: enabled && listings.hasNextPage ? () => void listings.fetchNextPage() : undefined,
+    loading:input.length>=2 && (!enabled||page.isPending||listings.isFetching),
     unavailable:unavailable.join(", ") };
 }
 
@@ -189,6 +194,7 @@ export function Finder({ mode, items, agents, activeTeam, close, opener }: {
               <span>{query.trim() ? "No matches" : "No available agents"}{team ? " in " + team : ""}.{query.trim() && " Try a name or fewer words."}</span>
               {team && <button className={s.widen} onClick={()=>{filter("");reset();input.current?.focus();}}>Search all agents</button>}
             </li>}
+          {work.more && !work.loading && <li><button className={s.widen} onClick={work.more}>More files</button></li>}
           {work.unavailable && <li className={s.empty}>Couldn’t search {work.unavailable}.</li>}
         </ul>
       </Dialog.Content>

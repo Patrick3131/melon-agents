@@ -27,9 +27,13 @@ export default async function workspace(
     return res.status(403).json({ error: "Workspace access denied" });
   const url = new URL("/api/workspaces/" + agent, backendOrigin);
   url.search = new URL(req.url!, "http://localhost").search;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (req.method === "GET") res.once("close", cancel);
   try {
     const response = await fetch(url, {
       method: req.method,
+      signal: controller.signal,
       redirect: "error",
       cache: "no-store",
       headers: {
@@ -42,6 +46,8 @@ export default async function workspace(
     });
     res.status(response.status).json(await response.json());
   } catch {
-    res.status(503).json({ error: "Workspace unavailable" });
+    if (!res.destroyed) res.status(503).json({ error: "Workspace unavailable" });
+  } finally {
+    res.off("close", cancel);
   }
 }

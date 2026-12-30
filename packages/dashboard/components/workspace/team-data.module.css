@@ -91,3 +91,9 @@
   .title { gap: 6px; }
 }
 .agents { padding-left: 12px; }
+
+.views { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
+.views a { display: inline-flex; align-items: center; min-height: 32px; border-radius: var(--control-radius); padding: 4px 10px; font-size: 13px; }
+.views a:hover { background: var(--soft); }
+.views a[aria-current] { color: var(--accent); background: var(--tint); font-weight: 600; }
+@media (pointer: coarse) { .views a { min-height: 44px; } }

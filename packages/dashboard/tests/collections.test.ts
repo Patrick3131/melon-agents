@@ -2,7 +2,7 @@ import { workspaceFileHref } from "../lib/teams";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
-import { collectionGroups, collectionLink, revealFolder, selectedResource } from "../lib/collections";
+import { collectionGroups, collectionLink, revealFolder, selectedResource, tableGroups } from "../lib/collections";
 import { resultPage, resultTable } from "@melon/agent-contract";
 import { workspaceSelection } from "../components/workspace/workspace-selection";
 import { resultsCsv } from "../lib/results-csv";
@@ -140,4 +140,17 @@ test("shared findings resolve the contributor's document and reveal its full pat
   assert.equal(workspaceFileHref("", members, undefined, "documents/" + file), undefined);
   assert.equal(workspaceFileHref("", members, "research", "documents/../draft.md"), undefined);
   assert.equal(workspaceFileHref("", members, "research", "knowledge/other/draft.md"), undefined);
+});
+
+test("one table entry retains separate report links and only groups registered views", () => {
+  const collection = { id: "reports", name: "Sales reports", shared: true };
+  const campaign = { ...view, id: "pipeline", label: "Campaign performance", collection };
+  const funnel = { ...view, id: "funnel", label: "Application funnel", collection };
+  const members = [agent("lead", campaign, funnel, view), agent("peer", campaign)];
+  const groups = tableGroups(members);
+  assert.deepEqual(groups.map(g => g.name), ["Sales reports", "Clips"]);
+  assert.deepEqual(groups[0].views.map(v => v.resource.id), ["pipeline", "funnel"]);
+  assert.equal(selectedResource(members, false, "lead", "funnel")?.resource, funnel);
+  assert.equal(selectedResource(members, false, "peer", "funnel"), undefined);
+  assert.equal(tableGroups([agent("solo", campaign)])[0].name, campaign.label);
 });

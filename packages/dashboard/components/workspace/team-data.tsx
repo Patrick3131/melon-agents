@@ -9,7 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { alphabetical } from "../../lib/alphabetical";
 import { api } from "../../lib/api";
-import { revealFolder } from "../../lib/collections";
+import { revealFolder, tableGroups } from "../../lib/collections";
 import { teamLink, teamMarkdown } from "../../lib/teams";
 import { explorerLayout, workspaceSelection, type WorkspaceScope } from "./workspace-selection";
 import { ChatResults } from "../chat/chat-results";
@@ -61,6 +61,8 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const [narrow, resize] = useState(() => typeof window !== "undefined" && matchMedia("(max-width: 930px)").matches);
   const showingIndex = narrow && landing;
   const current = !showingIndex && active ? link(active) : undefined;
+  const tables = tableGroups(members).sort((a,b) => alphabetical(a.name,b.name));
+  const selectedTable = tables.find(group => group.views.some(view => link(view) === current));
   const { roots, children } = explorerLayout(members, folders);
   const agents = roots.filter(e => e.resource.folder === "instructions");
   const selected = roots.find(e => link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
@@ -162,10 +164,13 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     {entries.map(item => item.node)}
     {!folders.length && <p>No folders</p>}
     <h3>Tables</h3>
-    {sheets.sort((a,b) => alphabetical(label(a.resource), label(b.resource))).map(entry => <Link key={link(entry)} prefetch={false} href={link(entry)}
-      aria-current={current === link(entry) ? "page" : undefined}>
-      <Table2 size={15} aria-hidden />{resourceName(entry)}
-    </Link>)}
+    {tables.map(group => {
+      const entry = group.views.find(view => link(view) === current) ?? group.views[0];
+      return <Link key={group.id} prefetch={false} href={link(entry)}
+        aria-current={selectedTable === group ? "page" : undefined}>
+        <Table2 size={15} aria-hidden /><span>{group.name}</span>
+      </Link>;
+    })}
     {!sheets.length && <p>No tables</p>}
   </nav>;
 
@@ -186,13 +191,17 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       {!resource.singleFile && <header>
         <div className={s.title}>
           <Icon size={17} aria-hidden />
-          <h2>{label(resource)}</h2>
+          <h2>{selectedTable?.name ?? label(resource)}</h2>
           {!resource.folder && <Pin href={href} label={label(resource)} kind="table" />}
         </div>
         <div className={s.access}>
           <Users size={14} aria-hidden />
           <span>{resource.audience} · {resource.actions}</span>
         </div>
+        {selectedTable && selectedTable.views.length > 1 && <nav className={s.views} aria-label={selectedTable.name + " views"}>
+          {selectedTable.views.map(view => <Link key={link(view)} href={link(view)} prefetch={false}
+            aria-current={link(view) === current ? "page" : undefined}>{label(view.resource)}</Link>)}
+        </nav>}
       </header>}
       {resource.folder ?
         <div className={s.files} data-workspace="">

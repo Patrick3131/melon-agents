@@ -1,3 +1,4 @@
+import { searchWorkspace } from "./search";
 import { explorerInstallation } from "./explorer";
 import { workspaceResources } from "@melon/agent-runtime/host";
 import { collections, readProjection } from "./knowledge";
@@ -31,6 +32,10 @@ export async function workspaceRequest(request: Request, agent: string) {
     const entry = installations.find(
       ({ agent: installed }) => installed.definition.id === agent,
     );
+    if (params.has("search")) {
+      if (!entry || write) throw new DocumentError(400);
+      return json(await searchWorkspace(request, installations, mode));
+    }
     const id = params.get("view");
     const source = id?.startsWith("knowledge/") ? id.slice(10) : undefined;
     const folder = !id ? params.get("folder") : source;

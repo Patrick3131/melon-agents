@@ -466,3 +466,42 @@ test("operator explorer discovers existing working documents without changing ag
   writeFileSync(join(root, "research", "2027", "new.md"), "");
   await assert.rejects(store.children("research/2027", page.cursor), { status: 409 });
 });
+
+test("workspace search pages authorized files, isolates teams and reports offline sources", async () => {
+  const { directoryFor } = await import("../../apps/backend/src/workspace/documents");
+  const { searchWorkspace } = await import("../../apps/backend/src/workspace/search");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const origin = "http://localhost:3211";
+  process.env.MELON_WORKBENCH = "local";
+  const entries = ["first", "second"].map(agent => {
+    const root = directoryFor({ agent, audience: "search" });
+    mkdirSync(root, { recursive: true });
+    for (let i = 0; i < 104; i++) writeFileSync(join(root, i + ".md"), "search evidence");
+    writeFileSync(join(root, "large.csv"), Buffer.alloc(1024 * 1024 + 1));
+    return {
+      agent: { definition: { id: agent, name: agent, groups: [agent] } },
+      sharedWorkspace: {
+        id: "shared", audience: "search", label: "Workspace",
+        knowledge: [
+          { id: "missing", label: "Unavailable", access: () => "read", open: () => { throw Error("offline"); } },
+          { id: "denied", label: "Denied", access: () => null, open: () => { throw Error("denied"); } },
+        ],
+      },
+    } as unknown as import("@melon/agent-runtime/host").Installation;
+  });
+  const search = (query: string, signal?: AbortSignal) =>
+    searchWorkspace(new Request(origin + "/api/workspaces/first?" + query, {
+      signal, headers: { origin, "x-melon-workbench": "dashboard" },
+    }), entries, "local");
+  const first = await search("team=first&search=evidence");
+  assert.deepEqual(first.unavailable, ["Unavailable"]);
+  assert.equal(first.next, 100);
+  const last = await search("team=first&search=evidence&offset=" + first.next);
+  assert.equal(last.next, undefined);
+  const files = [...first.files, ...last.files];
+  assert.equal(new Set(files.map(item => item.path)).size, 104);
+  assert.ok(files.every(item => item.agent === "first" && item.view === "folder-working_documents"));
+  assert.equal((await search("search=large.csv")).files.length, 2);
+  assert.deepEqual((await search("team=other&search=evidence")).files, []);
+  await assert.rejects(search("search=large", AbortSignal.abort()), { name: "AbortError" });
+});

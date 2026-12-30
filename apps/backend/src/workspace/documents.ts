@@ -166,7 +166,7 @@ export function documents(authorize: Authorize) {
         readFile(fs, parse(documentPath, path)),
       );
     },
-    async list(options: { only?: string; query?: string; offset?: number } = {}, summary?: (count: number, bytes: number) => void) {
+    async list(options: { only?: string; query?: string; offset?: number } = {}, summary?: (count: number, bytes: number) => void, signal?: AbortSignal) {
       return withDocuments(await access(), async (fs) => {
         const { query, offset, only } = parse(
           z.strictObject({
@@ -183,16 +183,19 @@ export function documents(authorize: Authorize) {
         while (dirs.length) {
           const dir = dirs.pop()!;
           for (const name of await fs.readdir(dir || "/")) {
+            signal?.throwIfAborted();
             const path = dir + name;
             if (!documentPath.safeParse(path).success) continue;
             const stat = await fs.lstat(path);
             if (stat.isSymbolicLink) continue;
             if (only && path !== only && !only.startsWith(path + "/")) continue;
             if (stat.isDirectory) dirs.push(path + "/");
-            if (!stat.isFile || stat.size > limit) continue;
+            if (!stat.isFile || (stat.size > limit && !needle)) continue;
             if (!path.toLowerCase().includes(needle)) {
-              const body = await fs.readFile(path);
-              if (!body.toLowerCase().includes(needle)) continue;
+              if (stat.size > limit) continue;
+              const bytes = await fs.readFileBuffer(path);
+              if (!isUtf8(bytes) || bytes.includes(0) ||
+                !Buffer.from(bytes).toString("utf8").toLowerCase().includes(needle)) continue;
             }
             bytes += stat.size;
             files.push({ path });

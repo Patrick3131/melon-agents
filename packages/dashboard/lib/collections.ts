@@ -45,6 +45,17 @@ export function collectionGroups(agents: Definition[]) {
   return [...groups.values()];
 }
 
+// Keep each report's canonical URL, reader and pin while presenting a single
+// collection in the workspace sidebar. File mounts have their own hierarchy.
+export function tableGroups(members: Definition[]) {
+  return collectionGroups(members).flatMap(group => {
+    const views = group.views.filter(entry => !entry.resource.folder);
+    const first = views[0]?.resource;
+    if (!first) return [];
+    return [{ id: group.id, views, name: views.length > 1 ? group.name : first.label ?? first.name }];
+  });
+}
+
 export function collectionLink(agents: Definition[], agent: string, resourceId: string, item?: string) {
   const resource = agents.find(a => a.id === agent)?.resources?.find(r => r.id === resourceId);
   if (!resource) return;
