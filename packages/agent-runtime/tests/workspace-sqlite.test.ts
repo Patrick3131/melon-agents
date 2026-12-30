@@ -83,7 +83,10 @@ test("downloads pin one revision across writes and include every matching row", 
   const rows = JSON.parse(await text((await db.download("ads", { ...query, format:"json" })).stream));
   assert.equal(rows.length, 250);
   assert.deepEqual(rows[249], { name: "=250", note: null });
-  const csv = await text((await db.download("ads", { ...query, format:"csv" })).stream);
+  const pending = await db.download("ads", { ...query, format:"csv" });
+  await run("write", { revision: result.revision, statements: [{ sql: "DELETE FROM advertisers WHERE id > 2" }] });
+  const csv = await text(pending.stream);
+  assert.equal(csv.trimEnd().split("\r\n").length, 251);
   assert.ok(csv.includes('"\'=250"'));
   await assert.rejects(db.download("ads", { ...query, revision, format:"csv" }), { status: 409 });
   assert.deepEqual((await readdir(dir)).sort(), ["ads.sqlite","history"]);
