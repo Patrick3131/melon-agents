@@ -13,7 +13,9 @@ export function explorerInstallation(entry: Installation): Installation {
   }
   const source: KnowledgeSource = {
     id: "working_documents",
-    label: entry.agent.definition.name + " documents",
+    ...(knowledge.some(k => k.id === "instructions")
+      ? { label:"workspace", explorer:{ parent:"instructions" } }
+      : { label:entry.agent.definition.name + " documents" }),
     audience: shared.label,
     access: caller => caller.kind === "dashboard" && caller.mode === "local" ? "write" : null,
     open: () => openLocalFolder(directoryFor({

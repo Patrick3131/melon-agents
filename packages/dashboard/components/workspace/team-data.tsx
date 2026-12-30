@@ -62,8 +62,6 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     queryFn: ({ signal }: { signal: AbortSignal }) => api<{ databases: string[] }>(endpoint(member.id), { signal }),
     staleTime: 15000, refetchInterval: 30000, retry: false,
   })) });
-  const databases = stores.flatMap((store,i) => store.isError ? [] :
-    (store.data?.databases ?? []).map(name => ({ name, member: owners[i] })));
   const attachments = members.flatMap(member => member.attachedDatabases?.map(item => ({
     ...item, member, name: "@" + item.id,
   })) ?? []);
@@ -87,10 +85,19 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     entry.resource.folder === item.folder && (entry.agent === item.member.id ||
       (entry.resource.collection?.shared && item.member.resources?.some(r =>
         r.folder === item.folder && r.collection?.shared && r.collection.id === entry.resource.collection?.id)));
-  const selected = roots.find(e => (attached && contains(e, attached)) || link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
+  const databases = stores.flatMap((store,i) => store.isError ? [] :
+    (store.data?.databases ?? []).map(name => {
+      const member = owners[i];
+      const [folder, ...parts] = name.split("/");
+      const parent = parts.length ? roots.find(e => !e.resource.singleFile && e.resource.folder === folder &&
+        members.some(m => m.id === e.agent && m.databaseScope === member.databaseScope)) : undefined;
+      return { name, member, parent, path: parts.join("/") + ".sqlite" };
+    }));
+  const managed = databases.find(d => d.name === database && d.member.databaseScope === owner?.databaseScope);
+  const selected = managed?.parent ?? roots.find(e => (attached && contains(e, attached)) || link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
   const parent = selected && !selected.resource.singleFile ? link(selected) : undefined;
   const nested = selected && children.get(selected)?.find(c => link(c.entry) === current);
-  const reveal = nested ? nested.path + (nested.entry.resource.singleFile ? "" : file ?? "") : file;
+  const reveal = managed?.parent ? managed.path : nested ? nested.path + (nested.entry.resource.singleFile ? "" : file ?? "") : file;
   const grouped = !!selected && agents.includes(selected);
 
   // Persist navigation only. Selections reveal their ancestors without closing other branches.
@@ -164,10 +171,16 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
         <Database size={15} aria-hidden /><span>{a.id}.sqlite</span>
       </Link>,
     }));
+    const localFiles = databases.filter(d => d.parent === entry).map(d => ({
+      path: d.path, node: <Link key={d.name} prefetch={false} title={d.path}
+        href={databaseLink(team,d.member.id,d.name)} aria-current={d === managed ? "page" : undefined}>
+        <Database size={15} aria-hidden /><span>{d.path.split("/").at(-1)}</span>
+      </Link>,
+    }));
     const labels = entry.resource.folder === "instructions" ?
       new Map(members.find(m => m.id === entry.agent)?.roles?.map(r => ["subagents/" + r.id + "/", r.name])) : undefined;
     return <TeamFolder key={link(entry)} agent={entry.agent} folder={entry.resource.folder!} team={folderProps(entry)}
-      mounts={[...(mounts ?? []), ...attachedFiles]} labels={labels}
+      mounts={[...(mounts ?? []), ...attachedFiles, ...localFiles]} labels={labels}
       branch={{ isOpen: path => expanded.has(prefix + path), toggle: path => toggle(prefix + path) }} />;
   }
   const agentName = (entry: typeof folders[number]) => members.find(m => m.id === entry.agent)?.name ?? entry.agent;
@@ -190,7 +203,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   }}>
     <h3>Files</h3>
     {entries.map(item => item.node)}
-    {databases.map(({ name, member }) => <Link key={"file-" + member.id + name} prefetch={false}
+    {databases.filter(d => !d.parent).map(({ name, member }) => <Link key={"file-" + member.id + name} prefetch={false}
       href={databaseLink(team, member.id, name)}>
       <Database size={15} aria-hidden /><span>{name}.sqlite</span>
     </Link>)}
@@ -207,10 +220,10 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
         <Table2 size={15} aria-hidden /><span>{group.name}</span>
       </Link>;
     })}
-    {databases.map(({ name, member }) => <Link key={"table-" + member.id + name} prefetch={false}
+    {databases.map(({ name, member }) => <Link title={name} key={"table-" + member.id + name} prefetch={false}
       aria-current={database === name && owner?.databaseScope === member.databaseScope ? "page" : undefined}
       href={databaseLink(team, member.id, name)}>
-      <Database size={15} aria-hidden /><span>{name}{owners.length > 1 && <small> · {member.name}</small>}</span>
+      <Database size={15} aria-hidden /><span>{name.split("/").at(-1)}{databases.some(d => d.name !== name && d.name.split("/").at(-1) === name.split("/").at(-1)) && <small> · {name.split("/").slice(0,-1).join("/")}</small>}{owners.length > 1 && <small> · {member.name}</small>}</span>
     </Link>)}
     {stores.map((store, i) => store.isError && <button key={owners[i].id}
       onClick={() => void store.refetch()}>Retry database list</button>)}

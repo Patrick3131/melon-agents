@@ -564,9 +564,11 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   });
   if (missing && reveal.data?.revealed) nodes.set(child, reveal.data.revealed);
   const refresh = () => void client.resetQueries({ queryKey: key });
-  if (pages.error || denied(reveal.error))
+  const virtual = directory && mounts.some(m => m.path.startsWith(prefix)) &&
+    (pages.error as {status?:number} | null)?.status === 404;
+  if ((pages.error && !virtual) || denied(reveal.error))
     return <p role="alert">Folder unavailable. <button onClick={refresh}>Retry</button></p>;
-  if (!first) return <LoaderCircle className={s.pending} size={15} role="status" aria-label="Opening folder" />;
+  if (!first && !virtual) return <LoaderCircle className={s.pending} size={15} role="status" aria-label="Opening folder" />;
   const files = [...nodes.values()].filter(item => !item.directory);
   const folders = new Set([...nodes.values()].filter(item => item.directory).map(item => item.path));
   const links: ReactNode[] = [];
@@ -581,9 +583,9 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   const Icon = pages.isFetching ? LoaderCircle : RefreshCw;
   return <div className={s.tree}>
     {!directory && <div className={s.actions}>
-      {first.view.writable && <Link prefetch={false} aria-label={"New file in " + first.view.label}
+      {first?.view.writable && <Link prefetch={false} aria-label={"New file in " + first?.view.label}
         href={team.href(undefined, true)} title="New file"><Plus size={15} /></Link>}
-      <button aria-label={"Refresh " + first.view.label} title="Refresh folder" onClick={() =>
+      <button aria-label={"Refresh " + first?.view.label} title="Refresh folder" onClick={() =>
         void client.invalidateQueries({ queryKey: ["folder-files", agent, folder] })}><Icon size={14} /></button>
     </div>}
     <div className={s.folder}>
@@ -600,7 +602,7 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
           <button type="button" aria-expanded={open} title={title(path)} onClick={() => branch.toggle(path + "/")}>
             <ChevronRight size={13} aria-hidden /><Glyph size={15} aria-hidden /><span>{title(path)}</span>
           </button>
-          {open && (nodes.has(path)
+          {open && (nodes.has(path) || mounts.some(m => m.path.startsWith(path + "/") && m.path !== path + "/")
             ? <Directory {...{ agent, folder, branch, team, mounts, labels }} directory={path} />
             : mounts.filter(m => m.path === path + "/").map(m => m.node))}
         </div>;

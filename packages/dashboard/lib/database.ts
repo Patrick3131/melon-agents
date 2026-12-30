@@ -70,7 +70,8 @@ export async function exportRows(agent: string, name: string, request: object, f
   const link = document.createElement("a");
   link.href = URL.createObjectURL(await response.blob());
   const label = table.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(0, 100);
-  link.download = (databaseName(name) === label ? label : databaseName(name) + "-" + label) + "." + format;
+  const filename = databaseName(name).split("/").at(-1);
+  link.download = (filename === label ? label : filename + "-" + label) + "." + format;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

@@ -17,6 +17,7 @@ export function databaseLink(team: string, agent: string, name: string, table?: 
 }
 export function DatabaseView({ table, ...source }: Source & { table?: string }) {
   const { team, agent, scope, name } = source;
+  const filename = databaseName(name).split("/").at(-1) + ".sqlite";
   const schema = useQuery({ queryKey: ["workspace-db", scope, agent, name, "schema"],
     queryFn: ({ signal }) => database<Schema>(agent, name, { action: "schema" }, signal), retry: false });
   const relations = schema.data?.objects.filter(o => o.type === "table" || o.type === "view") ?? [];
@@ -32,10 +33,10 @@ export function DatabaseView({ table, ...source }: Source & { table?: string }) 
       href={databaseLink(team, agent, name, o.name)}>{title(o)}{o.type === "view" && !source.tables && " · View"}</Link>;
   }
   return <section className={s.database}>
-    <header><Database size={18} aria-hidden /><h2>{source.label ?? databaseName(name) + ".sqlite"}</h2>
+    <header><Database size={18} aria-hidden /><h2 title={name}>{source.label ?? filename}</h2>
       {name.startsWith("@") ? <span>Read only</span> : <details className={s.backup}><summary>Database options</summary>
         <a href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
-          download={name + ".sqlite"}>Back up all tables (.sqlite)</a>
+          download={filename}>Back up all tables (.sqlite)</a>
       </details>}
       <button title="Refresh database" aria-label="Refresh database" disabled={schema.isFetching}
         onClick={() => void schema.refetch()}><RefreshCw size={15} /></button></header>
@@ -44,8 +45,8 @@ export function DatabaseView({ table, ...source }: Source & { table?: string }) 
         <nav aria-label="Tables and views">
           {tabs.map(link)}
           {tabs.length < relations.length && <>
-            <button type="button" className={s.all} popoverTarget={all}>
-              {selected && !tabs.includes(selected) ? title(selected) : "All tables"}<ChevronDown size={14} aria-hidden />
+            <button type="button" className={s.all} aria-label="All tables" title="All tables" popoverTarget={all}>
+              <span>{selected && !tabs.includes(selected) ? title(selected) : "All tables"}</span><ChevronDown size={14} aria-hidden />
             </button>
             <div className={s.columns} popover="auto" id={all}>{relations.map(link)}</div>
           </>}

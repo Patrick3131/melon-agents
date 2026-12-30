@@ -120,3 +120,20 @@ test("connected application data stays read only, hides internal fields and expo
   await assert.rejects(read("query", query), { status:409 });
   assert.equal(app.prepare("SELECT principal FROM decisions").get()?.principal, "internal");
 });
+
+test("investigation database paths round trip without creating raw files in document mounts", async t => {
+  const { db, dir } = await fixture(t);
+  const name = "research/Investigations/2027/01/ad-study/scores";
+  const result = await db.run({ name, action:"create", statements:[{sql:"CREATE TABLE scores (id INTEGER)"}] }, true);
+  assert.ok("revision" in result);
+  assert.deepEqual(await db.run({ action:"list" }, false),{databases:["ads",name]});
+  assert.ok(!(await readdir(dir)).includes("research"));
+  const file = await db.download(name);
+  assert.equal(file.filename,"scores.sqlite");
+  await (await import("node:stream/consumers")).buffer(file.stream);
+  for (const bad of ["research/../scores","research/notes!x/scores","/scores","research/notebook","research//scores"])
+    await assert.rejects(db.run({name:bad,action:"create"},true));
+  await db.run({action:"delete",name,revision:result.revision},true);
+  await db.run({action:"restore",name,revision:null,snapshot:result.revision},true);
+  assert.deepEqual(await db.run({ action:"list" }, false),{databases:["ads",name]});
+});

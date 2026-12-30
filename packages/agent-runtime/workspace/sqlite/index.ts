@@ -6,7 +6,11 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
 
-const name = z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/);
+// A logical workspace path is also the database ID. Encode it as one disk
+// component so placement never crosses into a document mount or follows a link.
+const name = z.string().max(220).regex(/^(?:[a-z][a-z0-9_-]{0,62}\/(?:[A-Za-z0-9_][A-Za-z0-9_ -]{0,95}\/)+)?[a-z][a-z0-9_-]{0,62}$/);
+const diskName = (id: string) => name.parse(id).replaceAll("/", "!");
+const downloadName = (id: string) => name.parse(id).split("/").at(-1)!;
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const statement = {
   sql: z.string().trim().min(1).max(65536),
@@ -101,8 +105,8 @@ async function serialized<T>(file: string, operation: () => Promise<T>) {
 }
 
 export function databases(directory: string, projection?: Projection) {
-  const fileFor = (id: string) => join(directory, name.parse(id) + ".sqlite");
-  const history = (id: string) => join(directory, "history", name.parse(id));
+  const fileFor = (id: string) => join(directory, diskName(id) + ".sqlite");
+  const history = (id: string) => join(directory, "history", diskName(id));
   async function snapshot<T>(id: string, read: (path: string, revision: string) => Promise<T>, signal?: AbortSignal) {
     const file = projection?.source ?? fileFor(id);
     const path = join(directory, randomUUID() + ".read");
@@ -128,7 +132,7 @@ export function databases(directory: string, projection?: Projection) {
     if (request.action === "list") {
       const entries = await readdir(directory, { withFileTypes: true });
       return { databases: entries.filter(e => e.isFile() && e.name.endsWith(".sqlite"))
-        .map(e => e.name.slice(0, -7)).filter(id => name.safeParse(id).success).sort() };
+        .map(e => e.name.slice(0, -7).replaceAll("!", "/")).filter(id => name.safeParse(id).success).sort() };
     }
     const id = request.name, file = fileFor(id);
     if (request.action === "history") {
@@ -196,7 +200,7 @@ export function databases(directory: string, projection?: Projection) {
         const handle = await open(query ? destination : path, "r");
         const size = (await handle.stat()).size;
         return { stream: handle.createReadStream({ signal }), size, revision: current,
-          filename: id + "." + (query?.format ?? "sqlite") };
+          filename: downloadName(id) + "." + (query?.format ?? "sqlite") };
       } finally { if (query) await rm(destination, { force: true }); }
     }, signal);
   }
