@@ -27,3 +27,29 @@ export function workspaceSelection({ team, members, tab }: WorkspaceScope, param
     : agent && view && validTarget ? selectedResource(members, tab === "files", agent, view) : undefined;
   return { key, resources, folders, sheets, file: file ?? active?.resource.singleFile, record, draft, creating, generated, landing, active };
 }
+
+type Entry = ReturnType<typeof teamResources>[number];
+
+// Only nest under a visible folder published by the same installation, including
+// a shared folder whose canonical reader may be a different team member.
+export function explorerLayout(members: Definition[], folders: Entry[]) {
+  const roots: Entry[] = [];
+  const children = new Map<Entry, { entry: Entry; path: string }[]>();
+  for (const entry of folders) {
+    const { explorer, singleFile, name } = entry.resource;
+    const owner = members.find(m => m.id === entry.agent);
+    const target = explorer && owner?.resources?.find(r => r.folder === explorer.parent);
+    const parent = target && folders.find(f => f.resource === target ||
+      (target.collection?.shared && f.resource.collection?.shared &&
+        target.collection.id === f.resource.collection.id && target.id === f.resource.id));
+    if (!parent || parent.resource.singleFile || parent.resource.explorer) {
+      roots.push(entry);
+      continue;
+    }
+    const path = (explorer?.directory ? explorer.directory + "/" : "") + (singleFile ?? name + "/");
+    const items = children.get(parent) ?? [];
+    items.push({ entry, path });
+    children.set(parent, items);
+  }
+  return { roots, children };
+}

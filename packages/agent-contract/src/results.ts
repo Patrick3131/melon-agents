@@ -8,6 +8,8 @@ export interface WorkspaceResource {
   folder?: string;
   /** Open the sole document directly in the workspace explorer. */
   singleFile?: string;
+  /** Display only. The original resource still controls reads and writes. */
+  explorer?: { parent: string; directory?: string };
   audience: string;
   actions: string;
   storage: string;

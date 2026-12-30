@@ -79,6 +79,7 @@ export function roleLessons(
     id: "lessons_" + role, label: name + " lessons", audience: name,
     collection: { id: "lessons", name: "Lessons" },
     lesson: true,
+    explorer: { parent: "instructions", directory: role === "coordinator" ? undefined : "subagents/" + role },
     document: { file: "lessons.md", maxLength: 2500, inExplorer: true, writerRoles: [role] },
     access: caller => (caller.kind === "dashboard" ? caller.mode === "local" : caller.role === role)
       && allow(caller) ? "write" : null,

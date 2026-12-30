@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -498,11 +498,13 @@ function PageButtons({ page, count, go }: { page: number; count: number; go: (pa
 
 // The explorer and the selected reader share the same authorised listing.
 // Only expanded folders and the selected file have active observers.
-export function TeamFolder({ agent, folder, team, branch }: {
+export function TeamFolder({ agent, folder, team, branch, mounts = [], labels }: {
   agent: string;
   folder: string;
   team: TeamFolderView;
   branch?: FolderExpansion;
+  mounts?: { path: string; node: ReactNode }[];
+  labels?: Map<string, string>;
 }) {
   const client = useQueryClient();
   const access = useQuery({
@@ -564,8 +566,9 @@ export function TeamFolder({ agent, folder, team, branch }: {
       </button>
     </div>
     {pages.error ? <p role="alert">Couldn’t load files. <button onClick={refresh}>Retry</button></p> :
-      !files ? <p role="status">Reading folder…</p> : !files.length ? <p>No files yet.</p> :
-      <FileTree files={files} searching={false} expanded={branch} renderFile={entry => (
+      !files ? <p role="status">Reading folder…</p> : !files.length && !mounts.length ? <p>No files yet.</p> :
+      <FileTree files={[...files, ...mounts]} searching={false} expanded={branch} labels={labels}
+        renderFile={entry => "node" in entry ? entry.node as ReactNode : (
         <Link key={entry.path} prefetch={false} href={team.href(entry.path)} aria-label={entry.path}
           aria-current={file === entry.path ? "page" : undefined}>
           <FileText size={14} aria-hidden /><span>{entry.path.split("/").pop()}</span>

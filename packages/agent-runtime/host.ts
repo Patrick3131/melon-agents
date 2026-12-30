@@ -22,6 +22,7 @@ export type KnowledgeCaller =
   | { kind: "agent"; session: Session; author: string; audience: string; role?: string; query?: Query };
 
 export type KnowledgeSource = {
+  explorer?: WorkspaceResource["explorer"];
   collection?: WorkspaceResource["collection"];
   /** Single role note. Sandbox reads only, updates use the document revision. */
   lesson?: true;
@@ -65,6 +66,7 @@ export function workspaceFolders(entry: Installation, mode: "local" | "private" 
     if (grant !== "read" && grant !== "write") return [];
     return [{
       id: "folder-" + source.id, folder: source.id, name: source.label,
+      ...(source.explorer && { explorer: source.explorer }),
       ...(source.document && { singleFile: source.document.file }),
       audience: source.audience ?? entry.sharedWorkspace!.label,
       actions: grant === "read" ? "Read only" : "Can edit local files", storage: "Files",

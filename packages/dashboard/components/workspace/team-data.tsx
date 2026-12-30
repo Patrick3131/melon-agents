@@ -6,12 +6,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, Table2, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { alphabetical } from "../../lib/alphabetical";
 import { api } from "../../lib/api";
 import { revealFolder } from "../../lib/collections";
 import { teamLink, teamMarkdown } from "../../lib/teams";
-import { workspaceSelection, type WorkspaceScope } from "./workspace-selection";
+import { explorerLayout, workspaceSelection, type WorkspaceScope } from "./workspace-selection";
 import { ChatResults } from "../chat/chat-results";
 import { Markdown } from "../markdown";
 import { IconAction } from "../ui/icon-action";
@@ -61,7 +61,13 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const [narrow, resize] = useState(() => typeof window !== "undefined" && matchMedia("(max-width: 930px)").matches);
   const showingIndex = narrow && landing;
   const current = !showingIndex && active ? link(active) : undefined;
-  const parent = active?.resource.folder && !active.resource.singleFile ? current : undefined;
+  const { roots, children } = explorerLayout(members, folders);
+  const agents = roots.filter(e => e.resource.folder === "instructions");
+  const selected = roots.find(e => link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
+  const parent = selected && !selected.resource.singleFile ? link(selected) : undefined;
+  const nested = selected && children.get(selected)?.find(c => link(c.entry) === current);
+  const reveal = nested ? nested.path + (nested.entry.resource.singleFile ? "" : file ?? "") : file;
+  const grouped = !!selected && agents.includes(selected);
 
   // Persist navigation only. Selections reveal their ancestors without closing other branches.
   const [expanded, expand] = useState<Set<string>>(() => {
@@ -69,8 +75,11 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     catch { return new Set(); }
   });
   useEffect(() => {
-    if (parent) expand(previous => revealFolder(previous, parent, file));
-  }, [parent, file]);
+    if (parent) expand(previous => {
+      const next = revealFolder(previous, parent, reveal);
+      return grouped ? revealFolder(next, "agents") : next;
+    });
+  }, [parent, reveal, grouped]);
   useEffect(() => {
     try { sessionStorage.setItem(key, JSON.stringify([...expanded])); }
     catch { /* Continue without restoring the tree on a later visit. */ }
@@ -103,34 +112,54 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     const duplicate = resources.some(v => v !== entry && label(v.resource) === title);
     return <span>{title}{duplicate && <small> · {members.find(m => m.id === entry.agent)?.name}</small>}</span>;
   }
+  function folderButton(id: string, title: ReactNode, contents: ReactNode) {
+    const open = expanded.has(id);
+    const Icon = open ? FolderOpen : Folder;
+    return <div key={id}>
+      <button type="button" className={s.folder} aria-expanded={open} onClick={() => toggle(id)}>
+        <ChevronRight size={13} aria-hidden /><Icon size={15} aria-hidden />{title}
+      </button>
+      {open && contents}
+    </div>;
+  }
+  function fileLink(entry: typeof folders[number], title: ReactNode) {
+    const id = link(entry);
+    return <Link key={id} prefetch={false} href={link(entry, entry.resource.singleFile)}
+      aria-current={current === id ? "page" : undefined}>
+      <FileText size={15} aria-hidden />{title}
+    </Link>;
+  }
+  function folderView(entry: typeof folders[number], prefix = link(entry) + "#"): ReactNode {
+    const mounts = children.get(entry)?.map(({ entry: child, path }) => ({
+      path, node: child.resource.singleFile ? fileLink(child, <span>{child.resource.singleFile}</span>)
+        : folderView(child, prefix + path),
+    }));
+    const labels = entry.resource.folder === "instructions" ?
+      new Map(members.find(m => m.id === entry.agent)?.roles?.map(r => ["subagents/" + r.id + "/", r.name])) : undefined;
+    return <TeamFolder key={link(entry)} agent={entry.agent} folder={entry.resource.folder!} team={folderProps(entry)}
+      mounts={mounts} labels={labels}
+      branch={{ isOpen: path => expanded.has(prefix + path), toggle: path => toggle(prefix + path) }} />;
+  }
+  const agentName = (entry: typeof folders[number]) => members.find(m => m.id === entry.agent)?.name ?? entry.agent;
   const entries = [
-    ...(team ? [{ name: "TEAM.md", folder: false, entry: null }] : []),
-    ...folders.map(entry => ({ name: label(entry.resource), folder: !entry.resource.singleFile, entry })),
+    ...(team ? [{ name: "TEAM.md", folder: false, node:
+      <Link key={rosterLink} prefetch={false} href={rosterLink} aria-current={generated ? "page" : undefined}>
+        <FileText size={15} aria-hidden /> <span>TEAM.md</span>
+      </Link> }] : []),
+    ...(agents.length ? [{ name: "Agents", folder: true, node: folderButton("agents", <span>Agents</span>,
+      <div className={s.agents}>{agents.sort((a,b) => alphabetical(agentName(a), agentName(b))).map(entry =>
+        folderButton(link(entry), <span>{agentName(entry)}</span>, folderView(entry)))}</div>) }] : []),
+    ...roots.filter(e => !agents.includes(e)).map(entry => ({
+      name: label(entry.resource), folder: !entry.resource.singleFile,
+      node: entry.resource.singleFile ? fileLink(entry, resourceName(entry))
+        : folderButton(link(entry), resourceName(entry), folderView(entry)),
+    })),
   ].sort((a, b) => Number(a.folder) - Number(b.folder) || alphabetical(a.name, b.name));
   const tree = <nav aria-label="Workspace explorer" className={s.tree} onClick={event => {
     if ((event.target as Element).closest("a")) show(false);
   }}>
     <h3>Files</h3>
-    {entries.map(({ entry }) => {
-      if (!entry) return <Link key={rosterLink} prefetch={false} href={rosterLink} aria-current={generated ? "page" : undefined}>
-        <FileText size={15} aria-hidden /> <span>TEAM.md</span>
-      </Link>;
-      const id = link(entry);
-      const { singleFile } = entry.resource;
-      if (singleFile) return <Link key={id} prefetch={false} href={link(entry, singleFile)}
-        aria-current={current === id ? "page" : undefined}>
-        <FileText size={15} aria-hidden />{resourceName(entry)}
-      </Link>;
-      const open = expanded.has(id);
-      const Icon = open ? FolderOpen : Folder;
-      return <div key={id}>
-        <button type="button" className={s.folder} aria-expanded={open} onClick={() => toggle(id)}>
-          <ChevronRight size={13} aria-hidden /><Icon size={15} aria-hidden />{resourceName(entry)}
-        </button>
-        {open && <TeamFolder agent={entry.agent} folder={entry.resource.folder!} team={folderProps(entry)}
-          branch={{ isOpen: path => expanded.has(id + "#" + path), toggle: path => toggle(id + "#" + path) }} />}
-      </div>;
-    })}
+    {entries.map(item => item.node)}
     {!folders.length && <p>No folders</p>}
     <h3>Tables</h3>
     {sheets.sort((a,b) => alphabetical(label(a.resource), label(b.resource))).map(entry => <Link key={link(entry)} prefetch={false} href={link(entry)}

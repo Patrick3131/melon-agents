@@ -21,14 +21,17 @@ export function FileTree<T extends { path: string }>({
   files,
   searching,
   expanded,
+  labels,
   renderFile,
 }: {
   files: T[];
   searching: boolean;
   expanded?: FolderExpansion;
+  labels?: Map<string, string>;
   renderFile: (file: T) => ReactNode;
 }) {
   const root = branch<T>();
+  const title = (prefix: string, label: string) => labels?.get(prefix + label + "/") ?? label;
   for (const file of files) {
     let node = root;
     for (const part of file.path.split("/").slice(0, -1)) {
@@ -47,19 +50,19 @@ export function FileTree<T extends { path: string }>({
       >
         {node.files.sort((a,b) => alphabetical(a.path, b.path)).map(renderFile)}
         {[...node.folders]
-          .sort(([a], [b]) => alphabetical(a, b))
+          .sort(([a], [b]) => alphabetical(title(prefix, a), title(prefix, b)))
           .map(([label, child]) => {
             const path = prefix + label + "/";
             return <details key={label} open={searching || expanded?.isOpen(path)}>
-              <summary title={label} onClick={expanded ? event => {
+              <summary title={title(prefix, label)} onClick={expanded ? event => {
                 event.preventDefault();
                 expanded.toggle(path);
               } : undefined}>
                 <ChevronRight size={13} />
                 <Folder size={15} />
-                <span>{label}</span>
+                <span>{title(prefix, label)}</span>
               </summary>
-              {render(child, depth + 1, path)}
+              {(!expanded || searching || expanded.isOpen(path)) && render(child, depth + 1, path)}
             </details>;
           })}
       </div>

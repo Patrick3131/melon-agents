@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { explorerLayout, workspaceSelection } from "../components/workspace/workspace-selection";
 import type { Definition } from "@melon/agent-contract";
 import { resolveScope, teamMarkdown } from "../lib/teams";
 
@@ -40,4 +41,28 @@ test("team, standalone and global scopes stay distinct even for deep links", () 
   assert.equal(resolveScope(agents,"East","c").valid,false);
   assert.equal(resolveScope(agents,"Unknown").valid,false);
   assert.equal(resolveScope(agents,"","missing").valid,false);
+});
+
+test("lessons stay with their own role, shared folders keep their reader, and absent parents fall back to root", () => {
+  const view = (folder: string, parent?: string) => ({
+    id: "folder-" + folder, folder, name: folder, audience: "team", actions: "Read", storage: "Files",
+    ...(parent && { singleFile: "note.md", explorer: { parent, directory: "subagents/editor" } }),
+  });
+  const shared = { ...view("notes"), collection: { id: "shared", name: "Notes", shared: true } };
+  const members = ["a", "b"].map(id => ({
+    id, name: id, description: id, version: "1", inputSchema: {}, outputSchema: {}, example: null,
+    resources: [view("instructions"), view("lesson", "instructions"), shared],
+  }));
+  const files = workspaceSelection({ team: "Desk", members, tab: "files" }, null).folders;
+  const local = { agent: "b", resource: view("reference", "notes") };
+  const other = { agent: "b", resource: view("orphan", "unavailable") };
+  const { roots, children } = explorerLayout(members, [...files, local, other]);
+  assert.ok(roots.includes(other));
+  assert.equal(roots.length, 4);
+  for (const root of roots.filter(r => r.resource.folder === "instructions")) {
+    const [lesson] = children.get(root)!;
+    assert.equal(lesson.entry.agent, root.agent);
+    assert.equal(lesson.path, "subagents/editor/note.md");
+  }
+  assert.equal(children.get(roots.find(r => r.resource === shared)!)![0].entry, local);
 });
