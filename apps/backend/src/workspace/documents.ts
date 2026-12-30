@@ -6,6 +6,7 @@ import { z } from "zod";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
 import { dirname } from "node:path";
 import type { ReadWriteFs } from "just-bash";
+import { invalidateSearch, searchFiles } from "./search-index";
 import { storage } from "../config";
 
 // The caller supplies an authorization function bound to the authenticated
@@ -126,7 +127,8 @@ export function documents(authorize: Authorize) {
 
   return {
     async initialize(defaults: Record<string, string>) {
-      return withDocuments(await access(true), async (fs) => {
+      const root = await access(true);
+      return withDocuments(root, async (fs) => {
         await access(true);
         for (const [path, body] of Object.entries(defaults)) {
           parse(documentPath, path);
@@ -134,6 +136,7 @@ export function documents(authorize: Authorize) {
             if (Buffer.byteLength(body) > limit) throw new DocumentError(413);
             await fs.mkdir(dirname(path), { recursive: true });
             await fs.writeFile(path, body);
+            invalidateSearch(root);
           }
         }
       });
@@ -169,7 +172,8 @@ export function documents(authorize: Authorize) {
       );
     },
     async list(options: { only?: string; query?: string; offset?: number } = {}, summary?: (count: number, bytes: number) => void, signal?: AbortSignal) {
-      return withDocuments(await access(), async (fs) => {
+      const root = await access();
+      return withDocuments(root, async (fs) => {
         const { query, offset, only } = parse(
           z.strictObject({
             only: documentPath.optional(),
@@ -179,6 +183,13 @@ export function documents(authorize: Authorize) {
           options,
         );
         const needle = query.toLowerCase();
+        if (needle) {
+          const { matches, bytes } = await searchFiles(fs, root, needle, only,
+            path => documentPath.safeParse(path).success, limit, signal);
+          await access();
+          summary?.(matches.length, bytes);
+          return matches.sort((a,b) => a.path < b.path ? -1 : 1).slice(offset, offset + 100);
+        }
         const files: { path: string }[] = [];
         let bytes = 0;
         const dirs = [""];
@@ -192,13 +203,7 @@ export function documents(authorize: Authorize) {
             if (stat.isSymbolicLink) continue;
             if (only && path !== only && !only.startsWith(path + "/")) continue;
             if (stat.isDirectory) dirs.push(path + "/");
-            if (!stat.isFile || (stat.size > limit && !needle)) continue;
-            if (!path.toLowerCase().includes(needle)) {
-              if (stat.size > limit) continue;
-              const bytes = await fs.readFileBuffer(path);
-              if (!isUtf8(bytes) || bytes.includes(0) ||
-                !Buffer.from(bytes).toString("utf8").toLowerCase().includes(needle)) continue;
-            }
+            if (!stat.isFile || stat.size > limit) continue;
             bytes += stat.size;
             files.push({ path });
           }
@@ -210,7 +215,8 @@ export function documents(authorize: Authorize) {
       });
     },
     async save(input: z.input<typeof documentInput>) {
-      return withDocuments(await access(true), async (fs) => {
+      const root = await access(true);
+      return withDocuments(root, async (fs) => {
         const { path, parent, body } = parse(documentInput, input);
         if (Buffer.byteLength(body) > limit) throw new DocumentError(413);
         const current = (await fs.exists(path))
@@ -223,6 +229,7 @@ export function documents(authorize: Authorize) {
         await access(true);
         await fs.mkdir(dirname(path), { recursive: true });
         await fs.writeFile(path, body);
+        invalidateSearch(root);
         return readFile(fs, path);
       });
     },

@@ -505,3 +505,27 @@ test("workspace search pages authorized files, isolates teams and reports offlin
   assert.deepEqual((await search("team=other&search=evidence")).files, []);
   await assert.rejects(search("search=large", AbortSignal.abort()), { name: "AbortError" });
 });
+
+test("cached content matches follow changes, single-file grants and revocation", async () => {
+  const { writeFile, unlink } = await import("node:fs/promises");
+  const { setTimeout: delay } = await import("node:timers/promises");
+  const root = mkdtempSync(join(dir,"index-"));
+  let allowed = true;
+  const store = documents(async () => allowed ? { ...grant, collectionRoot: root } : null);
+  const a = await store.save({ path:"alpha.md", parent:null, body:"first version" });
+  await store.save({ path:"nested/beta.md", parent:null, body:"first version" });
+  assert.equal((await store.list({query:"first"})).length, 2);
+  assert.deepEqual(await store.list({query:"first", only:"alpha.md"}), [{path:"alpha.md"}]);
+  await store.save({ path:a.path, parent:a.revision, body:"second version" });
+  assert.deepEqual(await store.list({query:"first"}), [{path:"nested/beta.md"}]);
+  await writeFile(join(root,"nested","beta.md"),"third version");
+  await unlink(join(root,"alpha.md"));
+  for (let i=0; i<50; i++) {
+    if ((await store.list({query:"version"})).length === 1 && (await store.list({query:"third"})).length === 1) break;
+    await delay(20);
+  }
+  assert.deepEqual(await store.list({query:"third"}), [{path:"nested/beta.md"}]);
+  assert.deepEqual(await store.list({query:"second"}), []);
+  allowed = false;
+  await assert.rejects(store.list({query:"third"}), {status:403});
+});
