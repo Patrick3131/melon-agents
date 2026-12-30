@@ -1,3 +1,4 @@
+export { databaseDescriptor, databaseTool } from "../database";
 import bash from "./bash";
 import edit_file from "./edit_file";
 import read_file from "./read_file";

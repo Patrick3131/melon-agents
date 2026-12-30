@@ -2,7 +2,7 @@
   "name": "@melon/agent-runtime",
   "license": "Apache-2.0",
   "description": "Shared Eve execution, tools, sessions, scheduling and Slack integration",
-  "version": "0.1.40",
+  "version": "0.1.41",
   "private": true,
   "type": "module",
   "exports": {
@@ -22,6 +22,8 @@
     "./coordination": "./sessions/coordination.ts",
     "./peer-client": "./sessions/peer-client.ts",
     "./pipeline": "./assessment/pipeline.ts",
+    "./workspace-sqlite": "./workspace/sqlite/index.ts",
+    "./workspace-sqlite-worker": "./workspace/sqlite/worker.mjs",
     "./sandbox": "./workspace/sandbox.ts",
     "./sandbox-tools": "./tools/sandbox/index.ts",
     "./schedule-adapter": "./tools/schedule-adapter.ts",

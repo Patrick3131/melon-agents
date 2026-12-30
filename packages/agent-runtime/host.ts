@@ -152,6 +152,8 @@ export type Installation = {
     participantText?(text: string): string | undefined;
   };
   sharedWorkspace?: {
+    /** Shared installations may explicitly use one team database namespace. */
+    databaseScope?: string | false;
     id: string; label: string; audience: string;
     knowledge?: readonly KnowledgeSource[];
     defaults?: () => Record<string, string>;

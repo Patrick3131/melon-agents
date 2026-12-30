@@ -1,3 +1,5 @@
+import { DatabaseError } from "@melon/agent-runtime/workspace-sqlite";
+import { databaseScope, workspaceDatabases } from "./databases";
 import { searchWorkspace } from "./search";
 import { explorerInstallation } from "./explorer";
 import { workspaceResources } from "@melon/agent-runtime/host";
@@ -32,6 +34,13 @@ export async function workspaceRequest(request: Request, agent: string) {
     const entry = installations.find(
       ({ agent: installed }) => installed.definition.id === agent,
     );
+    if (params.has("database")) {
+      const key = databaseScope(agent, entry?.sharedWorkspace);
+      if (!key || mode !== "local") throw new DocumentError(403);
+      const db = workspaceDatabases(key);
+      const input = write ? await request.json() : { action: "list" };
+      return json(await db.run(input, write, request.signal));
+    }
     if (params.has("search")) {
       if (!entry || write) throw new DocumentError(400);
       return json(await searchWorkspace(request, installations, mode));
@@ -217,7 +226,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       throw new DocumentError(403);
     return json(result);
   } catch (error) {
-    if (error instanceof DocumentError)
+    if (error instanceof DocumentError || error instanceof DatabaseError)
       return json({ error: error.message }, error.status);
     if (error instanceof SyntaxError || error instanceof z.ZodError)
       return json({ error: "Invalid workspace configuration or request" }, 400);

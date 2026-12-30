@@ -1,3 +1,4 @@
+import { databaseScope } from "./databases";
 import { agentGuide, teamOf } from "./guide-source";
 import { collections } from "./knowledge";
 import { installations } from "../installation";
@@ -28,8 +29,10 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
       async function authorize(grant: { audience: string; author: string; writable: boolean; binding?: string }) {
         const writer = !agent.eve?.workspaceWriters || !!actor && agent.eve.workspaceWriters.includes(actor);
         const writable = grant.writable && writer;
+        const database = !lessonsOnly && sharedWorkspace?.audience === grant.audience
+          ? databaseScope(id, sharedWorkspace) : undefined;
         if (!sharedWorkspace?.knowledge || grant.audience !== sharedWorkspace.audience)
-          return { ...grant, writable, agent: id };
+          return { ...grant, writable, agent: id, database };
         const sources = lessonsOnly ? sharedWorkspace.knowledge.filter(source => source.lesson) : sharedWorkspace.knowledge;
         const knowledge = await collections(sources, {
           kind: "agent", session, role: actor, author: grant.author, audience: grant.audience, query: sql,
@@ -39,7 +42,7 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
             knowledge.some(source => source.id === "instructions" && source.root)) {
           knowledge.push(await agentGuide(installations, agent, knowledge, writable));
         }
-        return { ...grant, writable, agent: id, team: teamOf(agent), knowledge };
+        return { ...grant, writable, agent: id, team: teamOf(agent), database, knowledge };
       }
       if ("audience" in scope) return authorize(scope);
       const run = await readRun(scope.run);

@@ -235,3 +235,36 @@ test("workspace continuation rechecks eligibility at preparation and signed disp
   assert.equal(res.status, 404);
   assert.deepEqual(await sql("SELECT * FROM melon_schedule_sessions WHERE agent=$1", [agent]), []);
 });
+
+test("Eve and dashboard discover the same managed database and recheck scope on each tool call", async () => {
+  const prior = entry.sharedWorkspace;
+  const access = entry.access;
+  entry.sharedWorkspace = { id: "shared", audience: scope.audience, label: "Notes", databaseScope: "fixture-db" };
+  entry.access = () => ({ ...scope, writable: true });
+  const ctx = { session: lead, abortSignal: new AbortController().signal,
+    memo: (_key: unknown, load: () => Promise<unknown>) => load() };
+  try {
+    const tools = await fileResolver(roleGrant())(ctx as never) as unknown as
+      Record<string, { execute(input: object, context: unknown): Promise<unknown> }>;
+    const call = (request: object) => tools.workspace_database.execute({ request }, ctx);
+    await call({ action: "create", name: "ads", statements: [{ sql: "CREATE TABLE ads(name TEXT)" }] });
+    assert.deepEqual(await (await request("database")).json(), { databases: ["ads"] });
+    const schema = await (await request("database", { action: "schema", name: "ads" })).json();
+    assert.equal(schema.objects[0].name, "ads");
+    const updated = await request("database", { action: "write", name: "ads", revision: schema.revision,
+      statements: [{ sql: "INSERT INTO ads VALUES (?)", params: ["Sample"] }] });
+    assert.equal(updated.status, 200);
+    const rows = await call({ action: "query", name: "ads", sql: "SELECT name FROM ads" });
+    assert.deepEqual((rows as { rows: string[][] }).rows, [["Sample"]]);
+    entry.sharedWorkspace.databaseScope = "other-fixture";
+    assert.deepEqual(await (await request("database")).json(), { databases: [] });
+    await assert.rejects(call({ action: "list" }), /access changed/);
+    entry.sharedWorkspace.databaseScope = false;
+    assert.equal((await request("database")).status, 403);
+    const disabled = await fileResolver(roleGrant())(ctx as never);
+    assert.ok(disabled && !("workspace_database" in disabled));
+  } finally {
+    entry.sharedWorkspace = prior;
+    entry.access = access;
+  }
+});

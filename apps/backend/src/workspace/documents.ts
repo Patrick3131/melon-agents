@@ -12,6 +12,7 @@ import { storage } from "../config";
 // product and audience. No document operation accepts an agent or workspace ID.
 export type DocumentGrant = {
   team?: string;
+  database?: string;
   binding?: string;
   knowledge?: Collection[];
   collectionRoot?: string;

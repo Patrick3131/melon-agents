@@ -1,0 +1,175 @@
+import { fork } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { copyFile, link, lstat, mkdir, open, readdir, rename, rm, unlink } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { z } from "zod";
+
+const name = z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/);
+const revision = z.string().regex(/^[a-f0-9]{64}$/);
+const statement = {
+  sql: z.string().trim().min(1).max(65536),
+  params: z.array(z.union([z.string().max(65536), z.number().finite(), z.null()])).max(1000).default([]),
+};
+const statements = z.array(z.strictObject(statement)).max(500);
+export const databaseInput = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("schema"), name }),
+  z.strictObject({ action: z.literal("history"), name }),
+  z.strictObject({ action: z.literal("query"), name, ...statement,
+    offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(500).default(100),
+    revision: revision.optional() }),
+  z.strictObject({ action: z.literal("create"), name, statements: statements.default([]) }),
+  z.strictObject({ action: z.literal("write"), name, revision, statements: statements.min(1) }),
+  z.strictObject({ action: z.literal("delete"), name, revision }),
+  z.strictObject({ action: z.literal("restore"), name, revision: revision.nullable(), snapshot: revision }),
+]);
+export type DatabaseRequest = z.infer<typeof databaseInput>;
+type Request = DatabaseRequest | { action: "validate" };
+type Result = {
+  changes?: number;
+  objects?: { name: string; type: string; owner: string; sql: string | null;
+    columns?: { name: string; type: string; pk: number; required: number; hidden: number }[];
+    references?: Record<string, unknown>[] }[];
+  columns?: string[];
+  rows?: (string | number | null | { base64: string })[][];
+  next?: number;
+};
+export class DatabaseError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+async function inspect(file: string) {
+  try {
+    const stat = await lstat(file);
+    if (!stat.isFile() || stat.size > 256 * 1024 * 1024) throw new DatabaseError(413, "Invalid database file or size");
+    return stat;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+}
+async function hash(file: string) {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest("hex");
+}
+
+let jobs = 0;
+async function execute(file: string, request: Request, signal?: AbortSignal): Promise<Result> {
+  signal?.throwIfAborted();
+  if (jobs >= 8) throw new DatabaseError(503, "Database busy. Retry shortly.");
+  jobs++;
+  try {
+    const script = createRequire(import.meta.url).resolve("@melon/agent-runtime/workspace-sqlite-worker");
+    return await new Promise<Result>((resolve, reject) => {
+      const child = fork(script, [], { env: {}, stdio: ["ignore", "ignore", "ignore", "ipc"],
+        execArgv: ["--max-old-space-size=96"] });
+      const stop = () => { child.kill("SIGKILL"); };
+      const timer = setTimeout(stop, 8000);
+      signal?.addEventListener("abort", stop, { once: true });
+      let answer: { result?: Result; error?: string } | undefined;
+      child.once("message", value => { answer = value as typeof answer; });
+      child.once("error", reject);
+      child.once("close", code => {
+        signal?.removeEventListener("abort", stop);
+        clearTimeout(timer);
+        if (signal?.aborted) reject(signal.reason);
+        else if (code !== 0 || !answer) reject(new DatabaseError(503, "Query stopped or exceeded its limit"));
+        else if (answer.error) reject(new DatabaseError(400, answer.error));
+        else resolve(answer.result!);
+      });
+      child.send({ file, request });
+    });
+  } finally { jobs--; }
+}
+
+// A hard link pins the published database while a writer prepares a new copy.
+const writers = new Map<string, Promise<void>>();
+async function serialized<T>(file: string, operation: () => Promise<T>) {
+  const before = writers.get(file);
+  const pending = Promise.withResolvers<void>();
+  writers.set(file, pending.promise);
+  try { await before; return await operation(); }
+  finally {
+    pending.resolve();
+    if (writers.get(file) === pending.promise) writers.delete(file);
+  }
+}
+
+export function databases(directory: string) {
+  const fileFor = (id: string) => join(directory, name.parse(id) + ".sqlite");
+  const history = (id: string) => join(directory, "history", name.parse(id));
+  async function snapshot<T>(id: string, read: (path: string, revision: string) => Promise<T>) {
+    const file = fileFor(id);
+    const path = join(directory, randomUUID() + ".read");
+    if (!await inspect(file)) throw new DatabaseError(404, "Database unavailable");
+    await link(file, path);
+    try { return await read(path, await hash(path)); }
+    finally { await unlink(path); }
+  }
+  async function run(input: unknown, writable: boolean, signal?: AbortSignal) {
+    if (Buffer.byteLength(JSON.stringify(input) ?? "") > 2 * 1024 * 1024)
+      throw new DatabaseError(413, "Request too large");
+    const request = databaseInput.parse(input);
+    signal?.throwIfAborted();
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    if (request.action === "list") {
+      const entries = await readdir(directory, { withFileTypes: true });
+      return { databases: entries.filter(e => e.isFile() && e.name.endsWith(".sqlite"))
+        .map(e => e.name.slice(0, -7)).filter(id => name.safeParse(id).success).sort() };
+    }
+    const id = request.name, file = fileFor(id);
+    if (request.action === "history") {
+      const snapshots = await readdir(history(id)).catch(error => {
+        if (error.code === "ENOENT") return [];
+        throw error;
+      });
+      return { snapshots: snapshots.filter(s => revision.safeParse(s).success) };
+    }
+    if (request.action === "query" || request.action === "schema")
+      return snapshot(id, async (path, current) => {
+        if (request.action === "query" && request.revision && request.revision !== current)
+          throw new DatabaseError(409, "Data changed. Refresh the table.");
+        return { ...await execute(path, request, signal), revision: current };
+      });
+    if (!writable) throw new DatabaseError(403, "Read-only database");
+    return serialized(file, async () => {
+      signal?.throwIfAborted();
+      const current = await inspect(file) ? await hash(file) : null;
+      if ((request.action === "create" ? null : request.revision) !== current)
+        throw new DatabaseError(409, "Database changed. Reopen before editing.");
+      if (current) {
+        await mkdir(history(id), { recursive: true, mode: 0o700 });
+        await link(file, join(history(id), current)).catch(error => {
+          if (error.code !== "EEXIST") throw error;
+        });
+      }
+      if (request.action === "delete") {
+        signal?.throwIfAborted();
+        await unlink(file);
+        return { deleted: id, snapshot: current };
+      }
+      const stage = join(directory, randomUUID() + ".stage");
+      try {
+        if (request.action === "restore") {
+          const prior = join(history(id), request.snapshot);
+          if (!await inspect(prior) || await hash(prior) !== request.snapshot)
+            throw new DatabaseError(400, "Snapshot unavailable or invalid");
+          await copyFile(prior, stage);
+        } else if (current) await copyFile(file, stage);
+        const result = await execute(stage, request.action === "restore" ? { action: "validate" } : request, signal);
+        await inspect(stage);
+        const next = await hash(stage);
+        const handle = await open(stage, "r+");
+        try { await handle.chmod(0o600); await handle.sync(); } finally { await handle.close(); }
+        signal?.throwIfAborted();
+        await rename(stage, file);
+        return { ...result, revision: next };
+      } finally {
+        await Promise.all(["", "-journal", "-wal", "-shm"].map(suffix => rm(stage + suffix, { force: true })));
+      }
+    });
+  }
+  return { run, snapshot };
+}

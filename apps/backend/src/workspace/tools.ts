@@ -1,6 +1,7 @@
+import { workspaceDatabases } from "./databases";
 import { mountedName } from "@melon/agent-contract/eve";
 import type { defineDynamic, ToolContext } from "eve/tools";
-import { documentTool, guardedBash, sandboxTools as workspaceTools } from "@melon/agent-runtime/sandbox-tools";
+import { databaseTool, documentTool, guardedBash, sandboxTools as workspaceTools } from "@melon/agent-runtime/sandbox-tools";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
 import { mounted, readProjection } from "./knowledge";
 import { lessonBinding, saveLessons } from "./lessons";
@@ -18,9 +19,10 @@ function permission(grant: DocumentGrant | null, session: Session) {
   const sources = (grant.knowledge ?? []).map(({ id, root, writable, revision, lesson, edit, projection }) =>
     [id, writable, revision ? "snapshot" : root, lesson, edit, projection?.scope, projection?.paths]);
   return {
+    database: grant.database,
     edit: grant.knowledge?.some(item => item.edit) ?? false,
     lessons: lesson ? { root: lesson, binding: lessonBinding(grant, session) } : null,
-    binding: JSON.stringify([agent, audience, author, grant.team, writable,
+    binding: JSON.stringify([agent, audience, author, grant.team, grant.database, writable,
       ...(caller ? [[session.id, session.parent?.sessionId, caller.authenticator, caller.issuer,
         caller.principalType, caller.principalId, caller.attributes.melonMount]] : []),
       ...(grant.binding ? [grant.binding] : []), ...sources]),
@@ -146,6 +148,11 @@ export function fileResolver(
       }));
     return {
       ...files,
+      ...(grant.database && { [toolName("workspace_database")]: databaseTool((request, context) =>
+          checked(resolve, context.session, grant.binding, context.abortSignal, async current => {
+            if (!current.database) throw new DocumentError(403);
+            return workspaceDatabases(current.database).run(request, current.writable, context.abortSignal);
+          })) }),
       ...(save && { [toolName("save_document")]: save }),
       ...(grant.lessons && notes && {
         [toolName("save_lessons")]: saveLessons(notes, grant.lessons.root, grant.lessons.binding),

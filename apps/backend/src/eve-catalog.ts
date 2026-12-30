@@ -1,3 +1,4 @@
+import { databaseScope } from "./workspace/databases";
 import { toolLabel } from "@melon/agent-runtime/inspection";
 import { roleSettings } from "@melon/agent-runtime";
 import { workspaceFolders, workspaceResources, type Installation, type KnowledgeSource } from "@melon/agent-runtime/host";
@@ -5,7 +6,7 @@ import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent, Definition, Integration } from "@melon/agent-contract";
 import { projectEve as project } from "@melon/agent-contract/eve";
-import { documentDescriptor, lessonDescriptor } from "@melon/agent-runtime/sandbox-tools";
+import { databaseDescriptor, documentDescriptor, lessonDescriptor } from "@melon/agent-runtime/sandbox-tools";
 import { explorerInstallation } from "./workspace/explorer";
 import { workspaceTools } from "./workspace/tools";
 import { localEve } from "./config";
@@ -40,11 +41,12 @@ function inspect() {
 }
 
 export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult,
-  view: "profile" | "directory" = "profile", knowledge: readonly KnowledgeSource[] = []) {
+  view: "profile" | "directory" = "profile", knowledge: readonly KnowledgeSource[] = [], database = false) {
   const writers = knowledge.flatMap(source => source.lesson ? [] : source.document?.writerRoles ?? []);
   const lessons = knowledge.flatMap(source => source.lesson ? source.document?.writerRoles ?? [] : []);
   const tools = {
     ...workspaceTools,
+    ...(database && { workspace_database: databaseDescriptor }),
     ...Object.fromEntries((["bash", "write_file", "edit_file"] as const)
       .map(name => [name, { ...workspaceTools[name], roleIds: options.workspaceWriters }])),
     ...(lessons.length && { save_lessons: { ...lessonDescriptor, roleIds: lessons } }),
@@ -59,7 +61,7 @@ export async function publicDefinition(entry: Installation, view: "profile" | "d
   const { agent, sharedWorkspace } = entry;
   if (!agent.eve) return agent.definition;
   try {
-    return projectEve(agent.definition, agent.eve, await inspect(), view, sharedWorkspace?.knowledge);
+    return projectEve(agent.definition, agent.eve, await inspect(), view, sharedWorkspace?.knowledge, !!databaseScope(agent.definition.id, sharedWorkspace));
   } catch {
     console.warn("Eve catalog inspection unavailable for", agent.definition.id);
     return {

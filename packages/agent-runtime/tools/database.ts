@@ -1,0 +1,15 @@
+import { defineTool, type ToolContext } from "eve/tools";
+import { z } from "zod";
+import { databaseInput, type DatabaseRequest } from "../workspace/sqlite/index";
+
+export const databaseDescriptor = {
+  description: "Manage workspace SQLite data. List databases, create a named database, inspect schema or query rows. Use write with the current revision and an array of SQL statements for one atomic change. Bind values using ? parameters. Use history and restore for recovery. Use a short lowercase database name without an extension.",
+  inputSchema: z.strictObject({ request: databaseInput }),
+};
+
+export function databaseTool(run: (request: DatabaseRequest, context: ToolContext) => Promise<unknown>) {
+  return defineTool({
+    ...databaseDescriptor,
+    execute: ({ request }, context) => run(request, context),
+  });
+}
