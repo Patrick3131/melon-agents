@@ -11,7 +11,7 @@ const working = defineState<{ scope: string; files?: unknown }>(
 export type WorkspaceResolver = (
   session: Pick<HookContext["session"], "id" | "auth" | "parent">,
 ) => Promise<DocumentGrant | null>;
-export function workingScope(grant: DocumentGrant | null) {
+function serializeScope(grant: DocumentGrant | null, version: 1 | 2) {
   if (!grant) return "";
   // An installation can pin a revalidated assignment instead of a particular
   // layout. Live permissions still govern every tool and document operation.
@@ -22,16 +22,35 @@ export function workingScope(grant: DocumentGrant | null) {
     (grant.knowledge ?? []).flatMap(({ id, root, writable, lesson, edit, projection }) =>
       projection ? [[id, projection.scope, ...projection.paths]] :
       root ? [lesson ? [id, "lesson", root] : edit ? [id, "edit", root, edit.file] : [id, writable]] : []);
-  const key = JSON.stringify([grant.agent, grant.audience, ...access]);
+  const key = JSON.stringify(version === 1
+    ? [grant.agent, grant.audience, ...access]
+    : [2, grant.team ?? null, grant.agent, grant.audience, ...access]);
   return grant.writable ? key : "read-only:" + key;
+}
+
+export function workingScope(grant: DocumentGrant | null) {
+  return serializeScope(grant, 2);
+}
+
+function unpack(scope: string) {
+  const values: unknown[] = JSON.parse(scope.replace(/^read-only:/, ""));
+  if (!Array.isArray(values)) throw Error("Invalid workspace scope");
+  const versioned = values[0] === 2;
+  const [agent, audience, ...sources] = versioned ? values.slice(2) : values;
+  if (typeof agent !== "string" || typeof audience !== "string") throw Error("Invalid workspace identity");
+  return { team: versioned ? values[1] : undefined, agent, audience, sources };
 }
 
 // A legacy scope has no stored binding in Eve. Only a host that verified the
 // original session's assignment may migrate it. No new general writes.
 export function legacyScope(previous: string, grant: DocumentGrant | null) {
-  if (!grant?.binding || (previous.startsWith("read-only:") && grant.writable)) return false;
+  if (!grant || (previous.startsWith("read-only:") && grant.writable)) return false;
+  // The host resolved the current role and assignment before translating v1.
+  if (previous === serializeScope(grant, 1)) return true;
+  if (!grant.binding) return false;
   try {
-    const [agent, audience, ...sources] = JSON.parse(previous.replace(/^read-only:/, ""));
+    const { agent, audience, sources, team } = unpack(previous);
+    if (team !== undefined && team !== (grant.team ?? null)) return false;
     return agent === grant.agent && audience === grant.audience && sources.every(Array.isArray) &&
       (grant.knowledge ?? []).every(source => !source.writable ||
         sources.some(([id, writable]: unknown[]) => id === source.id && writable === true));
@@ -51,10 +70,10 @@ export function restrictedWake(auth: HookContext["session"]["auth"]["current"], 
   )) return false;
   const readOnly = "read-only:";
   if (original.startsWith(readOnly) && !current.startsWith(readOnly)) return false;
-  const unpack = (scope: string) => JSON.parse(scope.replace(/^read-only:/, "")) as unknown[];
   try {
-    const [agent, audience, ...before] = unpack(original);
-    const [nextAgent, nextAudience, ...after] = unpack(current);
+    const { agent, audience, sources: before, team } = unpack(original);
+    const { agent: nextAgent, audience: nextAudience, sources: after, team: nextTeam } = unpack(current);
+    if (team !== undefined && team !== nextTeam) return false;
     if (!before.every(Array.isArray)) return false;
     const previous = new Set(before.map(item => JSON.stringify(item)));
     return nextAgent === agent && nextAudience === audience && after.length < before.length &&

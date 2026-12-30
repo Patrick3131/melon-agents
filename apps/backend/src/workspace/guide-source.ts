@@ -4,7 +4,7 @@ import { workspaceFolders, type Installation, type KnowledgeSource } from "@melo
 import { storage } from "../config";
 import type { Collection } from "./knowledge";
 
-function teamOf({ definition }: Agent) {
+export function teamOf({ definition }: Agent) {
   return definition.groups?.find(name => Object.hasOwn(definition.teamGuides ?? {}, name));
 }
 

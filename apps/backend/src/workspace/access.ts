@@ -1,4 +1,4 @@
-import { agentGuide } from "./guide-source";
+import { agentGuide, teamOf } from "./guide-source";
 import { collections } from "./knowledge";
 import { installations } from "../installation";
 import { readRun, sql } from "../store";
@@ -39,7 +39,7 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
             knowledge.some(source => source.id === "instructions" && source.root)) {
           knowledge.push(await agentGuide(installations, agent, knowledge, writable));
         }
-        return { ...grant, writable, agent: id, knowledge };
+        return { ...grant, writable, agent: id, team: teamOf(agent), knowledge };
       }
       if ("audience" in scope) return authorize(scope);
       const run = await readRun(scope.run);

@@ -63,6 +63,20 @@ test("missing, misspelled and misbound roles never reach installation policy", a
   assert.deepEqual(callers, ["reviewer", "coordinator"]);
 });
 
+test("existing chats upgrade only after an exact mount match and stay pinned to the same team", () => {
+  const folder = { id: "research", label: "Research", writable: true, root: "/fixture/research" };
+  const grant = { ...scope, team: "Engineering", writable: true, knowledge: [folder] };
+  const old = JSON.stringify([grant.agent, grant.audience, ["research", true]]);
+  assert.ok(legacyScope(old, grant));
+  assert.ok(!legacyScope(old, null));
+  assert.ok(!legacyScope(old, { ...grant, audience: "other" }));
+  assert.ok(!legacyScope(old, { ...grant, knowledge: [] }));
+  assert.ok(!legacyScope(old, { ...grant, knowledge: [{ ...folder, writable: false }] }));
+  const switched = { ...grant, team: "Other" };
+  assert.notEqual(workingScope(grant), workingScope(switched));
+  assert.ok(!legacyScope(workingScope(grant), { ...switched, binding: "new" }));
+});
+
 test("layout migration requires a verified binding and never adds folder writes", () => {
   const folder = { id: "a", label: "A", writable: false, root: "/fixture/a" };
   const previous = workingScope({ ...scope, knowledge: [folder] });

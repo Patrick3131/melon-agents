@@ -11,6 +11,7 @@ import { storage } from "../config";
 // The caller supplies an authorization function bound to the authenticated
 // product and audience. No document operation accepts an agent or workspace ID.
 export type DocumentGrant = {
+  team?: string;
   binding?: string;
   knowledge?: Collection[];
   collectionRoot?: string;
