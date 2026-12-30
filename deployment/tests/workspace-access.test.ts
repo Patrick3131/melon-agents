@@ -268,3 +268,33 @@ test("Eve and dashboard discover the same managed database and recheck scope on 
     entry.access = access;
   }
 });
+
+test("the dashboard only serves the installed attachment through its authorized folder", async () => {
+  const prior = entry.sharedWorkspace;
+  const { DatabaseSync } = await import("node:sqlite");
+  const source = join(dir, "business.sqlite");
+  const db = new DatabaseSync(source);
+  db.exec("CREATE TABLE notes(message TEXT, principal TEXT); INSERT INTO notes VALUES('decision','internal')");
+  db.close();
+  let active = true;
+  entry.sharedWorkspace = { id:"shared", label:"Notes", audience:"test",
+    knowledge: [{ id:"research", label:"Research", access: () => active ? "read" : null,
+      open: () => openLocalFolder(join(dir,"notes")) }],
+    attachedDatabases: [{ id:"notebook", label:"Notebook", folder:"research", source:() => source,
+      fields: { notes:["message"] } }],
+  };
+  try {
+    const endpoint = "database&attached=notebook";
+    const name = "notebook";
+    const schema = await (await request(endpoint, { name, action:"schema" })).json();
+    assert.equal(schema.readOnly, true);
+    assert.doesNotMatch(JSON.stringify(schema), /principal|internal/);
+    const sql = "SELECT * FROM notes";
+    const csv = await request(endpoint + "&download=notebook", { sql, revision:schema.revision, format:"csv" });
+    assert.equal(await csv.text(), '"message"\r\n"decision"\r\n');
+    assert.equal((await request(endpoint + "&download=notebook")).status,403);
+    assert.equal((await request("database&attached=unknown", { name,action:"schema" })).status,403);
+    active = false;
+    assert.equal((await request(endpoint, { name,action:"query",sql })).status,403);
+  } finally { entry.sharedWorkspace = prior; }
+});

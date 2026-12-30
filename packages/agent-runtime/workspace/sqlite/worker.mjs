@@ -108,7 +108,34 @@ function exportRows(db, input) {
   } finally { closeSync(fd); }
 }
 
+// Copy only the installed business columns from one consistent read transaction.
+// User queries run in a separate process after the source connection is closed.
+function project(file, { source, fields }) {
+  const input = new DatabaseSync(source, { readOnly: true, timeout: 500, allowExtension: false,
+    enableDoubleQuotedStringLiterals: false, limits: { length: 4194304, column: 512, attach: 0 } });
+  const quote = value => '"' + value.replaceAll('"', '""') + '"';
+  try {
+    input.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA hard_heap_limit=67108864; BEGIN");
+    const output = new DatabaseSync(file);
+    try {
+      output.exec("PRAGMA max_page_count=65536; BEGIN");
+      for (const [table, columns] of Object.entries(fields)) {
+        const selected = columns.map(quote).join(",");
+        const rows = input.prepare("SELECT " + selected + " FROM " + quote(table));
+        rows.setReturnArrays(true);
+        rows.setReadBigInts(true);
+        output.exec("CREATE TABLE " + quote(table) + " (" + selected + ")");
+        const write = output.prepare("INSERT INTO " + quote(table) + " VALUES (" + columns.map(() => "?").join(",") + ")");
+        for (const row of rows.iterate()) write.run(...row);
+      }
+      output.exec("COMMIT");
+      return {};
+    } finally { output.close(); }
+  } finally { input.close(); }
+}
+
 function run({ file, request }) {
+  if (request.action === "project") return project(file, request);
   const write = request.action === "write" || request.action === "create";
   const db = new DatabaseSync(file, {
     readOnly: !write, allowExtension: false, enableForeignKeyConstraints: true,

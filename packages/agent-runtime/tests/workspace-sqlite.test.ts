@@ -88,3 +88,32 @@ test("downloads pin one revision across writes and include every matching row", 
   await assert.rejects(db.download("ads", { ...query, revision, format:"csv" }), { status: 409 });
   assert.deepEqual((await readdir(dir)).sort(), ["ads.sqlite","history"]);
 });
+
+test("connected application data stays read only, hides internal fields and exports a consistent revision", async t => {
+  const { dir } = await fixture(t);
+  const { DatabaseSync } = await import("node:sqlite");
+  const source = join(dir, "source.db");
+  const connected = databases(dir, { source, fields: { current_status:["company","status"] } });
+  const read = (action: string, input = {}) => connected.run({ action, name:"notebook", ...input }, true);
+  await assert.rejects(read("schema"), { status: 404 });
+  assert.ok(!(await readdir(dir)).includes("source.db"));
+  const app = new DatabaseSync(source);
+  t.after(() => app.close());
+  app.exec("CREATE TABLE decisions(company TEXT,status TEXT, principal TEXT); CREATE VIEW current_status AS SELECT * FROM decisions; INSERT INTO decisions VALUES ('Äpfel','new','internal')");
+  const schema = await read("schema");
+  assert.ok("revision" in schema);
+  assert.doesNotMatch(JSON.stringify(schema), /principal|internal/);
+  const query = { sql: "SELECT * FROM current_status", revision: schema.revision };
+  const page = await read("query", query);
+  assert.ok("rows" in page);
+  assert.deepEqual(page.rows, [["Äpfel","new"]]);
+  await assert.rejects(read("query", { sql: "SELECT principal FROM current_status" }), {status:400});
+  await assert.rejects(read("write", { statements:[{sql:"DELETE FROM current_status"}], revision:schema.revision }), { status:403 });
+  await assert.rejects(connected.download("notebook"), { status:403 });
+  const { text } = await import("node:stream/consumers");
+  const csv = await connected.download("notebook", { ...query, format:"csv" });
+  assert.equal(await text(csv.stream), '"company","status"\r\n"Äpfel","new"\r\n');
+  app.exec("UPDATE decisions SET status='done'");
+  await assert.rejects(read("query", query), { status:409 });
+  assert.equal(app.prepare("SELECT principal FROM decisions").get()?.principal, "internal");
+});

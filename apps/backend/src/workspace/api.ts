@@ -38,7 +38,7 @@ export async function workspaceRequest(request: Request, agent: string) {
     if (params.has("database")) {
       const key = databaseScope(agent, entry?.sharedWorkspace);
       if (!key || mode !== "local") throw new DocumentError(403);
-      const db = workspaceDatabases(key);
+      const db = workspaceDatabases(key, entry?.sharedWorkspace, params.get("attached"));
       const download = params.get("download");
       if (download !== null) {
         const output = await db.download(download, write ? await request.json() : undefined, request.signal);

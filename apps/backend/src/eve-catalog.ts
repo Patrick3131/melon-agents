@@ -110,6 +110,9 @@ export function catalogServices(entry: Installation, mode: "local" | "private" |
     ...(local && entry.connections && { hasProviderTools: true }),
     integrations: local ? integrations(entry) : undefined,
     ...(mode && entry.sharedWorkspace && { workspace: true }),
+    attachedDatabases: local ? entry.sharedWorkspace?.attachedDatabases?.filter(item =>
+      entry.sharedWorkspace?.knowledge?.some(folder => folder.id === item.folder && folder.access({ kind:"dashboard", mode:"local" }))
+    ).map(({ id, label, folder }) => ({ id, label, folder })) : undefined,
     databaseScope: local ? databaseScope(entry.agent.definition.id, entry.sharedWorkspace) : undefined,
     sharedWorkspace: !!mode && !!entry.sharedWorkspace,
     hasStatus: !!entry.status,

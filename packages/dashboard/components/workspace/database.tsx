@@ -4,11 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Database, Download, RefreshCw, Search } from "lucide-react";
-import { database, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
+import { database, databaseName, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
 
-type Source = { team: string; agent: string; scope: string; name: string };
+type Source = { team: string; agent: string; scope: string; name: string; label?: string };
 type Schema = { revision: string; objects: Relation[] };
 export function databaseLink(team: string, agent: string, name: string, table?: string) {
   return teamLink(team, "tables", { agent, view: "database", database: name, table });
@@ -20,11 +20,11 @@ export function DatabaseView({ table, ...source }: Source & { table?: string }) 
   const relations = schema.data?.objects.filter(o => o.type === "table" || o.type === "view") ?? [];
   const selected = table ? relations.find(o => o.name === table) : relations[0];
   return <section className={s.database}>
-    <header><Database size={18} aria-hidden /><h2>{name}.sqlite</h2>
-      <details className={s.backup}><summary>Database options</summary>
+    <header><Database size={18} aria-hidden /><h2>{source.label ?? databaseName(name) + ".sqlite"}</h2>
+      {name.startsWith("@") ? <span>Read only</span> : <details className={s.backup}><summary>Database options</summary>
         <a href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
           download={name + ".sqlite"}>Back up all tables (.sqlite)</a>
-      </details>
+      </details>}
       <button title="Refresh database" aria-label="Refresh database" disabled={schema.isFetching}
         onClick={() => void schema.refetch()}><RefreshCw size={15} /></button></header>
     {schema.isError ? <p role="alert">{schema.error.message}</p> :
@@ -49,7 +49,8 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
   const [adding, add] = useState(false);
   const [record, select] = useState<{ row: DataPage["rows"][number] | null; revision: string; columns: string[] }>();
   const [changes, change] = useState(new Map<string, string | null>());
-  const canEdit = relation.type === "table" && relation.columns.some(c => c.pk);
+  const writable = !name.startsWith("@") && relation.type === "table";
+  const canEdit = writable && relation.columns.some(c => c.pk);
   function openRecord(row: DataPage["rows"][number] | null) {
     if (!query.data) return;
     select({ row, revision, columns: query.data.columns });
@@ -100,7 +101,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
             onChange={event => hide(event.target.checked ? hidden.filter(h => h !== c) : [...hidden, c])}/>{c}
         </label>)}
       </div></details>
-      {relation.type === "table" && <>
+      {writable && <>
         <button disabled={!page || mutation.isPending} onClick={() => openRecord(null)}>+ Row</button>
         <button disabled={mutation.isPending} onClick={() => { select(undefined); mutation.reset(); add(!adding); }} aria-expanded={adding}>+ Field</button>
       </>}
@@ -117,7 +118,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
     {record && <form className={s.record} onSubmit={event => { event.preventDefault(); mutation.mutate(undefined); }}>
       <header><strong>{record.row ? "Record" : "New row"}</strong>
         <button type="button" onClick={() => select(undefined)}>Close</button></header>
-      {record.row && !canEdit && <p>{relation.type === "view" ? "Read-only view" : "Read only · No primary key"}</p>}
+      {record.row && !canEdit && <p>{!writable ? "Read-only view" : "Read only · No primary key"}</p>}
       {record.columns.map((column,i) => {
         const c = relation.columns.find(col => col.name === column);
         const initial = record.row?.[i];

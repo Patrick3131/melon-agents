@@ -154,6 +154,12 @@ export type Installation = {
   sharedWorkspace?: {
     /** Shared installations may explicitly use one team database namespace. */
     databaseScope?: string | false;
+    /** Operator-visible, read-only application data. Never mount the live database. */
+    attachedDatabases?: readonly {
+      id: string; label: string; folder: string;
+      source(): string | undefined;
+      fields: Record<string, readonly string[]>;
+    }[];
     id: string; label: string; audience: string;
     knowledge?: readonly KnowledgeSource[];
     defaults?: () => Record<string, string>;

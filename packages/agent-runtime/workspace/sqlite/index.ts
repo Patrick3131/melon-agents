@@ -27,7 +27,8 @@ export const databaseInput = z.discriminatedUnion("action", [
 ]);
 export type DatabaseRequest = z.infer<typeof databaseInput>;
 const selection = z.strictObject({ ...statement, format: z.enum(["csv","json"]), revision });
-type Request = DatabaseRequest | { action: "validate" } |
+export type Projection = { source: string; fields: Record<string, readonly string[]> };
+type Request = DatabaseRequest | { action: "validate" } | ({ action: "project" } & Projection) |
   (z.infer<typeof selection> & { action: "export"; destination: string });
 type Result = {
   changes?: number;
@@ -99,21 +100,29 @@ async function serialized<T>(file: string, operation: () => Promise<T>) {
   }
 }
 
-export function databases(directory: string) {
+export function databases(directory: string, projection?: Projection) {
   const fileFor = (id: string) => join(directory, name.parse(id) + ".sqlite");
   const history = (id: string) => join(directory, "history", name.parse(id));
-  async function snapshot<T>(id: string, read: (path: string, revision: string) => Promise<T>) {
-    const file = fileFor(id);
+  async function snapshot<T>(id: string, read: (path: string, revision: string) => Promise<T>, signal?: AbortSignal) {
+    const file = projection?.source ?? fileFor(id);
     const path = join(directory, randomUUID() + ".read");
     if (!await inspect(file)) throw new DatabaseError(404, "Database unavailable");
-    await link(file, path);
-    try { return await read(path, await hash(path)); }
-    finally { await unlink(path); }
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    try {
+      if (projection) await execute(path, { action: "project", ...projection }, signal);
+      else await link(file, path);
+      return await read(path, await hash(path));
+    } finally {
+      await rm(path, { force: true });
+      if (projection) await rm(path + "-journal", { force: true });
+    }
   }
   async function run(input: unknown, writable: boolean, signal?: AbortSignal) {
     if (Buffer.byteLength(JSON.stringify(input) ?? "") > 2 * 1024 * 1024)
       throw new DatabaseError(413, "Request too large");
     const request = databaseInput.parse(input);
+    if (projection && request.action !== "query" && request.action !== "schema")
+      throw new DatabaseError(403, "Application data is read only");
     signal?.throwIfAborted();
     await mkdir(directory, { recursive: true, mode: 0o700 });
     if (request.action === "list") {
@@ -133,8 +142,8 @@ export function databases(directory: string) {
       return snapshot(id, async (path, current) => {
         if (request.action === "query" && request.revision && request.revision !== current)
           throw new DatabaseError(409, "Data changed. Refresh the table.");
-        return { ...await execute(path, request, signal), revision: current };
-      });
+        return { ...await execute(path, request, signal), revision: current, ...(projection && { readOnly: true }) };
+      }, signal);
     if (!writable) throw new DatabaseError(403, "Read-only database");
     return serialized(file, async () => {
       signal?.throwIfAborted();
@@ -174,6 +183,8 @@ export function databases(directory: string) {
     });
   }
   async function download(id: string, filter?: unknown, signal?: AbortSignal) {
+    name.parse(id);
+    if (projection && !filter) throw new DatabaseError(403, "Export a table from the connected database");
     return snapshot(id, async (path, current) => {
       const query = filter === undefined ? undefined : selection.parse(filter);
       if (query && query.revision !== current) throw new DatabaseError(409, "Data changed. Refresh before exporting.");
@@ -187,7 +198,7 @@ export function databases(directory: string) {
         return { stream: handle.createReadStream({ signal }), size, revision: current,
           filename: id + "." + (query?.format ?? "sqlite") };
       } finally { if (query) await rm(destination, { force: true }); }
-    });
+    }, signal);
   }
   return { run, snapshot, download };
 }

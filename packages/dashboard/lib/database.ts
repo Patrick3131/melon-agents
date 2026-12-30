@@ -6,9 +6,12 @@ export type Relation = { name: string; type: "table" | "view"; columns: Column[]
 export type DataPage = { columns: string[]; rows: (string | number | null | { base64: string })[][];
   next?: number; revision: string };
 export const endpoint = (agent: string) => "workspaces/" + encodeURIComponent(agent) + "?database";
+// Connected sources use a separate namespace from user-created databases.
+const attached = (name: string) => name.startsWith("@") ? "&attached=" + encodeURIComponent(name.slice(1)) : "";
+export const databaseName = (name: string) => name.startsWith("@") ? name.slice(1) : name;
 export function database<T>(agent: string, name: string, request: object, signal?: AbortSignal) {
-  return api<T>(endpoint(agent), { method: "POST", signal, headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...request, name }) });
+  return api<T>(endpoint(agent) + attached(name), { method: "POST", signal, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...request, name: databaseName(name) }) });
 }
 export function identifier(name: string) {
   return '"' + name.replaceAll('"', '""') + '"';
@@ -49,14 +52,14 @@ export function rowChange(relation: Relation, columns: string[], original: DataP
 }
 
 export async function exportRows(agent: string, name: string, request: object, format: "csv" | "json", table: string) {
-  const response = await fetch("/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name), {
+  const response = await fetch("/api/" + endpoint(agent) + attached(name) + "&download=" + encodeURIComponent(databaseName(name)), {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...request, format }),
   });
   if (!response.ok) throw Error((await response.json()).error ?? "Export failed.");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(await response.blob());
   const label = table.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(0, 100);
-  link.download = (name === label ? name : name + "-" + label) + "." + format;
+  link.download = (databaseName(name) === label ? label : databaseName(name) + "-" + label) + "." + format;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

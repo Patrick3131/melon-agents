@@ -64,8 +64,12 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   })) });
   const databases = stores.flatMap((store,i) => store.isError ? [] :
     (store.data?.databases ?? []).map(name => ({ name, member: owners[i] })));
+  const attachments = members.flatMap(member => member.attachedDatabases?.map(item => ({
+    ...item, member, name: "@" + item.id,
+  })) ?? []);
   const owner = members.find(member => member.id === params?.get("agent"));
   const database = params?.get("view") === "database" && owner?.databaseScope ? params.get("database") : null;
+  const attached = attachments.find(a => a.member === owner && a.name === database);
   const { key, resources, folders, sheets, file, record, draft, creating, generated, landing, active } =
     workspaceSelection({ team, members, tab }, params);
   const rosterLink = teamLink(team, "files", { file: "TEAM.md" });
@@ -79,7 +83,11 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const selectedTable = tables.find(group => group.views.some(view => link(view) === current));
   const { roots, children } = explorerLayout(members, folders);
   const agents = roots.filter(e => e.resource.folder === "instructions");
-  const selected = roots.find(e => link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
+  const contains = (entry: typeof folders[number], item: typeof attachments[number]) =>
+    entry.resource.folder === item.folder && (entry.agent === item.member.id ||
+      (entry.resource.collection?.shared && item.member.resources?.some(r =>
+        r.folder === item.folder && r.collection?.shared && r.collection.id === entry.resource.collection?.id)));
+  const selected = roots.find(e => (attached && contains(e, attached)) || link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
   const parent = selected && !selected.resource.singleFile ? link(selected) : undefined;
   const nested = selected && children.get(selected)?.find(c => link(c.entry) === current);
   const reveal = nested ? nested.path + (nested.entry.resource.singleFile ? "" : file ?? "") : file;
@@ -150,10 +158,16 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       path, node: child.resource.singleFile ? fileLink(child, <span>{child.resource.singleFile}</span>)
         : folderView(child, prefix + path),
     }));
+    const attachedFiles = attachments.filter(a => contains(entry, a)).map(a => ({
+      path: a.id + ".sqlite", node: <Link key={a.name} prefetch={false}
+        href={databaseLink(team,a.member.id,a.name)} aria-current={a === attached ? "page" : undefined}>
+        <Database size={15} aria-hidden /><span>{a.id}.sqlite</span>
+      </Link>,
+    }));
     const labels = entry.resource.folder === "instructions" ?
       new Map(members.find(m => m.id === entry.agent)?.roles?.map(r => ["subagents/" + r.id + "/", r.name])) : undefined;
     return <TeamFolder key={link(entry)} agent={entry.agent} folder={entry.resource.folder!} team={folderProps(entry)}
-      mounts={mounts} labels={labels}
+      mounts={[...(mounts ?? []), ...attachedFiles]} labels={labels}
       branch={{ isOpen: path => expanded.has(prefix + path), toggle: path => toggle(prefix + path) }} />;
   }
   const agentName = (entry: typeof folders[number]) => members.find(m => m.id === entry.agent)?.name ?? entry.agent;
@@ -182,6 +196,10 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     </Link>)}
     {!folders.length && !databases.length && <p>No folders</p>}
     <h3>Tables</h3>
+    {attachments.map(a => <Link key={a.member.id + a.name} prefetch={false}
+      href={databaseLink(team, a.member.id, a.name)} aria-current={a === attached ? "page" : undefined}>
+      <Database size={15} aria-hidden /><span>{a.label}</span>
+    </Link>)}
     {tables.map(group => {
       const entry = group.views.find(view => link(view) === current) ?? group.views[0];
       return <Link key={group.id} prefetch={false} href={link(entry)}
@@ -196,7 +214,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     </Link>)}
     {stores.map((store, i) => store.isError && <button key={owners[i].id}
       onClick={() => void store.refetch()}>Retry database list</button>)}
-    {!sheets.length && !databases.length && !stores.some(s => s.isPending || s.isError) && <p>No tables</p>}
+    {!sheets.length && !attachments.length && !databases.length && !stores.some(s => s.isPending || s.isError) && <p>No tables</p>}
   </nav>;
 
   if (showingIndex) return <section className={s.mobileTree}>
@@ -205,7 +223,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   </section>;
 
   function content() {
-    if (database && owner?.databaseScope) return <DatabaseView team={team} agent={owner.id}
+    if (database && owner?.databaseScope && (!database.startsWith("@") || attached)) return <DatabaseView label={attached?.label} team={team} agent={owner.id}
       key={owner.databaseScope + "/" + database} scope={owner.databaseScope} name={database}
       table={params?.get("table") ?? undefined} />;
     if (generated) return <Roster team={team} href={rosterLink} members={members} />;

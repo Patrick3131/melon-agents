@@ -18,6 +18,7 @@ export interface WorkspaceResource {
 
 export type ResultCell = string | number | boolean | null | { label: string; href: string };
 export interface ResultColumn {
+  optional?: boolean;
   id: string;
   label: string;
   type: "text" | "number" | "boolean" | "date" | "datetime" | "link";

@@ -120,6 +120,7 @@ export interface Definition {
   dashboardChat?: boolean;
   sharedWorkspace?: boolean;
   databaseScope?: string;
+  attachedDatabases?: { id: string; label: string; folder: string }[];
   conversation?: { field: string; placeholder: string };
   catalogNotice?: string;
   workspace?: boolean;

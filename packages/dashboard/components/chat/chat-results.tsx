@@ -13,6 +13,7 @@ import { dateRanges, dateWindow } from "../../lib/result-dates";
 import styles from "./chat-results.module.css";
 
 type ViewState = {
+  fields?: string[];
   query: string; page: number; filter: string; top?: number; left?: number;
   sort?: ResultTable["defaultSort"];
 };
@@ -118,6 +119,10 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
     <>Table unavailable. <button className="result-link" onClick={() => void result.refetch()}>Retry</button></> :
     result.isPending ? <ChatLoading>Opening table…</ChatLoading> : "No results yet."}</div>;
 
+  const optional = table.columns.filter(c => c.optional);
+  const fields = view.fields ?? [];
+  const visible = table.columns.flatMap((c,i) => !c.optional || fields.includes(c.id) ? [i] : []);
+  const columns = visible.map(i => table.columns[i]);
   const sort = table.columns.some(c => c.id === view.sort?.column) ? view.sort : table.defaultSort;
   const { total, size, index } = table.page ?? { total: table.rows.length, size: table.rows.length, index: 0 };
   const start = index * size;
@@ -146,6 +151,18 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
         <div className={styles.filters}>
           <input type="search" aria-label={"Search " + table.name} placeholder="Search"
             value={needle} onChange={event => search(event.target.value)} />
+          {!!optional.length && <details className={styles.fields}>
+            <summary>Fields{fields.length ? " (" + fields.length + ")" : ""}</summary>
+            <div>{optional.map(c => <label key={c.id}>
+              <input type="checkbox" checked={fields.includes(c.id)} onChange={event => {
+                const checked = event.target.checked;
+                update(previous => ({ ...previous,
+                  fields: checked ? [...fields, c.id] : fields.filter(id => id !== c.id),
+                  sort: !checked && previous.sort?.column === c.id ? undefined : previous.sort,
+                }));
+              }} />{c.label}
+            </label>)}</div>
+          </details>}
           {table.columns.some(isDate) && (
             <select aria-label="Filter by date" value={filter}
               onChange={event => change({ filter: event.target.value })}>
@@ -192,7 +209,7 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
           }}
           onScroll={event => { top.current = event.currentTarget.scrollTop; left.current = event.currentTarget.scrollLeft; }}>
           <table aria-label={table.name}>
-            <thead><tr>{table.columns.map(column => {
+            <thead><tr>{columns.map(column => {
               const active = sort?.column === column.id;
               const Icon = !active ? ArrowUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
               return <th key={column.id} scope="col" aria-sort={!active ? "none" : sort.direction === "asc" ? "ascending" : "descending"}>
@@ -202,11 +219,11 @@ export function ChatResults({ agent, target, resource, href, draft, team }: {
               </th>;
             })}</tr></thead>
             <tbody>{pending || !table.rows.length ?
-              <tr><td colSpan={table.columns.length} className={styles.empty}>
+              <tr><td colSpan={columns.length} className={styles.empty}>
                 {pending ? "Loading…" : filter || needle ? "No matches. Change your search or filters." : "Nothing here yet."}
               </td></tr> :
               table.rows.map((row, i) =>
-                <ResultRow key={table.items?.[i]?.id ?? i} row={row} columns={table.columns} item={table.items?.[i]}
+                <ResultRow key={table.items?.[i]?.id ?? i} row={visible.map(index => row[index])} columns={columns} item={table.items?.[i]}
                   active={target ? table.items?.[i]?.id === target : selected === row}
                   onInspect={!table.items ? () => inspect(selected === row ? undefined : row) : undefined}
                   href={href} />
