@@ -22,7 +22,7 @@ export function workspaceSelection({ team, members, tab }: WorkspaceScope, param
   const generated = !!team && root && tab === "files" && file === "TEAM.md";
   const landing = root && file === undefined;
   const validTarget = tab === "files" ? record === undefined && draft === undefined : file === undefined && !creating;
-  const firstFolder = folders.find(v => !v.resource.singleFile) ?? folders[0];
+  const firstFolder = folders.find(v => v.resource.folder === "guide") ?? folders.find(v => !v.resource.singleFile) ?? folders[0];
   const active = landing ? (tab === "files" ? firstFolder ?? sheets[0] : sheets[0])
     : agent && view && validTarget ? selectedResource(members, tab === "files", agent, view) : undefined;
   return { key, resources, folders, sheets, file: file ?? active?.resource.singleFile, record, draft, creating, generated, landing, active };

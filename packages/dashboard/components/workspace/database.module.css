@@ -51,7 +51,7 @@
 .grid th { background:var(--card); position:sticky; top:0; z-index:1; padding:2px; font-weight:600; }
 .grid th button { white-space:nowrap; flex-wrap:nowrap; }
 .grid :is(th,td) { border-bottom:1px solid var(--border); }
-.grid td { padding:9px 11px; vertical-align:top; min-width:96px; max-width:400px; white-space:pre-wrap; }
+.grid td { padding:9px 11px; vertical-align:top; min-width:144px; max-width:400px; overflow-wrap:break-word; white-space:pre-wrap; }
 .grid tr:last-child td { border-bottom:0; }
 .grid tbody tr:hover { background:var(--soft); }
 .grid em, .database footer, .schema { color:var(--muted); }

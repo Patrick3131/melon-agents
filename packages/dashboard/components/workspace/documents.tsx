@@ -13,8 +13,8 @@ import {
   CodeXml,
   Pencil,
 } from "lucide-react";
+import { documentLink } from "../../lib/document-link";
 import { api } from "../../lib/api";
-import { folderListing } from "../../lib/collections";
 import { FileTree, type FolderExpansion } from "./file-tree";
 import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
@@ -253,7 +253,7 @@ function Collection({
       reader.current?.scrollTo(0, 0);
       if (!team && !reader.current?.closest(".chat-files"))
         reader.current?.scrollIntoView({ block: "start" });
-      reader.current?.focus({ preventScroll: true });
+      if (!team || editing) reader.current?.focus({ preventScroll: true });
     } else {
       lastFile.current?.focus();
     }
@@ -450,7 +450,7 @@ function Collection({
               </div>
               {current.body || path !== defaultFile || team
                 ? <TextPreview name={raw ? "" : path} text={current.body}
-                    fileHref={team ? relative => team.href(path.slice(0, path.lastIndexOf("/") + 1) + relative) : undefined} />
+                    fileHref={team ? relative => documentLink(path, relative, team.href) : undefined} />
                 : <p>{session.hint}</p>}
             </>
           ) : (
@@ -523,6 +523,9 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   const client = useQueryClient();
   const view = "knowledge/" + folder;
   const prefix = directory ? directory + "/" : "";
+  const revealSelected = useCallback((node: HTMLAnchorElement | null) => {
+    node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, []);
   const selected = team.selected ? team.file : undefined;
   const key = ["folder-files", agent, folder, directory];
   const pages = useInfiniteQuery({
@@ -585,6 +588,7 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
     </div>}
     <div className={s.folder}>
       {files.map(item => <Link key={item.path} prefetch={false} href={team.href(item.path)}
+        ref={selected === item.path ? revealSelected : undefined}
         aria-label={item.path} title={item.path} aria-current={selected === item.path ? "page" : undefined}>
         <FileText size={14} aria-hidden /><span>{title(item.path)}</span>
       </Link>)}
@@ -626,17 +630,17 @@ function Reader({ agent, folder, team }: FolderProps) {
     [access.data, access.error, agent, revoke]);
   const view = session?.views.find(v => v.id === "knowledge/" + folder);
   const pages = useInfiniteQuery({
-    queryKey: ["folder-files", agent, folder, "landing", session?.viewer],
-    initialPageParam: 0,
+    queryKey: ["folder-files", agent, folder, ""],
+    initialPageParam: "",
     enabled: !!view && !view.unavailable && !team.file && !team.creating,
-    queryFn: ({ pageParam, signal }) => folderListing(agent, folder, "", pageParam, signal),
-    getNextPageParam: (last, _, offset) => {
-      const next = offset + last.files.length;
-      return last.files.length && next < last.count ? next : undefined;
-    },
+    staleTime: 30_000,
+    queryFn: ({ pageParam, signal }) => request<DirectoryPage>({ agent }, {
+      view: "knowledge/" + folder, directory: "", ...(pageParam && { cursor: pageParam }),
+    }, undefined, signal),
+    getNextPageParam: last => last.cursor,
     retry: false,
   });
-  const files = pages.data?.pages.flatMap(page => page.files);
+  const files = pages.data?.pages.flatMap(page => page.files.filter(item => !item.directory));
   const file = !team.selected || team.creating ? undefined : team.file ?? (view?.paths ? undefined : files?.[0]?.path);
   const fileKey = (path?: string) => ["workspace-file", agent, view?.id, session?.viewer, path];
   const document = useQuery({
@@ -665,7 +669,7 @@ function Reader({ agent, folder, team }: FolderProps) {
     {view.syncedAt && <small>{view.stale ? "Sync failed. Last synced " : "Synced "}{new Date(view.syncedAt).toLocaleString()}</small>}
     {team.creating && (!view.writable || view.document) ? <p role="status">Cannot create files here.</p> :
       !file && !team.creating ? <p role="status">{pages.error ? "Couldn’t load files." :
-        !files ? "Reading folder…" : files.length ? "Select a file" : "No files yet."}</p> :
+        !files ? "Reading folder…" : pages.data?.pages[0]?.files.length ? "Select a file" : "No files yet."}</p> :
       file && document.isPending ? <p role="status">Opening file…</p> :
       file && document.error ? <p role="alert">File unavailable. <button onClick={() => void document.refetch()}>Retry</button></p> :
       <Collection key={JSON.stringify([session.viewer, agent, folder, file, team.creating])} session={session}
