@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { DatabaseError } from "@melon/agent-runtime/workspace-sqlite";
 import { databaseScope, workspaceDatabases } from "./databases";
 import { searchWorkspace } from "./search";
@@ -38,6 +39,15 @@ export async function workspaceRequest(request: Request, agent: string) {
       const key = databaseScope(agent, entry?.sharedWorkspace);
       if (!key || mode !== "local") throw new DocumentError(403);
       const db = workspaceDatabases(key);
+      const download = params.get("download");
+      if (download !== null) {
+        const output = await db.download(download, write ? await request.json() : undefined, request.signal);
+        return new Response(Readable.toWeb(output.stream) as ReadableStream, { headers: {
+          ...headers, "content-disposition": 'attachment; filename="' + output.filename + '"',
+          "content-type": "application/octet-stream", "content-length": String(output.size),
+          "etag": '"' + output.revision + '"',
+        } });
+      }
       const input = write ? await request.json() : { action: "list" };
       return json(await db.run(input, write, request.signal));
     }

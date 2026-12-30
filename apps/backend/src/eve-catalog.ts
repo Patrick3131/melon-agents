@@ -110,6 +110,7 @@ export function catalogServices(entry: Installation, mode: "local" | "private" |
     ...(local && entry.connections && { hasProviderTools: true }),
     integrations: local ? integrations(entry) : undefined,
     ...(mode && entry.sharedWorkspace && { workspace: true }),
+    databaseScope: local ? databaseScope(entry.agent.definition.id, entry.sharedWorkspace) : undefined,
     sharedWorkspace: !!mode && !!entry.sharedWorkspace,
     hasStatus: !!entry.status,
     workspaceSchedules: local && entry.workspaceSchedules ? {

@@ -26,7 +26,9 @@ export const databaseInput = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("restore"), name, revision: revision.nullable(), snapshot: revision }),
 ]);
 export type DatabaseRequest = z.infer<typeof databaseInput>;
-type Request = DatabaseRequest | { action: "validate" };
+const selection = z.strictObject({ ...statement, format: z.enum(["csv","json"]), revision });
+type Request = DatabaseRequest | { action: "validate" } |
+  (z.infer<typeof selection> & { action: "export"; destination: string });
 type Result = {
   changes?: number;
   objects?: { name: string; type: string; owner: string; sql: string | null;
@@ -171,5 +173,21 @@ export function databases(directory: string) {
       }
     });
   }
-  return { run, snapshot };
+  async function download(id: string, filter?: unknown, signal?: AbortSignal) {
+    return snapshot(id, async (path, current) => {
+      const query = filter === undefined ? undefined : selection.parse(filter);
+      if (query && query.revision !== current) throw new DatabaseError(409, "Data changed. Refresh before exporting.");
+      const destination = join(directory, randomUUID() + ".export");
+      try {
+        if (query) await execute(path, { ...query, action: "export", destination }, signal);
+        signal?.throwIfAborted();
+        // Pin the open descriptor before the temporary name is removed.
+        const handle = await open(query ? destination : path, "r");
+        const size = (await handle.stat()).size;
+        return { stream: handle.createReadStream({ signal }), size, revision: current,
+          filename: id + "." + (query?.format ?? "sqlite") };
+      } finally { if (query) await rm(destination, { force: true }); }
+    });
+  }
+  return { run, snapshot, download };
 }

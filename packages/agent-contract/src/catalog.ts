@@ -119,6 +119,7 @@ export interface Definition {
   hasResults?: boolean;
   dashboardChat?: boolean;
   sharedWorkspace?: boolean;
+  databaseScope?: string;
   conversation?: { field: string; placeholder: string };
   catalogNotice?: string;
   workspace?: boolean;

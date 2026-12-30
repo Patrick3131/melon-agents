@@ -1,0 +1,179 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Database, RefreshCw, Search } from "lucide-react";
+import { database, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
+import { teamLink } from "../../lib/teams";
+import s from "./database.module.css";
+
+type Source = { team: string; agent: string; scope: string; name: string };
+type Schema = { revision: string; objects: Relation[] };
+export function databaseLink(team: string, agent: string, name: string, table?: string) {
+  return teamLink(team, "tables", { agent, view: "database", database: name, table });
+}
+export function DatabaseView({ table, ...source }: Source & { table?: string }) {
+  const { team, agent, scope, name } = source;
+  const schema = useQuery({ queryKey: ["workspace-db", scope, agent, name, "schema"],
+    queryFn: ({ signal }) => database<Schema>(agent, name, { action: "schema" }, signal), retry: false });
+  const relations = schema.data?.objects.filter(o => o.type === "table" || o.type === "view") ?? [];
+  const selected = table ? relations.find(o => o.name === table) : relations[0];
+  return <section className={s.database}>
+    <header><Database size={18} aria-hidden /><h2>{name}.sqlite</h2>
+      <a className={s.download} href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
+        download={name + ".sqlite"}>Download SQLite</a>
+      <button title="Refresh database" aria-label="Refresh database" disabled={schema.isFetching}
+        onClick={() => void schema.refetch()}><RefreshCw size={15} /></button></header>
+    {schema.isError ? <p role="alert">{schema.error.message}</p> :
+      schema.isPending ? <p role="status">Opening database…</p> : <>
+        <nav aria-label="Tables and views">{relations.map(o => <Link key={o.name}
+          aria-current={o === selected ? "page" : undefined} prefetch={false}
+          href={databaseLink(team, agent, name, o.name)}>{o.name}{o.type === "view" && " · View"}</Link>)}</nav>
+        {selected ? <Grid key={selected.name} source={source} relation={selected} revision={schema.data.revision} /> :
+          <p>{table ? "Table unavailable. Select another table." : "This database has no tables yet."}</p>}
+      </>}
+  </section>;
+}
+
+function Grid({ source, relation, revision }: { source: Source; relation: Relation; revision: string }) {
+  const { agent, name, scope } = source;
+  const client = useQueryClient();
+  const [offsets, setOffsets] = useState([0]);
+  const offset = offsets.at(-1)!;
+  const [sort, order] = useState({ field: "", desc: false });
+  const [filter, apply] = useState({ text: "", field: "" });
+  const [hidden, hide] = useState<string[]>([]);
+  const [adding, add] = useState(false);
+  const [record, select] = useState<{ row: DataPage["rows"][number] | null; revision: string; columns: string[] }>();
+  const [changes, change] = useState(new Map<string, string | null>());
+  const canEdit = relation.type === "table" && relation.columns.some(c => c.pk);
+  function openRecord(row: DataPage["rows"][number] | null) {
+    if (!query.data) return;
+    select({ row, revision, columns: query.data.columns });
+    change(new Map());
+    mutation.reset();
+    add(false);
+  }
+  const statement = tableQuery(relation, filter.text, sort.field, sort.desc, filter.field);
+  const base = ["workspace-db", scope, agent, name];
+  const query = useQuery({ queryKey: [...base, revision, statement, offset],
+    queryFn: ({ signal }) => database<DataPage>(agent, name, { action: "query", sql: statement.sql,
+      params: statement.params, revision, offset, limit: 50 }, signal), retry: false });
+  const count = useQuery({ queryKey: [...base, revision, statement.countSql, statement.params],
+    queryFn: ({ signal }) => database<DataPage>(agent, name, { action: "query", sql: statement.countSql,
+      params: statement.params, revision, limit: 1 }, signal), retry: false });
+  const mutation = useMutation({
+    mutationFn: (sql?: string) => {
+      const edit = sql ? { sql } : rowChange(relation, record!.columns, record!.row, changes);
+      return database(agent, name, { action: "write", revision: sql ? revision : record!.revision, statements: [edit] });
+    },
+    onSuccess: async () => {
+      add(false);
+      select(undefined);
+      await client.invalidateQueries({ queryKey: [...base, "schema"] });
+    },
+  });
+  const download = useMutation({ mutationFn: (format: "csv" | "json") => exportRows(agent, name, {
+    sql: statement.sql, params: statement.params, revision,
+  }, format) });
+  const page = query.data;
+  const visible = page?.columns.flatMap((column, i) => hidden.includes(column) ? [] : [i]) ?? [];
+  return <>
+    <div className={s.controls}>
+      <form onSubmit={event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        apply({ text: String(data.get("text")), field: String(data.get("field")) });
+        setOffsets([0]);
+      }}>
+        <select name="field" aria-label="Filter column"><option value="">All columns</option>
+          {relation.columns.map(c => <option key={c.name}>{c.name}</option>)}</select>
+        <input type="search" name="text" aria-label="Search rows" placeholder="Search rows" maxLength={512}/>
+        <button type="submit" aria-label="Search"><Search size={16} /></button>
+      </form>
+      <details className={s.columns}><summary>Columns</summary><div>
+        {page?.columns.map((c,i) => <label key={c}>
+          <input type="checkbox" checked={!hidden.includes(c)} disabled={visible.length === 1 && visible.includes(i)}
+            onChange={event => hide(event.target.checked ? hidden.filter(h => h !== c) : [...hidden, c])}/>{c}
+        </label>)}
+      </div></details>
+      {relation.type === "table" && <>
+        <button disabled={!page || mutation.isPending} onClick={() => openRecord(null)}>+ Row</button>
+        <button disabled={mutation.isPending} onClick={() => { select(undefined); mutation.reset(); add(!adding); }} aria-expanded={adding}>+ Field</button>
+      </>}
+      <details className={s.columns}><summary>Export</summary><div>
+        <button disabled={download.isPending} onClick={() => download.mutate("csv")}>Spreadsheet-safe CSV</button>
+        <button disabled={download.isPending} onClick={() => download.mutate("json")}>JSON</button>
+        <p>All matching rows and columns</p>
+      </div></details>
+      {download.isError && <p role="alert">{download.error.message}</p>}
+    </div>
+    {record && <form className={s.record} onSubmit={event => { event.preventDefault(); mutation.mutate(undefined); }}>
+      <header><strong>{record.row ? "Record" : "New row"}</strong>
+        <button type="button" onClick={() => select(undefined)}>Close</button></header>
+      {record.row && !canEdit && <p>{relation.type === "view" ? "Read-only view" : "Read only · No primary key"}</p>}
+      {record.columns.map((column,i) => {
+        const c = relation.columns.find(col => col.name === column);
+        const initial = record.row?.[i];
+        const editable = c && !c.hidden && (!record.row || canEdit && !c.pk) && (initial === null || typeof initial !== "object");
+        const value = changes.has(column) ? changes.get(column) : initial;
+        return <label key={column}><span>{column}{c?.pk ? " · Key" : ""}</span>
+          {editable ? <textarea rows={1} placeholder={value === null ? "NULL" : "Default"}
+            value={String(value ?? "")} onChange={event => change(new Map(changes).set(column, event.target.value))}/> :
+            <span>{initial === null ? "NULL" : typeof initial === "object" ? "Binary" : String(initial ?? "")}</span>}
+          {editable && !c.required && !c.pk && <button type="button"
+            onClick={() => change(new Map(changes).set(column,null))}>Set null</button>}
+        </label>;
+      })}
+      {(!record.row || canEdit) && <button disabled={!changes.size || mutation.isPending}>Save row</button>}
+      {mutation.isError && <p role="alert">{mutation.error.message}</p>}
+    </form>}
+    {adding && <form className={s.field} onSubmit={event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const column = String(data.get("column")).trim();
+      const type = String(data.get("type"));
+      if (column && ["TEXT","INTEGER","REAL"].includes(type))
+        mutation.mutate("ALTER TABLE " + identifier(relation.name) + " ADD COLUMN " + identifier(column) + " " + type);
+    }}>
+      <input required name="column" placeholder="Field name" aria-label="Field name" maxLength={128}/>
+      <select aria-label="Field type" name="type"><option>TEXT</option><option>INTEGER</option><option>REAL</option></select>
+      <button disabled={mutation.isPending}>Add field</button>
+      <button type="button" onClick={() => add(false)}>Cancel</button>
+      {mutation.isError && <p role="alert">{mutation.error.message}</p>}
+    </form>}
+    {query.isError ? <p role="alert">{query.error.message}</p> : query.isPending ?
+      <p role="status">Loading rows…</p> : page && <>
+      <div className={s.grid} tabIndex={0} role="region" aria-label={relation.name}>
+        <table><thead><tr><th>Row</th>{visible.map(i => {
+          const field = page.columns[i];
+          const sorted = sort.field === field;
+          const Arrow = sort.desc ? ArrowDown : ArrowUp;
+          return <th key={field} aria-sort={sorted ? sort.desc ? "descending" : "ascending" : "none"}>
+            <button onClick={() => { order({ field, desc: sorted && !sort.desc }); setOffsets([0]); }}>
+              {field}{sorted && <Arrow size={14} />}</button>
+          </th>;
+        })}</tr></thead>
+        <tbody>{page.rows.map((row,index) => <tr key={offset + index}>
+          <td><button aria-label={"Open row " + (offset+index+1)} disabled={mutation.isPending}
+            onClick={() => openRecord(row)}>{offset+index+1}</button></td>
+          {visible.map(i => <td key={i}>{row[i] === null ? <em>NULL</em> :
+            typeof row[i] === "object" ? <em>Binary</em> : String(row[i])}</td>)}
+        </tr>)}</tbody></table>
+        {!page.rows.length && <p>{filter.text ? "No matching rows." : "No rows yet."}</p>}
+      </div>
+      <footer>
+        <span>{page.rows.length ? offset + 1 : 0}–{offset + page.rows.length}
+          {count.data && " of " + String(count.data.rows[0][0])}</span>
+        <button aria-label="Previous page" disabled={!offset} onClick={() => setOffsets(offsets.slice(0,-1))}><ChevronLeft size={16}/></button>
+        <button aria-label="Next page" disabled={page.next === undefined}
+          onClick={() => setOffsets([...offsets, page.next!])}><ChevronRight size={16}/></button>
+      </footer>
+    </>}
+    <details className={s.schema}><summary>Schema and relationships</summary>
+      <pre>{relation.sql}</pre>
+      {relation.references.map((key,i) => <p key={i}>{key.from} → {key.table}.{key.to ?? "primary key"}</p>)}
+    </details>
+  </>;
+}

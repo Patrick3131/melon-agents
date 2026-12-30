@@ -3,11 +3,13 @@
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
 import { useQueries } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, Table2, Users, X } from "lucide-react";
+import { Database, ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, Table2, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { alphabetical } from "../../lib/alphabetical";
+import { DatabaseView, databaseLink } from "./database";
+import { endpoint } from "../../lib/database";
 import { api } from "../../lib/api";
 import { revealFolder, tableGroups } from "../../lib/collections";
 import { teamLink, teamMarkdown } from "../../lib/teams";
@@ -52,8 +54,20 @@ function Roster({ team, members, href }: Team & { href: string }) {
 const label = (r: WorkspaceResource) => r.label ?? r.name;
 
 export function TeamData({ team, members, tab }: WorkspaceScope) {
+  const params = useSearchParams();
+  const owners = members.filter((member, i) => member.databaseScope &&
+    members.findIndex(other => other.databaseScope === member.databaseScope) === i);
+  const stores = useQueries({ queries: owners.map(member => ({
+    queryKey: ["workspace-db-list", team, member.id, member.databaseScope],
+    queryFn: ({ signal }: { signal: AbortSignal }) => api<{ databases: string[] }>(endpoint(member.id), { signal }),
+    staleTime: 15000, refetchInterval: 30000, retry: false,
+  })) });
+  const databases = stores.flatMap((store,i) => store.isError ? [] :
+    (store.data?.databases ?? []).map(name => ({ name, member: owners[i] })));
+  const owner = members.find(member => member.id === params?.get("agent"));
+  const database = params?.get("view") === "database" && owner?.databaseScope ? params.get("database") : null;
   const { key, resources, folders, sheets, file, record, draft, creating, generated, landing, active } =
-    workspaceSelection({ team, members, tab }, useSearchParams());
+    workspaceSelection({ team, members, tab }, params);
   const rosterLink = teamLink(team, "files", { file: "TEAM.md" });
   const link = (entry: typeof resources[number], file?: string, create?: boolean) =>
     teamLink(team, entry.resource.folder ? "files" : "tables",
@@ -162,7 +176,11 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   }}>
     <h3>Files</h3>
     {entries.map(item => item.node)}
-    {!folders.length && <p>No folders</p>}
+    {databases.map(({ name, member }) => <Link key={"file-" + member.id + name} prefetch={false}
+      href={databaseLink(team, member.id, name)}>
+      <Database size={15} aria-hidden /><span>{name}.sqlite</span>
+    </Link>)}
+    {!folders.length && !databases.length && <p>No folders</p>}
     <h3>Tables</h3>
     {tables.map(group => {
       const entry = group.views.find(view => link(view) === current) ?? group.views[0];
@@ -171,7 +189,14 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
         <Table2 size={15} aria-hidden /><span>{group.name}</span>
       </Link>;
     })}
-    {!sheets.length && <p>No tables</p>}
+    {databases.map(({ name, member }) => <Link key={"table-" + member.id + name} prefetch={false}
+      aria-current={database === name && owner?.databaseScope === member.databaseScope ? "page" : undefined}
+      href={databaseLink(team, member.id, name)}>
+      <Database size={15} aria-hidden /><span>{name}{owners.length > 1 && <small> · {member.name}</small>}</span>
+    </Link>)}
+    {stores.map((store, i) => store.isError && <button key={owners[i].id}
+      onClick={() => void store.refetch()}>Retry database list</button>)}
+    {!sheets.length && !databases.length && !stores.some(s => s.isPending || s.isError) && <p>No tables</p>}
   </nav>;
 
   if (showingIndex) return <section className={s.mobileTree}>
@@ -180,6 +205,9 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   </section>;
 
   function content() {
+    if (database && owner?.databaseScope) return <DatabaseView team={team} agent={owner.id}
+      key={owner.databaseScope + "/" + database} scope={owner.databaseScope} name={database}
+      table={params?.get("table") ?? undefined} />;
     if (generated) return <Roster team={team} href={rosterLink} members={members} />;
     if (!active) return <p role="status">{!landing ?
       "Resource unavailable. Choose another item." : tab === "tables" ?

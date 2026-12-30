@@ -1,5 +1,6 @@
 // One short-lived process per operation. A stuck native query can be killed
 // without interrupting Eve or committing a partially written staging file.
+import { openSync, closeSync, writeFileSync } from "node:fs";
 import { DatabaseSync, constants as sql } from "node:sqlite";
 
 const safeReads = new Set([sql.SQLITE_READ, sql.SQLITE_SELECT, sql.SQLITE_RECURSIVE]);
@@ -71,6 +72,42 @@ function queryPage(db, input) {
   return { columns, rows, ...(more && { next: input.offset + rows.length }) };
 }
 
+function exportRows(db, input) {
+  const q = statement(db, input);
+  const names = q.columns().map(c => c.name);
+  if (!names.length || new Set(names).size !== names.length) throw Error("Use unique result column names");
+  let bytes = 0, count = 0, buffer = "";
+  const fd = openSync(input.destination, "wx", 0o600);
+  function append(text, flush = false) {
+    bytes += Buffer.byteLength(text);
+    if (bytes > 64 * 1024 * 1024) throw Error("Export exceeds 64 MB. Download SQLite instead.");
+    buffer += text;
+    if (flush || buffer.length >= 65536) {
+      writeFileSync(fd, buffer);
+      buffer = "";
+    }
+  }
+  function csv(values) {
+    return values.map(value => {
+      if (value === null) return "";
+      const text = typeof value === "object" ? value.base64 : String(value);
+      const prefix = typeof value === "string" && /^[\s]*[=+@-]/.test(text) ? "'" : "";
+      return '"' + prefix + text.replaceAll('"', '""') + '"';
+    }).join(",") + "\r\n";
+  }
+  try {
+    const json = input.format === "json";
+    append(json ? "[" : csv(names));
+    for (const raw of q.iterate(...input.params)) {
+      const row = raw.map(scalar);
+      append(json ? (count ? "," : "") + JSON.stringify(Object.fromEntries(names.map((key,i) => [key, row[i]]))) : csv(row));
+      count++;
+    }
+    append(json ? "]\n" : "", true);
+    return { count };
+  } finally { closeSync(fd); }
+}
+
 function run({ file, request }) {
   const write = request.action === "write" || request.action === "create";
   const db = new DatabaseSync(file, {
@@ -93,6 +130,7 @@ function run({ file, request }) {
     }
     db.exec("PRAGMA query_only=ON");
     if (request.action === "validate") check(db);
+    if (request.action === "export") { db.setAuthorizer(authorize(false)); return exportRows(db, request); }
     if (request.action !== "query") return { objects: schema(db) };
     db.setAuthorizer(authorize(false));
     return queryPage(db, request);

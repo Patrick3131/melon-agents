@@ -29,12 +29,12 @@ export async function readCatalog(request: Request, installed: readonly Installa
 export function directoryEntry(def: Definition): Definition {
   const {
     id, name, description, version, kind, groups, agentIds, roles, skills, examples, settings, integrations,
-    hasStatus, hasProviderTools, hasResults, sharedWorkspace, workspace, resources,
+    hasStatus, hasProviderTools, hasResults, sharedWorkspace, databaseScope, workspace, resources,
     scheduling, workspaceSchedules, channelOnly, conversation, dashboardChat,
   } = def;
   return {
     id, name, description, version, kind, groups, agentIds, settings, integrations,
-    hasStatus, hasProviderTools, hasResults, sharedWorkspace, workspace, resources,
+    hasStatus, hasProviderTools, hasResults, sharedWorkspace, databaseScope, workspace, resources,
     scheduling, workspaceSchedules, channelOnly, conversation, dashboardChat,
     examples,
     inputSchema: {}, outputSchema: {}, example: null,

@@ -1,0 +1,61 @@
+import { api } from "./api";
+
+export type Column = { name: string; type: string; required: number; pk: number; hidden: number };
+export type Relation = { name: string; type: "table" | "view"; columns: Column[]; sql: string;
+  references: { from: string; table: string; to: string }[] };
+export type DataPage = { columns: string[]; rows: (string | number | null | { base64: string })[][];
+  next?: number; revision: string };
+export const endpoint = (agent: string) => "workspaces/" + encodeURIComponent(agent) + "?database";
+export function database<T>(agent: string, name: string, request: object, signal?: AbortSignal) {
+  return api<T>(endpoint(agent), { method: "POST", signal, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...request, name }) });
+}
+export function identifier(name: string) {
+  return '"' + name.replaceAll('"', '""') + '"';
+}
+
+export function tableQuery(relation: Relation, search: string, sort: string, descending: boolean, filter = "") {
+  const columns = relation.columns.filter(c => c.hidden !== 1);
+  const fields = columns.map(c => c.name);
+  const selected = fields.includes(filter) ? [filter] : fields;
+  const keys = columns.filter(c => c.pk).sort((a,b) => a.pk-b.pk).map(c => c.name);
+  const order = [...new Set([...(fields.includes(sort) ? [sort] : []), ...(keys.length ? keys : fields)])];
+  const where = search ? " WHERE " + selected.map(c =>
+    "instr(lower(CAST(" + identifier(c) + " AS TEXT)),lower(?))>0").join(" OR ") : "";
+  const from = " FROM " + identifier(relation.name) + where;
+  return { sql: "SELECT *" + from + " ORDER BY " + order.map(c =>
+    identifier(c) + (descending && c === sort ? " DESC" : "")).join(", "),
+    countSql: "SELECT count(*)" + from, params: search ? selected.map(() => search) : [] };
+}
+
+export function rowChange(relation: Relation, columns: string[], original: DataPage["rows"][number] | null,
+  values: Map<string, string | null>) {
+  if (relation.type !== "table") throw Error("Views are read only.");
+  const keys = relation.columns.filter(c => c.pk);
+  const writable = relation.columns.filter(c => !c.hidden && values.has(c.name) && !(original && c.pk));
+  const fields = writable.map(c => identifier(c.name));
+  const params: (number|string|null)[] = writable.map(c => values.get(c.name)!);
+  const target = identifier(relation.name);
+  if (!original) return { sql: "INSERT INTO " + target + (fields.length
+    ? " (" + fields.join(",") + ") VALUES (" + fields.map(() => "?").join(",") + ")" : " DEFAULT VALUES"), params };
+  if (!keys.length || !fields.length) throw Error("Choose an editable field in a record with a primary key.");
+  for (const key of keys) {
+    const value = original[columns.indexOf(key.name)];
+    if (typeof value !== "string" && typeof value !== "number") throw Error("This record has no editable key.");
+    params.push(value);
+  }
+  return { sql: "UPDATE " + target + " SET " + fields.map(f => f + "=?").join(",") +
+    " WHERE " + keys.map(k => identifier(k.name) + "=?").join(" AND "), params };
+}
+
+export async function exportRows(agent: string, name: string, request: object, format: "csv" | "json") {
+  const response = await fetch("/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name), {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...request, format }),
+  });
+  if (!response.ok) throw Error((await response.json()).error ?? "Export failed.");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = name + "." + format;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}

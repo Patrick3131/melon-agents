@@ -1,3 +1,5 @@
+import { pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
 import { privateWorkbench } from "../../../config";
 import { operatorAccess } from "../../../operator";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -5,7 +7,7 @@ import { backendHeaders, backendOrigin } from "@melon/dashboard/backend";
 
 // Use the socket peer, never a client-supplied forwarding header. The app
 // router's Web Request does not expose the peer on the dev server.
-export const config = { api: { bodyParser: { sizeLimit: "6mb" } } };
+export const config = { api: { responseLimit: "256mb", bodyParser: { sizeLimit: "6mb" } } };
 export default async function workspace(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -29,7 +31,7 @@ export default async function workspace(
   url.search = new URL(req.url!, "http://localhost").search;
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  if (req.method === "GET") res.once("close", cancel);
+  if (req.method === "GET" || url.searchParams.has("download")) res.once("close", cancel);
   try {
     const response = await fetch(url, {
       method: req.method,
@@ -44,9 +46,19 @@ export default async function workspace(
       },
       body: req.method === "POST" ? JSON.stringify(req.body) : undefined,
     });
+    const disposition = response.headers.get("content-disposition");
+    if (response.ok && response.body && disposition?.startsWith("attachment;")) {
+      res.setHeader("Content-Disposition", disposition);
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      const size = response.headers.get("content-length");
+      if (size) res.setHeader("Content-Length", size);
+      await pipeline(Readable.fromWeb(response.body as import("node:stream/web").ReadableStream), res);
+      return;
+    }
     res.status(response.status).json(await response.json());
   } catch {
-    if (!res.destroyed) res.status(503).json({ error: "Workspace unavailable" });
+    if (!res.destroyed && !res.headersSent) res.status(503).json({ error: "Workspace unavailable" });
   } finally {
     res.off("close", cancel);
   }

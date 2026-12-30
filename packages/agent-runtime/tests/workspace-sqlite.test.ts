@@ -68,3 +68,23 @@ test("read grants, invalid operations, cancellation and foreign key errors leave
     { columns: ["count(*)"], rows: [[2]], revision });
   assert.deepEqual((await readdir(dir)).sort(), ["ads.sqlite","history"]);
 });
+
+test("downloads pin one revision across writes and include every matching row", async t => {
+  const { dir, db, run, revision } = await fixture(t);
+  const native = await db.download("ads");
+  const result = await run("write", { revision, statements: [
+    { sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 250) INSERT INTO advertisers(name) SELECT '='||i FROM n" },
+  ] });
+  assert.ok("revision" in result);
+  const { buffer, text } = await import("node:stream/consumers");
+  const { createHash } = await import("node:crypto");
+  assert.equal(createHash("sha256").update(await buffer(native.stream)).digest("hex"), revision);
+  const query = { sql: "SELECT name, NULL AS note FROM advertisers WHERE id > ? ORDER BY id", params: [2], revision: result.revision };
+  const rows = JSON.parse(await text((await db.download("ads", { ...query, format:"json" })).stream));
+  assert.equal(rows.length, 250);
+  assert.deepEqual(rows[249], { name: "=250", note: null });
+  const csv = await text((await db.download("ads", { ...query, format:"csv" })).stream);
+  assert.ok(csv.includes('"\'=250"'));
+  await assert.rejects(db.download("ads", { ...query, revision, format:"csv" }), { status: 409 });
+  assert.deepEqual((await readdir(dir)).sort(), ["ads.sqlite","history"]);
+});
