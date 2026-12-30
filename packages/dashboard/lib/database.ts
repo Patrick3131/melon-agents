@@ -48,14 +48,15 @@ export function rowChange(relation: Relation, columns: string[], original: DataP
     " WHERE " + keys.map(k => identifier(k.name) + "=?").join(" AND "), params };
 }
 
-export async function exportRows(agent: string, name: string, request: object, format: "csv" | "json") {
+export async function exportRows(agent: string, name: string, request: object, format: "csv" | "json", table: string) {
   const response = await fetch("/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name), {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...request, format }),
   });
   if (!response.ok) throw Error((await response.json()).error ?? "Export failed.");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(await response.blob());
-  link.download = name + "." + format;
+  const label = table.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(0, 100);
+  link.download = (name === label ? name : name + "-" + label) + "." + format;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

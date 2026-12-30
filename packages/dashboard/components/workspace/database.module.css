@@ -67,8 +67,14 @@
 @media (pointer:coarse) {
   .database :is(button,summary,select,input:not([type=checkbox])), .database nav a { min-height:44px; }
 }
-.download { margin-left:auto; color:var(--accent); }
-.download:hover { text-decoration:underline; }
+.database .export { margin-left:auto; color:var(--accent); background:var(--tint); font-weight:600; }
+.backup { position:relative; margin-left:auto; color:var(--muted); }
+.backup a {
+  position:absolute; z-index:4; right:0; display:block; white-space:nowrap; padding:10px 12px;
+  color:var(--ink); background:var(--card); border:1px solid var(--border);
+  border-radius:var(--control-radius); box-shadow:0 6px 20px #0001;
+}
+.backup a:hover { text-decoration:underline; }
 .database .record { flex-direction:column; align-items:stretch; padding:12px; border:1px solid var(--border); border-radius:var(--control-radius); }
 .record header { justify-content:space-between; }
 .record label { display:grid; grid-template-columns:minmax(90px,24%) 1fr auto; gap:8px; align-items:center; }

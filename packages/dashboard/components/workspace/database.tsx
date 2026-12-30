@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Database, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Database, Download, RefreshCw, Search } from "lucide-react";
 import { database, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
@@ -21,8 +21,10 @@ export function DatabaseView({ table, ...source }: Source & { table?: string }) 
   const selected = table ? relations.find(o => o.name === table) : relations[0];
   return <section className={s.database}>
     <header><Database size={18} aria-hidden /><h2>{name}.sqlite</h2>
-      <a className={s.download} href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
-        download={name + ".sqlite"}>Download SQLite</a>
+      <details className={s.backup}><summary>Database options</summary>
+        <a href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
+          download={name + ".sqlite"}>Back up all tables (.sqlite)</a>
+      </details>
       <button title="Refresh database" aria-label="Refresh database" disabled={schema.isFetching}
         onClick={() => void schema.refetch()}><RefreshCw size={15} /></button></header>
     {schema.isError ? <p role="alert">{schema.error.message}</p> :
@@ -76,7 +78,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
   });
   const download = useMutation({ mutationFn: (format: "csv" | "json") => exportRows(agent, name, {
     sql: statement.sql, params: statement.params, revision,
-  }, format) });
+  }, format, relation.name) });
   const page = query.data;
   const visible = page?.columns.flatMap((column, i) => hidden.includes(column) ? [] : [i]) ?? [];
   return <>
@@ -102,10 +104,13 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
         <button disabled={!page || mutation.isPending} onClick={() => openRecord(null)}>+ Row</button>
         <button disabled={mutation.isPending} onClick={() => { select(undefined); mutation.reset(); add(!adding); }} aria-expanded={adding}>+ Field</button>
       </>}
-      <details className={s.columns}><summary>Export</summary><div>
-        <button disabled={download.isPending} onClick={() => download.mutate("csv")}>Spreadsheet-safe CSV</button>
-        <button disabled={download.isPending} onClick={() => download.mutate("json")}>JSON</button>
-        <p>All matching rows and columns</p>
+      <button className={s.export} disabled={!page || download.isPending}
+        title="All matching rows across pages, formatted for spreadsheets"
+        onClick={() => download.mutate("csv")}><Download size={15} aria-hidden />
+        {download.isPending && download.variables === "csv" ? "Exporting…" : "Export CSV"}</button>
+      <details className={s.columns}><summary>More formats</summary><div>
+        <button disabled={!page || download.isPending} onClick={() => download.mutate("json")}>Export JSON</button>
+        <p>All matching rows across pages</p>
       </div></details>
       {download.isError && <p role="alert">{download.error.message}</p>}
     </div>
