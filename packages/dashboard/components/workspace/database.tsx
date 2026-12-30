@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Database, Download, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Database, Download, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
 import { database, databaseName, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
@@ -77,6 +77,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
       await client.invalidateQueries({ queryKey: [...base, "schema"] });
     },
   });
+  const formats = useId();
   const download = useMutation({ mutationFn: (format: "csv" | "json") => exportRows(agent, name, {
     sql: statement.sql, params: statement.params, revision,
   }, format, relation.name) });
@@ -105,14 +106,18 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
         <button disabled={!page || mutation.isPending} onClick={() => openRecord(null)}>+ Row</button>
         <button disabled={mutation.isPending} onClick={() => { select(undefined); mutation.reset(); add(!adding); }} aria-expanded={adding}>+ Field</button>
       </>}
-      <button className={s.export} disabled={!page || download.isPending}
-        title="All matching rows across pages, formatted for spreadsheets"
-        onClick={() => download.mutate("csv")}><Download size={15} aria-hidden />
-        {download.isPending && download.variables === "csv" ? "Exporting…" : "Export CSV"}</button>
-      <details className={s.columns}><summary>More formats</summary><div>
-        <button disabled={!page || download.isPending} onClick={() => download.mutate("json")}>Export JSON</button>
-        <p>All matching rows across pages</p>
-      </div></details>
+      <button type="button" className={s.export} disabled={!page || download.isPending} popoverTarget={formats}>
+        <Download size={14} aria-hidden />{download.isPending ? "Exporting…" : "Export"}<ChevronDown size={13} aria-hidden />
+      </button>
+      <div id={formats} popover="auto" className={s.formats} role="group" aria-label="Export format">
+        <small>All matching rows</small>
+        <button type="button" popoverTarget={formats} popoverTargetAction="hide" onClick={() => download.mutate("csv")}>
+          <FileSpreadsheet size={15} aria-hidden />CSV
+        </button>
+        <button type="button" popoverTarget={formats} popoverTargetAction="hide" onClick={() => download.mutate("json")}>
+          <FileJson size={15} aria-hidden />JSON
+        </button>
+      </div>
       {download.isError && <p role="alert">{download.error.message}</p>}
     </div>
     {record && <form className={s.record} onSubmit={event => { event.preventDefault(); mutation.mutate(undefined); }}>
