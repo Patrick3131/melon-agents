@@ -1,14 +1,18 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { FileText, ArrowLeft, Download } from "lucide-react";
 import { IconAction } from "../ui/icon-action";
 import { MarkdownReader } from "../markdown-reader";
 import { Markdown } from "../markdown";
 
+const DataPreview = dynamic(() => import("../workspace/data-preview"));
+
 type FileEntry = { name: string; href: string };
 type Revision = { revision: string; files: FileEntry[] };
 
 export function TextPreview({name,text,fileHref}:{name:string;text:string;fileHref?:(path:string)=>string|undefined}) {
+  if (/\.(csv|json)$/i.test(name)) return <DataPreview key={name} name={name} text={text}/>;
   return /\.md$/i.test(name) ? <Markdown text={text} fileHref={fileHref}/> : <pre>{text}</pre>;
 }
 

@@ -430,8 +430,8 @@ function Collection({
                     [folder?.label, writable ? "Can edit" : "Read only"].filter(Boolean).join(" · ")
                   } />
                 )}
-                {/\.md$/i.test(path) && (
-                  <IconAction label="Source" hint={raw ? "Show preview" : "Show Markdown source"}>
+                {/\.(md|csv|json)$/i.test(path) && (
+                  <IconAction label="Source" hint={raw ? "Show preview" : "Show source"}>
                     <button aria-pressed={raw} onClick={() => source(!raw)}>
                       <CodeXml size={16} aria-hidden />
                     </button>

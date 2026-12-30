@@ -1,0 +1,17 @@
+.csv { min-width:0; font-size:13px; font-variant-numeric:tabular-nums; }
+.csv header, .csv button { display:flex; gap:6px; align-items:center; }
+.csv header { flex-wrap:wrap; padding-bottom:10px; }
+.csv header span, .json small { color:var(--muted); }
+.csv header input { border:1px solid var(--border); background:var(--card); padding:7px 9px; border-radius:var(--control-radius); width:200px; max-width:100%; margin-right:auto; }
+.csv > div { max-height:60dvh; overflow:auto; border:1px solid var(--border); border-radius:var(--control-radius); }
+.csv table { border-collapse:separate; border-spacing:0; width:100%; text-align:left; }
+.csv th { position:sticky; top:0; background:var(--card); }
+.csv table td { min-width:96px; max-width:440px; white-space:pre-wrap; word-break:break-word; }
+.csv :is(th, td) { border-bottom:1px solid var(--border); padding:8px; }
+.csv tbody tr:last-child td { border-bottom:none; }
+.csv tbody tr:hover, .json summary:hover { background:var(--soft); }
+.csv p { padding:12px; }
+.json { font:13px/1.8 var(--ui-mono); overflow-wrap:anywhere; }
+.json summary { cursor:pointer; }
+.json details > div { margin-left:6px; border-left:1px solid var(--border); padding-left:14px; }
+.json strong { color:var(--muted); }
