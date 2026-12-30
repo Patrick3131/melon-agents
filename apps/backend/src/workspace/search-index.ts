@@ -46,8 +46,13 @@ export async function searchFiles(fs: ReadWriteFs, root: string, needle: string,
       dirty = true;
       if (pages.get(key)?.page === page) pages.get(key)?.expire();
     }
+    // A rename can also invalidate descendants whose watchers still point
+    // at the old inode. Drop the whole root when names change.
     try {
-      watcher = watch(join(root, prefix), { persistent: false }, expire);
+      watcher = watch(join(root, prefix), { persistent: false }, event => {
+        expire();
+        if (event === "rename") invalidateSearch(root);
+      });
       watcher.on("error", expire);
     } catch { dirty = true; } // No watch support or descriptor capacity. Scan normally.
     try {

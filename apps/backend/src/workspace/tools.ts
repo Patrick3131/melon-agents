@@ -1,3 +1,4 @@
+import { invalidateSearch } from "./search-index";
 import { workspaceDatabases } from "./databases";
 import { mountedName } from "@melon/agent-contract/eve";
 import type { defineDynamic, ToolContext } from "eve/tools";
@@ -114,21 +115,35 @@ export function fileResolver(
     // tools distinct from disabled built-ins and any private sandbox tools.
     const mount = ctx.session.parent && caller?.attributes.melonMount;
     const toolName = (name: string) => mountedName(typeof mount === "string" ? mount : undefined, name);
-    const run = <T>(context: ToolContext, operation: () => Promise<T>, read?: FileRead) =>
+    const run = <T>(context: ToolContext, operation: () => Promise<T>, read?: FileRead, changes = false) =>
       checked(resolve, context.session, grant.binding, context.abortSignal, async current => {
         const file = read && await fixedFile(current, read);
         if (file) return file as T;
-        return withDocuments(directoryFor(current), operation, mounted(current.knowledge), current.writable);
+        const root = directoryFor(current);
+        return withDocuments(root, async () => {
+          try { return await operation(); }
+          finally {
+            // A shell call may update several mounts before an OS notification arrives.
+            if (changes) {
+              invalidateSearch(root);
+              for (const source of current.knowledge ?? [])
+                if (source.root && source.writable) invalidateSearch(source.root);
+            }
+          }
+        }, mounted(current.knowledge), current.writable);
       });
+    const mutate = <T>(context: ToolContext, operation: () => Promise<T>) => run(context, operation, undefined, true);
     const files = Object.fromEntries(
       Object.entries(tools).map(([name, tool]) => [
         toolName(name),
         tool === workspaceTools.bash
-          ? guardedBash(run)
+          ? guardedBash(mutate)
           : {
               ...tool,
               execute: (input: never, context: ToolContext) =>
-                run(context, async () => tool.execute(input, context), tool === read_file ? input : undefined),
+                tool === workspaceTools.write_file || tool === workspaceTools.edit_file
+                  ? mutate(context, async () => tool.execute(input, context))
+                  : run(context, async () => tool.execute(input, context), tool === read_file ? input : undefined),
             },
       ]),
     );
