@@ -427,3 +427,12 @@
   .layout[data-team=true] .bar button { min-width: 44px; min-height: 44px; align-items: center; }
   .layout[data-team=true] :is(input, textarea) { font-size: 16px; }
 }
+
+.layout[data-team=true] .fileHeader h3 { font-size:17px; font-weight:620; }
+.location { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tree .tree { margin-left:8px; }
+.tree .folder a[aria-current] span { white-space:normal; overflow-wrap:anywhere; }
+@container (max-width:480px) {
+  .layout[data-team=true] .fileHeader > div { flex-basis:100%; display:block; }
+  .layout[data-team=true] .fileHeader { gap:3px; }
+}

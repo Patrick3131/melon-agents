@@ -411,6 +411,11 @@ test("the dashboard and Eve resolve the same authorized sources, without exposin
   const branch = await (await request("editor", alias + "&directory=research/2027/01/advertisers")).json();
   assert.deepEqual(branch.files, [{ path: oldPath, directory: false }]);
   assert.equal((await (await request("editor", alias + "&file=" + oldPath)).json()).body, file.body);
+  const original = await request("editor", alias + "&file=" + oldPath + "&download=1");
+  assert.match(original.headers.get("content-disposition") ?? "", /^attachment;/);
+  assert.equal(await original.text(), file.body);
+  const preview = await request("editor", alias + "&file=" + oldPath + "&preview=1");
+  assert.equal((await preview.json()).bytes, Buffer.byteLength(file.body));
   const metadata = await (await request("hidden")).text();
   assert.ok(!metadata.includes(root));
   assert.doesNotMatch(metadata, /Library|private-path/);
@@ -528,4 +533,24 @@ test("cached content matches follow changes, single-file grants and revocation",
   assert.deepEqual(await store.list({query:"second"}), []);
   allowed = false;
   await assert.rejects(store.list({query:"third"}), {status:403});
+});
+
+test("previews preserve complete UTF-8 revisions, bound large originals and reject linked paths", async () => {
+  const { writeFile, symlink, mkdir } = await import("node:fs/promises");
+  const { previewFile } = await import("../../apps/backend/src/workspace/documents");
+  const root = mkdtempSync(join(dir,"originals-"));
+  const store = documents(async () => ({ ...grant, collectionRoot:root }));
+  const saved = await store.save({ path:"text.md", parent:null, body:"\ufeffMünchen" });
+  assert.equal((await previewFile(store, saved.path)).revision,saved.revision);
+  await writeFile(join(root,"large.csv"),"a".repeat(1024*1024+1));
+  assert.equal((await previewFile(store,"large.csv")).body.length,65536);
+  await writeFile(join(root,"binary.pdf"), Buffer.from([255,0,254]));
+  assert.equal((await previewFile(store,"binary.pdf")).body,"");
+  const {handle} = await store.openFile("binary.pdf");
+  try { assert.deepEqual(await handle.readFile(),Buffer.from([255,0,254])); }
+  finally { await handle.close(); }
+  await mkdir(join(root,"folder"));
+  await symlink(root,join(root,"folder","link"));
+  await assert.rejects(store.openFile("folder/link/text.md"),{status:404});
+  await assert.rejects(store.openFile("../text.md"),{status:400});
 });

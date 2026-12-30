@@ -4,7 +4,9 @@ import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { constants } from "node:fs";
+import { open, realpath, lstat } from "node:fs/promises";
 import type { ReadWriteFs } from "just-bash";
 import { invalidateSearch, searchFiles } from "./search-index";
 import { storage } from "../config";
@@ -166,6 +168,30 @@ export function documents(authorize: Authorize) {
           .map(item => item.name);
       });
     },
+    async openFile(input: string) {
+      const root = await access();
+      const path = parse(documentPath, input);
+      return withDocuments(root, async () => {
+        const base = await realpath(root);
+        const file = join(base, path);
+        // Reject links in every component and confirm the opened inode before
+        // returning a descriptor to the caller. Writers use the same root lock.
+        if (await realpath(file).catch(() => null) !== file) throw new DocumentError(404);
+        const before = await lstat(file);
+        if (!before.isFile()) throw new DocumentError(404);
+        const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+          const stat = await handle.stat();
+          if (!stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev || await realpath(file) !== file)
+            throw new DocumentError(404);
+          await access();
+          return {handle, stat, path};
+        } catch (error) {
+          await handle.close();
+          throw error;
+        }
+      });
+    },
     async read(path: string) {
       return withDocuments(await access(), (fs) =>
         readFile(fs, parse(documentPath, path)),
@@ -234,4 +260,32 @@ export function documents(authorize: Authorize) {
       });
     },
   };
+}
+
+
+// Large originals remain available as downloads. A sample is never an edit base.
+export async function previewFile(store: ReturnType<typeof documents>, input: string) {
+  const { handle, stat, path } = await store.openFile(input);
+  try {
+    const partial = stat.size > limit;
+    const length = partial ? 64 * 1024 : stat.size;
+    const data = Buffer.alloc(length);
+    let offset = 0;
+    while (offset < length) {
+      const { bytesRead } = await handle.read(data, offset, length - offset, offset);
+      if (!bytesRead) throw new DocumentError(409);
+      offset += bytesRead;
+    }
+    const after = await handle.stat();
+    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new DocumentError(409);
+    const meta = { path, saved: stat.mtime.toISOString(), bytes: stat.size };
+    if (!data.includes(0)) {
+      let body: string | undefined;
+      try { body = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(data,{stream:partial}); }
+      catch { /* Treat invalid UTF-8 as binary. */ }
+      if (body !== undefined) return partial ? { ...meta, body, preview:"partial" }
+        : { ...meta, body, revision:createHash("sha256").update(data).digest("hex") };
+    }
+    return { ...meta, body:"", preview:"binary" };
+  } finally { await handle.close(); }
 }

@@ -123,6 +123,15 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     });
   }
 
+  const [width, setWidth] = useState(() => {
+    try { return Math.min(540, Math.max(212, Number(localStorage.getItem("explorerWidth")) || 272)); }
+    catch { return 272; }
+  });
+  function adjust(value: number) {
+    const next = Math.min(540, Math.max(212, Math.round(value)));
+    setWidth(next);
+    try { localStorage.setItem("explorerWidth", String(next)); } catch { /* Optional preference. */ }
+  }
   const [collapsed, collapse] = useState(false);
   const [drawer, show] = useState(false);
   useEffect(() => {
@@ -248,7 +257,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     const Icon = resource.folder ? Folder : Table2;
     const href = link(active);
     return <>
-      {!resource.singleFile && <header>
+      {!resource.singleFile && (!resource.folder || !file) && <header>
         <div className={s.title}>
           <Icon size={17} aria-hidden />
           <h2>{selectedTable?.name ?? label(resource)}</h2>
@@ -272,7 +281,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     </>;
   }
   return <div className={s.workspace}>
-    {!narrow && !collapsed && <aside className={s.explorer}>
+    {!narrow && !collapsed && <aside className={s.explorer} style={{width}}>
       <div className={s.top}>
         <h2>Workspace</h2>
         <button type="button" aria-label="Hide explorer" title="Hide explorer" onClick={() => collapse(true)}>
@@ -280,6 +289,21 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
         </button>
       </div>
       {tree}
+      <div role="separator" aria-label="Explorer width" aria-orientation="vertical" tabIndex={0}
+        aria-valuenow={width} aria-valuemin={212} aria-valuemax={540} className={s.resize}
+        onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={event => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId))
+            adjust(event.clientX - event.currentTarget.parentElement!.getBoundingClientRect().left);
+        }}
+        onDoubleClick={() => adjust(272)}
+        onKeyDown={event => {
+          if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            event.preventDefault();
+            adjust(width + (event.key === "ArrowRight" ? 24 : -24));
+          } else if (event.key === "Home") adjust(212);
+          else if (event.key === "End") adjust(540);
+        }}/>
     </aside>}
     <section className={s.page} aria-label={active ? label(active.resource) : "Workspace"}>
       {narrow ? <Dialog.Root open={drawer} onOpenChange={show}>

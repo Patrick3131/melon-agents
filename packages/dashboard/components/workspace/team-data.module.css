@@ -97,3 +97,7 @@
 .views a:hover { background: var(--soft); }
 .views a[aria-current] { color: var(--accent); background: var(--tint); font-weight: 600; }
 @media (pointer: coarse) { .views a { min-height: 44px; } }
+
+.explorer { position:relative; max-width:48%; }
+.resize { position:absolute; inset:0 -4px 0 auto; width:8px; cursor:col-resize; touch-action:none; z-index:2; }
+.resize:is(:hover,:focus-visible)::after { content:""; position:absolute; inset:0 3px; background:var(--accent); }

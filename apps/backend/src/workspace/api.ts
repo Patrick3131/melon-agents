@@ -8,7 +8,7 @@ import { collections, readProjection } from "./knowledge";
 import { createHash } from "node:crypto";
 import { workspaceGuides } from "./guides";
 import { z } from "zod";
-import { directoryPage, documentPath, DocumentError, documents } from "./documents";
+import { directoryPage, documentPath, DocumentError, documents, previewFile } from "./documents";
 import { sql } from "../store";
 import { installations } from "../installation";
 import { operator } from "../operator";
@@ -220,7 +220,23 @@ export async function workspaceRequest(request: Request, agent: string) {
       result = await store.save(input);
     } else if (params.has("file")) {
       if (restricted && params.get("file") !== restricted.file) throw new DocumentError(403);
-      result = await store.read(params.get("file")!);
+      const path = params.get("file")!;
+      if (params.has("download")) {
+        const { handle, stat } = await store.openFile(path);
+        try {
+          const current = await authorize();
+          if (!current || current.collectionRoot !== grant.collectionRoot || current.writable !== grant.writable)
+            throw new DocumentError(403);
+          const filename = encodeURIComponent(path.split("/").at(-1)!).replaceAll("(", "%28").replaceAll(")", "%29");
+          return new Response(Readable.toWeb(handle.createReadStream({signal:request.signal})) as ReadableStream,
+            { headers: { ...headers, "content-disposition":"attachment; filename*=UTF-8''" + filename,
+              "content-type":"application/octet-stream", "content-length": String(stat.size) } });
+        } catch (error) {
+          await handle.close();
+          throw error;
+        }
+      }
+      result = params.has("preview") ? await previewFile(store,path) : await store.read(path);
     } else {
       let usage: { count: number; bytes: number } | undefined;
       if (restricted && grant.writable) await store.initialize({[restricted.file]: ""});

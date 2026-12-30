@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ChevronRight, Folder, FolderOpen, LoaderCircle, FileText,
-  ArrowLeft,
+  ArrowLeft, Download,
   LockKeyhole,
   Plus,
   RefreshCw,
@@ -38,6 +38,8 @@ type Viewer = {
   }[];
 };
 type Doc = {
+  preview?: "partial" | "binary";
+  bytes?: number;
   path: string;
   body: string;
   revision: string;
@@ -211,7 +213,7 @@ function Collection({
   const pinned = session.views.filter(item => item.document);
   const view = selected || collection;
   const folder = (folders ?? pinned).find(item => item.id === view);
-  const writable = folder ? folder.writable : view === collection && session.writable;
+  const writable = !team?.document?.preview && (folder ? folder.writable : view === collection && session.writable);
   const defaultFile = folders ? undefined : session.defaultFile;
   const reader = useRef<HTMLElement>(null);
   const lastFile = useRef<HTMLButtonElement | null>(null);
@@ -278,7 +280,7 @@ function Collection({
     source(false);
   }
   async function select(file: { path: string }, target = view) {
-    const latest = await request<Doc>(session, { view: target, file: file.path });
+    const latest = await request<Doc>(session, { view: target, file: file.path, ...(team && {preview:"1"}) });
     team?.remember(latest);
     selectFolder(target);
     clear();
@@ -414,12 +416,20 @@ function Collection({
                   <ArrowLeft size={17} />
                 </button>}
                 <div>
-                  <h3>{path}</h3>
-                  {team ? <small>{folder?.document && folder.audience && folder.audience + " · "}{writable ? "You can edit" : "Read only"}</small> :
+                  <h3 title={path}>{team ? path.split("/").at(-1) : path}</h3>
+                  {team ? <small className={s.location} title={path}>
+                    {[folder?.label, ...path.split("/").slice(0,-1)].filter(Boolean).join(" / ")}
+                    {!writable && " · Read only"}
+                  </small> :
                   folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>
                     : <small>{new Date(current.saved).toLocaleString()}</small>}
                 </div>
                 {team && <Pin kind="file" href={team.href(path)} label={path.split("/").pop() ?? path} />}
+                {team && !folder?.paths && <IconAction label="Download original">
+                  <a download={path.split("/").at(-1)}
+                    href={"/api/workspaces/" + encodeURIComponent(session.agent) + "?" +
+                      new URLSearchParams({ view, file:path, download:"1" })}><Download size={16} aria-hidden /></a>
+                </IconAction>}
                 <IconAction label="Refresh file">
                   <button disabled={busy} onClick={() => void act(() => select(current))}>
                     <RefreshCw size={16} aria-hidden />
@@ -430,7 +440,7 @@ function Collection({
                     [folder?.label, writable ? "Can edit" : "Read only"].filter(Boolean).join(" · ")
                   } />
                 )}
-                {/\.(md|csv|json)$/i.test(path) && (
+                {!current.preview && /\.(md|csv|json)$/i.test(path) && (
                   <IconAction label="Source" hint={raw ? "Show preview" : "Show source"}>
                     <button aria-pressed={raw} onClick={() => source(!raw)}>
                       <CodeXml size={16} aria-hidden />
@@ -448,7 +458,11 @@ function Collection({
                   </IconAction>
                 )}
               </div>
-              {current.body || path !== defaultFile || team
+              {current.preview ? <>
+                <p role="status">{current.bytes?.toLocaleString()} bytes · {current.preview === "binary"
+                  ? "Download the original to open this file." : "Showing the first 64 KB. Download the original for the full file."}</p>
+                {current.body && <pre>{current.body}</pre>}
+              </> : current.body || path !== defaultFile || team
                 ? <TextPreview name={raw ? "" : path} text={current.body}
                     fileHref={team ? relative => documentLink(path, relative, team.href) : undefined} />
                 : <p>{session.hint}</p>}
@@ -649,7 +663,7 @@ function Reader({ agent, folder, team }: FolderProps) {
     queryKey: fileKey(file),
     enabled: !!file && !!view && !view.unavailable && !denied(pages.error),
     ...(view?.paths && { gcTime: 0, staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: false }),
-    queryFn: ({ signal }) => request<Doc>({ agent }, { view: view!.id, file: file! }, undefined, signal),
+    queryFn: ({ signal }) => request<Doc>({ agent }, { view: view!.id, file: file!, preview:"1" }, undefined, signal),
     retry: false,
   });
   const revoked = denied(access.error) || denied(pages.error) || denied(document.error);
