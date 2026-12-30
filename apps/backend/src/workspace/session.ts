@@ -48,14 +48,21 @@ export function legacyScope(previous: string, grant: DocumentGrant | null) {
   // The host resolved the current role and assignment before translating v1.
   if (previous === serializeScope(grant, 1)) return true;
   if (grant.team && grant.knowledge?.some(folder => folder.inheritScopeFrom)) {
-    const retained = grant.knowledge.filter(folder => !folder.inheritScopeFrom);
-    const inherited = grant.knowledge.filter(folder => folder.inheritScopeFrom);
-    if (inherited.every(folder => folder.root && retained.some(prior =>
-      prior.id === folder.inheritScopeFrom && prior.root && !prior.lesson && !prior.edit &&
-      prior.writable === folder.writable))) {
-      const earlier = { ...grant, knowledge: retained };
-      if (previous === serializeScope(earlier, 1) || previous === workingScope(earlier)) return true;
-    }
+    // Existing chats can predate some or all of the inherited mounts.
+    // Preserve every previously bound source and compare it exactly.
+    try {
+      const { sources } = unpack(previous);
+      const existing = new Set(sources.flatMap(item => Array.isArray(item) ? [item[0]] :
+        (item as {writes?:string[]})?.writes ?? []));
+      const retained = grant.knowledge.filter(folder => !folder.inheritScopeFrom || existing.has(folder.id));
+      const added = grant.knowledge.filter(folder => !retained.includes(folder));
+      if (added.length && added.every(folder => folder.root && retained.some(prior =>
+        prior.id === folder.inheritScopeFrom && prior.root && !prior.lesson && !prior.edit &&
+        (folder.id === "team_notes" ? !folder.edit || prior.writable : prior.writable === folder.writable)))) {
+        const earlier = { ...grant, knowledge: retained };
+        if (previous === serializeScope(earlier, 1) || previous === workingScope(earlier)) return true;
+      }
+    } catch { return false; }
   }
   if (!grant.binding) return false;
   try {

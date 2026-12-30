@@ -59,7 +59,7 @@ export async function collections(
       const editor = localWrite && caller.kind === "agent" && caller.role &&
         document?.writerRoles?.includes(caller.role);
       return {
-        ...(source.inheritScopeFrom && storage.kind === "local" && !source.document && !source.lesson && { inheritScopeFrom: source.inheritScopeFrom }),
+        ...(source.inheritScopeFrom && storage.kind === "local" && (!source.document || source.id === "guide") && !source.lesson && { inheritScopeFrom: source.inheritScopeFrom }),
         id, label, root, writable: localWrite && !(caller.kind === "agent" && (document || source.lesson)),
         ...(editor && source.lesson && { lesson: true }),
         ...(editor && document && !source.lesson && { edit: { file: document.file, maxLength: document.maxLength } }),

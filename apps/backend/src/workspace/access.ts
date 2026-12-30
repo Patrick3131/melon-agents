@@ -40,6 +40,13 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
         if (!writer) for (const source of knowledge) source.writable = false;
         if (sharedWorkspace.knowledge.some(source => source.id === "guide") &&
             knowledge.some(source => source.id === "instructions" && source.root)) {
+          // A team may publish an editable root guide at the existing dashboard
+          // address. Keep the per-caller navigation and roster on the Eve mount.
+          const guide = knowledge.find(source => source.id === "guide");
+          if (guide) {
+            if (knowledge.some(source => source.id === "team_notes")) throw Error("Reserved guide mount");
+            guide.id = "team_notes";
+          }
           knowledge.push(await agentGuide(installations, agent, knowledge, writable));
         }
         return { ...grant, writable, agent: id, team: teamOf(agent), database, knowledge };

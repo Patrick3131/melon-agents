@@ -88,6 +88,13 @@ test("adding a shared folder requires matching team access and a revalidated ass
   assert.ok(!legacyScope(workingScope(grant), { ...next, knowledge: [scripts] }));
   const limited = { ...grant, knowledge: [{ ...prior, writable: false }] };
   assert.ok(!legacyScope(workingScope(limited), { ...next, knowledge: [...limited.knowledge, scripts] }));
+  const guide = { id:"team_notes", label:"AGENTS.md", root:"/fixture/notes", inheritScopeFrom:"research",
+    writable:false, edit:{file:"AGENTS.md",maxLength:1000} };
+  const notes = { ...next, knowledge:[prior, scripts, guide] };
+  assert.ok(legacyScope(workingScope(next), notes));
+  assert.ok(legacyScope(workingScope(grant), notes));
+  assert.ok(!legacyScope(workingScope(limited), {...notes,knowledge:[...limited.knowledge,guide]}));
+  assert.ok(!legacyScope(workingScope(next), {...notes,team:"Other"}));
   const pinned = workingScope({ ...grant, binding: "one" });
   assert.ok(legacyScope(pinned, { ...next, binding: "one" }));
   assert.ok(!legacyScope(pinned, { ...next, binding: "two" }));

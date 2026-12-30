@@ -16,7 +16,9 @@ function navigation(team: string | undefined, folders: WorkspaceResource[], layo
   const paths = folders.map(r => "- " + r.name + " · /workspace/knowledge/" + r.folder +
     (r.singleFile ? "/" + r.singleFile : "") + " · " + r.actions);
   return [
-    "# Workspace guide",
+    "# Workspace navigation",
+    folders.some(r => r.folder === "team_notes") &&
+      "Read /workspace/knowledge/team_notes/AGENTS.md for team conventions. Before changing an investigation, consult relevant AGENTS.md files along its path, starting with the nearest folder. Limit guidance to 4,000 characters per task.",
     team && "See TEAM.md for " + team + " goals, colleagues and collaboration. Use the assignment alone when sufficient.",
     "## Files",
     "- Documents · /workspace/documents · " + (writable ? "Read and write" : "Read only") + " · Private to this workspace and authorized collaborators.",
@@ -62,7 +64,7 @@ export async function agentGuide(entries: Installation[], agent: Agent, knowledg
       source.edit ? "Update with save_document" :
       source.projection ? "Read only with read_file · " + source.projection.paths.join(", ") :
       source.writable ? "Read and write" : "Read only",
-    singleFile: own?.sharedWorkspace?.knowledge?.find(s => s.id === source.id)?.document?.file,
+    singleFile: own?.sharedWorkspace?.knowledge?.find(s => s.id === (source.id === "team_notes" ? "guide" : source.id))?.document?.file,
   }));
   const files: Record<string,string> = {
     "AGENTS.md": navigation(team, folders, own?.layout ? [own.layout] : [], writable),
