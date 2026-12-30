@@ -7,6 +7,7 @@ import Link from "next/link";
 import { saveReturnDraft } from "../../lib/draft-return";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { workspaceFileHref } from "../../lib/teams";
 import { resultUrl } from "../../lib/results-csv";
 import { activityChatHref, recordDraftKey, writableConversations } from "../../lib/chat-navigation";
 import { ChatComposer } from "./chat-composer";
@@ -166,7 +167,10 @@ export function RecordDetail({ item, table, agent, asking, onAsk, href, team }: 
           href={sourceHref(c.agent, c.conversationId, c.turnId, team)}>Open conversation</Link></>}
         {c.note && <p>{c.note}</p>}
       </div>)}
-      {!!item.details?.length && <dl>{item.details.map(({ label, value }, i) => {
+      {!!item.details?.length && <dl>{item.details.map(({ label, value, agent: owner }, i) => {
+        const contributor = owner ?? (item.contributors.length === 1 ? item.contributors[0].agent : undefined);
+        const file = team && workspaceFileHref(team.name, team.members, contributor, value);
+        if (file) return <div key={i}><dt>{label}</dt><dd><Link prefetch={false} href={file}>{value}</Link></dd></div>;
         const url = resultUrl({ label, href: value });
         return <div key={i}><dt>{label}</dt><dd>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{value}</a> : value}</dd></div>;
       })}</dl>}

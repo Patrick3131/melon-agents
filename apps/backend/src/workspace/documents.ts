@@ -88,6 +88,22 @@ async function readFile(fs: ReadWriteFs, path: string) {
   };
 }
 
+export function directoryPage(entries: { path: string; directory: boolean }[], cursor?: string, reveal?: string) {
+  const revision = createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+  const [stamp, position] = cursor?.split(":") ?? [];
+  const offset = Number(position ?? 0);
+  if (cursor && (!/^([a-f0-9]{64}):[0-9]+$/.test(cursor) || !Number.isSafeInteger(offset)))
+    throw new DocumentError(400);
+  if (cursor && stamp !== revision) throw new DocumentError(409);
+  const files = entries.slice(offset, offset + 100);
+  const next = offset + files.length;
+  const target = reveal && entries.find(item => reveal === item.path ||
+    (item.directory && reveal.startsWith(item.path + "/")));
+  return { files, revision, count: entries.length,
+    ...(target && !files.includes(target) && { revealed: target }),
+    ...(next < entries.length && { cursor: revision + ":" + next }) };
+}
+
 export function documents(authorize: Authorize) {
   let binding: string | undefined;
   async function access(write = false) {
@@ -118,6 +134,21 @@ export function documents(authorize: Authorize) {
             await fs.writeFile(path, body);
           }
         }
+      });
+    },
+    async children(directory: string, cursor?: string, reveal?: string) {
+      const prefix = directory ? parse(documentPath, directory) + "/" : "";
+      return withDocuments(await access(), async fs => {
+        if (directory && (!await fs.exists(directory) || !(await fs.lstat(directory)).isDirectory))
+          throw new DocumentError(404);
+        const entries = await fs.readdirWithFileTypes(directory || "/");
+        const visible = entries.filter(item => (item.isDirectory || item.isFile) && !item.isSymbolicLink &&
+          documentPath.safeParse(prefix + item.name).success)
+          .map(item => ({ path: prefix + item.name, directory: item.isDirectory }))
+          .sort((a, b) => Number(b.directory) - Number(a.directory) ||
+            (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        await access();
+        return directoryPage(visible, cursor, reveal);
       });
     },
     async names(directory: string) {

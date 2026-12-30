@@ -389,19 +389,41 @@
   .layout[data-team=true] .fileHeader h3 { flex-basis: 100%; }
   .layout[data-team=true] .fileHeader small { margin-inline-end: auto; }
 }
-.tree { margin: 3px 0 7px 13px; padding-left: 6px; border-left: 1px solid var(--border); min-width: 0; }
-.tree .bar { flex-wrap: nowrap; gap: 2px; margin-bottom: 5px; }
-.tree .bar button { margin-left: auto; }
-.tree .bar :is(a, button) { display: inline-flex; flex: none; width: auto; padding: 5px 7px; font-size: 12px; color: var(--muted); }
-.tree .bar :is(a, button):hover { background: var(--tint); }
+.tree { margin-left: 12px; padding-left: 3px; border-left: 1px solid var(--border); min-width: 0; }
+.subdirectory { position: relative; min-width: 0; }
+.subdirectory > button { width: 100%; }
+.subdirectory > button[aria-expanded=true] svg:first-child { transform: rotate(90deg); }
+.tree .folder a, .tree .subdirectory > button {
+  display: flex; padding: 5px 6px; min-height: 32px; align-items: center; gap: 6px;
+}
+.tree .folder a span, .subdirectory > button > span {
+  min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+}
+.tree .folder a:focus-visible span, .subdirectory > button:focus-visible span {
+  white-space: normal; overflow-wrap: anywhere;
+}
 .tree p { color: var(--muted); font-size: 12px; padding: 6px; }
-.tree .folder a { display: flex; padding: 6px; align-items: flex-start; gap: 6px; }
-.tree .folder a span { min-width: 0; overflow-wrap: anywhere; }
-.tree .folder a svg { margin-top: 2px; flex: none; }
-.tree .folder summary { padding: 5px 4px; min-height: 31px; font-size: 12px; }
-.tree .folder summary span { white-space: normal; overflow-wrap: anywhere; }
+.tree .actions {
+  display: flex; position: absolute; right: 0; top: 0;
+  background: var(--card); border-radius: var(--control-radius);
+}
+.tree .actions :is(button, a) {
+  display: inline-flex; min-width: 32px; justify-content: center; align-items: center;
+  color: var(--muted); padding: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(div):not(:hover, :focus-within) > .tree > .actions { opacity: 0; pointer-events: none; }
+  div:has(> .tree > .folder:hover):not(:focus-within) > .tree > .actions { opacity: 0; }
+}
+.pending {
+  position: absolute; top: 8px; right: 8px; color: var(--muted);
+  animation: directory-spin 1s linear infinite;
+}
+@keyframes directory-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pending { animation: none; } }
 @media (pointer: coarse) {
-  .tree .bar :is(a, button), .tree .folder :is(summary, a), .fileHeader button,
+  div:has(> .tree > .actions) > button { padding-right: 88px; }
+  .tree .actions :is(a, button), .tree .folder :is(button, a), .fileHeader button,
   .layout[data-team=true] .bar button { min-width: 44px; min-height: 44px; align-items: center; }
   .layout[data-team=true] :is(input, textarea) { font-size: 16px; }
 }

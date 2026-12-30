@@ -46,6 +46,9 @@
 .tree svg { flex: none; }
 .tree button, .tree a { padding: 6px 8px; text-align: left; }
 .tree > a { padding-left: 26px; }
+.branch { position: relative; }
+.tree .folder > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tree .folder:focus-visible > span { white-space: normal; }
 .tree .folder { gap: 6px; width: 100%; padding-left: 7px; }
 .folder > svg:first-child { color: var(--muted); }
 .folder[aria-expanded=true] > svg:first-child { transform: rotate(90deg); }

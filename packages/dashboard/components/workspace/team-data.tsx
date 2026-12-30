@@ -115,7 +115,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   function folderButton(id: string, title: ReactNode, contents: ReactNode) {
     const open = expanded.has(id);
     const Icon = open ? FolderOpen : Folder;
-    return <div key={id}>
+    return <div className={s.branch} key={id}>
       <button type="button" className={s.folder} aria-expanded={open} onClick={() => toggle(id)}>
         <ChevronRight size={13} aria-hidden /><Icon size={15} aria-hidden />{title}
       </button>

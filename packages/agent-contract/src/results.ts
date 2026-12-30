@@ -38,7 +38,7 @@ export interface ResultItem {
   title: string;
   subtitle?: string;
   contributors: ResultContributor[];
-  details?: { label: string; value: string }[];
+  details?: { label: string; value: string; agent?: string }[];
 }
 export interface ResultTable {
   page?: { index: number; total: number; size: number };

@@ -1,9 +1,10 @@
+import { explorerInstallation } from "./explorer";
 import { workspaceResources } from "@melon/agent-runtime/host";
 import { collections, readProjection } from "./knowledge";
 import { createHash } from "node:crypto";
 import { workspaceGuides } from "./guides";
 import { z } from "zod";
-import { DocumentError, documents } from "./documents";
+import { directoryPage, documentPath, DocumentError, documents } from "./documents";
 import { sql } from "../store";
 import { installations } from "../installation";
 import { operator } from "../operator";
@@ -30,10 +31,11 @@ export async function workspaceRequest(request: Request, agent: string) {
     const entry = installations.find(
       ({ agent: installed }) => installed.definition.id === agent,
     );
-    const shared = entry?.sharedWorkspace;
     const id = params.get("view");
     const source = id?.startsWith("knowledge/") ? id.slice(10) : undefined;
     const folder = !id ? params.get("folder") : source;
+    const shared = entry && mode === "local" && folder === "working_documents"
+      ? explorerInstallation(entry).sharedWorkspace : entry?.sharedWorkspace;
     const knowledge = () => collections(shared?.knowledge?.filter(item =>
       folder != null ? item.id === folder : !params.has("documents") || !!item.document
     ), { kind: "dashboard", mode });
@@ -92,6 +94,39 @@ export async function workspaceRequest(request: Request, agent: string) {
     const selected = async () => (await knowledge()).find(item => item.id === source);
     const initial = source === undefined ? undefined : await selected();
     if (source !== undefined && !initial) throw new DocumentError(403);
+    const directory = params.get("directory");
+    if (directory !== null) {
+      if (!initial || !shared || write || restricted || params.has("file")) throw new DocumentError(400);
+      if (directory) documentPath.parse(directory);
+      const cursor = params.get("cursor") ?? undefined;
+      const reveal = documentPath.optional().parse(params.get("reveal") ?? undefined);
+      const { id, label, writable, projection, revision, syncedAt, stale, root } = initial;
+      if (initial.unavailable || (!root && !projection)) throw new DocumentError(503);
+      let page;
+      if (projection) {
+        const prefix = directory ? directory + "/" : "";
+        const children = new Map<string, boolean>();
+        for (const path of projection.paths) {
+          if (!path.startsWith(prefix)) continue;
+          const relative = path.slice(prefix.length);
+          children.set(prefix + relative.split("/")[0], relative.includes("/"));
+        }
+        page = directoryPage([...children].sort(([a],[b]) => a.localeCompare(b))
+          .map(([path, directory]) => ({ path, directory })), cursor, reveal);
+      } else {
+        const store = documents(async () => operator(request) === mode
+          ? { agent, audience: shared.audience, author: "dashboard", writable, collectionRoot: root }
+          : null);
+        page = await store.children(directory, cursor, reveal);
+      }
+      const current = await selected();
+      if (operator(request) !== mode || !current || current.unavailable || current.root !== root ||
+        current.writable !== writable || current.projection?.scope !== projection?.scope ||
+        JSON.stringify(current.projection?.paths) !== JSON.stringify(projection?.paths))
+        throw new DocumentError(403);
+      return json({ ...page, view: { id: "knowledge/" + id, label, writable, revision, syncedAt, stale,
+        paths: projection?.paths } });
+    }
     const projection = initial?.projection;
     if (projection) {
       if (write) throw new DocumentError(403);

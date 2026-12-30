@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  FileText,
+  ChevronRight, Folder, FolderOpen, LoaderCircle, FileText,
   ArrowLeft,
   LockKeyhole,
   Plus,
@@ -496,16 +496,120 @@ function PageButtons({ page, count, go }: { page: number; count: number; go: (pa
   </div>;
 }
 
-// The explorer and the selected reader share the same authorised listing.
-// Only expanded folders and the selected file have active observers.
-export function TeamFolder({ agent, folder, team, branch, mounts = [], labels }: {
+type FolderProps = {
   agent: string;
   folder: string;
   team: TeamFolderView;
   branch?: FolderExpansion;
   mounts?: { path: string; node: ReactNode }[];
   labels?: Map<string, string>;
-}) {
+};
+type Child = { path: string; directory: boolean };
+type DirectoryPage = {
+  files: Child[];
+  revealed?: Child;
+  cursor?: string;
+  view: Viewer["views"][number];
+};
+
+export function TeamFolder(props: FolderProps) {
+  return props.branch ? <Directory {...props} branch={props.branch} /> : <Reader {...props} />;
+}
+
+// Each expanded directory observes only its immediate children. A mounted
+// resource continues to own its own access check and deep link.
+function Directory({ agent, folder, branch, team, mounts = [], labels, directory = "" }:
+  FolderProps & { branch: FolderExpansion; directory?: string }) {
+  const client = useQueryClient();
+  const view = "knowledge/" + folder;
+  const prefix = directory ? directory + "/" : "";
+  const selected = team.selected ? team.file : undefined;
+  const key = ["folder-files", agent, folder, directory];
+  const pages = useInfiniteQuery({
+    queryKey: key,
+    initialPageParam: "",
+    staleTime: 30_000,
+    retry: false,
+    queryFn: ({ pageParam, signal }) => request<DirectoryPage>({ agent }, {
+      view, directory, ...(pageParam && { cursor: pageParam }),
+      ...(selected && { reveal: selected }),
+    }, undefined, signal),
+    getNextPageParam: last => last.cursor,
+  });
+  const revoked = denied(pages.error);
+  useEffect(() => {
+    if (!revoked) return;
+    revokeEdits(agent, view);
+    client.removeQueries({ queryKey: ["workspace-file", agent, view] });
+    client.removeQueries({ queryKey: ["folder", agent, folder] });
+  }, [agent, client, folder, revoked, view]);
+
+  const first = pages.data?.pages[0];
+  const nodes = new Map<string, Child>();
+  for (const page of pages.data?.pages ?? []) {
+    for (const item of page.files) nodes.set(item.path, item);
+    if (page.revealed) nodes.set(page.revealed.path, page.revealed);
+  }
+  // An exact link can arrive after the initial page was cached.
+  const child = selected?.startsWith(prefix) ? prefix + selected.slice(prefix.length).split("/")[0] : "";
+  const missing = !!child && !nodes.has(child) && !!first?.cursor;
+  const reveal = useQuery({
+    queryKey: [...key, "reveal", child],
+    enabled: missing && !revoked,
+    retry: false,
+    queryFn: ({ signal }) => request<DirectoryPage>({ agent }, { view, directory, reveal: child }, undefined, signal),
+  });
+  if (missing && reveal.data?.revealed) nodes.set(child, reveal.data.revealed);
+  const refresh = () => void client.resetQueries({ queryKey: key });
+  if (pages.error || denied(reveal.error))
+    return <p role="alert">Folder unavailable. <button onClick={refresh}>Retry</button></p>;
+  if (!first) return <LoaderCircle className={s.pending} size={15} role="status" aria-label="Opening folder" />;
+  const files = [...nodes.values()].filter(item => !item.directory);
+  const folders = new Set([...nodes.values()].filter(item => item.directory).map(item => item.path));
+  const links: ReactNode[] = [];
+  for (const mount of mounts) {
+    if (!mount.path.startsWith(prefix)) continue;
+    const relative = mount.path.slice(prefix.length);
+    if (!relative) links.push(mount.node);
+    else if (relative.includes("/")) folders.add(prefix + relative.split("/")[0]);
+    else links.push(mount.node);
+  }
+  const title = (path: string) => labels?.get(path + "/") ?? path.slice(prefix.length);
+  const Icon = pages.isFetching ? LoaderCircle : RefreshCw;
+  return <div className={s.tree}>
+    {!directory && <div className={s.actions}>
+      {first.view.writable && <Link prefetch={false} aria-label={"New file in " + first.view.label}
+        href={team.href(undefined, true)} title="New file"><Plus size={15} /></Link>}
+      <button aria-label={"Refresh " + first.view.label} title="Refresh folder" onClick={() =>
+        void client.invalidateQueries({ queryKey: ["folder-files", agent, folder] })}><Icon size={14} /></button>
+    </div>}
+    <div className={s.folder}>
+      {files.map(item => <Link key={item.path} prefetch={false} href={team.href(item.path)}
+        aria-label={item.path} title={item.path} aria-current={selected === item.path ? "page" : undefined}>
+        <FileText size={14} aria-hidden /><span>{title(item.path)}</span>
+      </Link>)}
+      {links}
+      {[...folders].sort((a,b) => title(a).localeCompare(title(b))).map(path => {
+        const open = branch.isOpen(path + "/");
+        const Glyph = open ? FolderOpen : Folder;
+        return <div key={path} className={s.subdirectory}>
+          <button type="button" aria-expanded={open} title={title(path)} onClick={() => branch.toggle(path + "/")}>
+            <ChevronRight size={13} aria-hidden /><Glyph size={15} aria-hidden /><span>{title(path)}</span>
+          </button>
+          {open && (nodes.has(path)
+            ? <Directory {...{ agent, folder, branch, team, mounts, labels }} directory={path} />
+            : mounts.filter(m => m.path === path + "/").map(m => m.node))}
+        </div>;
+      })}
+      {!nodes.size && !mounts.length && <p>No files yet.</p>}
+      {pages.hasNextPage && <button onClick={() => void pages.fetchNextPage()} disabled={pages.isFetching}>
+        {pages.isFetchingNextPage ? "Loading…" : "More files"}
+      </button>}
+    </div>
+  </div>;
+}
+
+function Reader({ agent, folder, team }: FolderProps) {
   const client = useQueryClient();
   const access = useQuery({
     queryKey: ["folder", agent, folder],
@@ -522,9 +626,9 @@ export function TeamFolder({ agent, folder, team, branch, mounts = [], labels }:
     [access.data, access.error, agent, revoke]);
   const view = session?.views.find(v => v.id === "knowledge/" + folder);
   const pages = useInfiniteQuery({
-    queryKey: ["folder-files", agent, folder, session?.viewer],
+    queryKey: ["folder-files", agent, folder, "landing", session?.viewer],
     initialPageParam: 0,
-    enabled: !!view && !view.unavailable && (!!branch || (!team.file && !team.creating)),
+    enabled: !!view && !view.unavailable && !team.file && !team.creating,
     queryFn: ({ pageParam, signal }) => folderListing(agent, folder, "", pageParam, signal),
     getNextPageParam: (last, _, offset) => {
       const next = offset + last.files.length;
@@ -537,7 +641,7 @@ export function TeamFolder({ agent, folder, team, branch, mounts = [], labels }:
   const fileKey = (path?: string) => ["workspace-file", agent, view?.id, session?.viewer, path];
   const document = useQuery({
     queryKey: fileKey(file),
-    enabled: !branch && !!file && !!view && !view.unavailable && !denied(pages.error),
+    enabled: !!file && !!view && !view.unavailable && !denied(pages.error),
     ...(view?.paths && { gcTime: 0, staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: false }),
     queryFn: ({ signal }) => request<Doc>({ agent }, { view: view!.id, file: file! }, undefined, signal),
     retry: false,
@@ -551,33 +655,12 @@ export function TeamFolder({ agent, folder, team, branch, mounts = [], labels }:
   if (!session || !view || view.unavailable || revoked)
     return <p role="alert">Folder unavailable. <button onClick={() => void access.refetch()}>Retry</button></p>;
 
-  const refresh = () => void pages.refetch();
+  const refresh = () => void client.invalidateQueries({ queryKey: ["folder-files", agent, folder] });
   function remember(doc: Doc) {
     const queryKey = fileKey(doc.path);
     void client.cancelQueries({ queryKey });
     client.setQueryData(queryKey, doc);
   }
-  if (branch) return <div className={s.tree}>
-    <div className={s.bar}>
-      {view.writable && !view.document && <Link prefetch={false} aria-label={"New file in " + view.label}
-        href={team.href(undefined, true)}><Plus size={14} aria-hidden /> New file</Link>}
-      <button aria-label={"Refresh " + view.label} title="Refresh folder" onClick={refresh}>
-        <RefreshCw size={14} aria-hidden />
-      </button>
-    </div>
-    {pages.error ? <p role="alert">Couldn’t load files. <button onClick={refresh}>Retry</button></p> :
-      !files ? <p role="status">Reading folder…</p> : !files.length && !mounts.length ? <p>No files yet.</p> :
-      <FileTree files={[...files, ...mounts]} searching={false} expanded={branch} labels={labels}
-        renderFile={entry => "node" in entry ? entry.node as ReactNode : (
-        <Link key={entry.path} prefetch={false} href={team.href(entry.path)} aria-label={entry.path}
-          aria-current={file === entry.path ? "page" : undefined}>
-          <FileText size={14} aria-hidden /><span>{entry.path.split("/").pop()}</span>
-        </Link>
-      )} />}
-    {pages.hasNextPage && <button onClick={() => void pages.fetchNextPage()} disabled={pages.isFetching}>
-      {pages.isFetchingNextPage ? "Loading…" : "More files"}
-    </button>}
-  </div>;
   return <section className={s.browser} aria-label={view.document ? undefined : view.label}>
     {view.syncedAt && <small>{view.stale ? "Sync failed. Last synced " : "Synced "}{new Date(view.syncedAt).toLocaleString()}</small>}
     {team.creating && (!view.writable || view.document) ? <p role="status">Cannot create files here.</p> :

@@ -53,3 +53,16 @@ export function teamMarkdown(name: string, agents: Definition[]) {
   const members = agents.filter(agent => agent.groups?.includes(name));
   return renderTeam(name, members, teamResources(members).map(({ resource }) => resource));
 }
+
+// Resolve a legacy workspace reference only within the original contributor's
+// catalog. Sharing a finding does not make its canonical reader the file owner.
+export function workspaceFileHref(team: string, members: Definition[], agent: string | undefined, value: string) {
+  const owner = members.find(member => member.id === agent);
+  const match = /^(?:\/workspace\/)?(documents|knowledge\/([a-z0-9_-]+))\/(.+)$/.exec(value);
+  if (!owner || !match) return;
+  const [, , source, file] = match;
+  if (file.split("/").some(part => !part || part === "." || part === ".." || part.includes("\\"))) return;
+  const resource = owner.resources?.find(r => r.folder === (source ?? "working_documents"));
+  if (!resource || (resource.singleFile && resource.singleFile !== file)) return;
+  return teamLink(team, "files", { agent, view: resource.id, file });
+}

@@ -400,6 +400,17 @@ test("the dashboard and Eve resolve the same authorized sources, without exposin
   assert.equal((await request("reader", view, file)).status, 403);
   assert.equal((await request("editor", "view=knowledge/snapshot", file)).status, 403);
   assert.equal((await request("hidden", view + "&q=unique")).status, 403);
+  const children = await (await request("reader", view + "&directory=")).json();
+  assert.equal(children.view.writable, false);
+  assert.deepEqual(children.files, [{ path: file.path, directory: false }]);
+  assert.equal((await request("hidden", view + "&directory=")).status, 403);
+  assert.equal((await request("editor", view + "&directory=../")).status, 400);
+  const oldPath = "research/2027/01/advertisers/plan.md";
+  assert.equal((await request("editor", "view=shared", { ...file, path: oldPath })).status, 200);
+  const alias = "view=knowledge/working_documents";
+  const branch = await (await request("editor", alias + "&directory=research/2027/01/advertisers")).json();
+  assert.deepEqual(branch.files, [{ path: oldPath, directory: false }]);
+  assert.equal((await (await request("editor", alias + "&file=" + oldPath)).json()).body, file.body);
   const metadata = await (await request("hidden")).text();
   assert.ok(!metadata.includes(root));
   assert.doesNotMatch(metadata, /Library|private-path/);
@@ -420,4 +431,38 @@ test("the dashboard and Eve resolve the same authorized sources, without exposin
   const sources = installations[initial].sharedWorkspace!.knowledge!;
   await assert.rejects(collections([...sources, sources[0]], {kind:"dashboard", mode:"local"}), /Invalid/);
   await assert.rejects(collections([{ ...sources[0], id: "../escape" }], {kind:"dashboard", mode:"local"}), /Invalid/);
+});
+
+test("operator explorer discovers existing working documents without changing agent grants", async () => {
+  const { explorerInstallation } = await import("../../apps/backend/src/workspace/explorer");
+  const { collections } = await import("../../apps/backend/src/workspace/knowledge");
+  const { directoryFor } = await import("../../apps/backend/src/workspace/documents");
+  const { mkdirSync, writeFileSync, realpathSync } = await import("node:fs");
+  const owner = { ...grant, agent: "researcher" };
+  const entry = {
+    agent: { definition: { id: owner.agent, name: "Researcher" } },
+    sharedWorkspace: { id: "shared", audience: owner.audience, label: "Team" },
+  } as import("@melon/agent-runtime/host").Installation;
+  const root = directoryFor(owner);
+  mkdirSync(join(root, "research", "2027"), { recursive: true });
+  for (let i = 0; i < 104; i++) writeFileSync(join(root, "research", "2027", i + ".md"), "");
+  const target = "research/2027/plan.md";
+  writeFileSync(join(root, target), "existing");
+  writeFileSync(join(root, "large.csv"), Buffer.alloc(1024 * 1024 + 1));
+  const sources = explorerInstallation(entry).sharedWorkspace!.knowledge;
+  assert.equal(entry.sharedWorkspace!.knowledge, undefined);
+  assert.deepEqual(await collections(sources, { kind: "dashboard", mode: "private" }), []);
+  const [folder] = await collections(sources, { kind: "dashboard", mode: "local" });
+  assert.equal(folder.root, realpathSync(root));
+  const store = documents(async () => ({ ...owner, collectionRoot: folder.root }));
+  const top = await store.children("");
+  assert.deepEqual(top.files.map(item => item.path), ["research", "large.csv"]);
+  const page = await store.children("research/2027", undefined, target);
+  assert.equal(page.files.length, 100);
+  assert.equal(page.revealed?.path, target);
+  assert.equal((await store.read(target)).body, "existing");
+  assert.equal((await store.children("research/2027", page.cursor)).files.length, 5);
+  await assert.rejects(store.children("../"), { status: 400 });
+  writeFileSync(join(root, "research", "2027", "new.md"), "");
+  await assert.rejects(store.children("research/2027", page.cursor), { status: 409 });
 });

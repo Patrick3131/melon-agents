@@ -6,6 +6,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent, Definition, Integration } from "@melon/agent-contract";
 import { projectEve as project } from "@melon/agent-contract/eve";
 import { documentDescriptor, lessonDescriptor } from "@melon/agent-runtime/sandbox-tools";
+import { explorerInstallation } from "./workspace/explorer";
 import { workspaceTools } from "./workspace/tools";
 import { localEve } from "./config";
 
@@ -101,7 +102,7 @@ export function catalogServices(entry: Installation, mode: "local" | "private" |
   const local = mode === "local";
   const resources = [
     ...(local ? workspaceResources(entry.resources) ?? [] : []),
-    ...(mode ? workspaceFolders(entry, mode) : []),
+    ...(mode ? workspaceFolders(local ? explorerInstallation(entry) : entry, mode) : []),
   ];
   return {
     ...(local && entry.connections && { hasProviderTools: true }),

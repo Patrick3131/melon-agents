@@ -1,3 +1,4 @@
+import { workspaceFileHref } from "../lib/teams";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
@@ -122,4 +123,21 @@ test("shared single files have one direct destination and preserve the default f
   assert.equal(home.active?.resource, notes);
   assert.equal(read("agent=a&view=clips").file, "status.json");
   assert.equal(read("agent=missing&view=clips").active, undefined);
+});
+
+test("shared findings resolve the contributor's document and reveal its full path", () => {
+  const docs = { ...view, id: "folder-working_documents", folder: "working_documents" };
+  const members = [agent("sales", docs), agent("research", docs)];
+  const file = "research/2027/01/advertisers/plan.md";
+  for (const prefix of ["documents/", "/workspace/documents/"]) {
+    const href = workspaceFileHref("Engineering", members, "research", prefix + file)!;
+    const url = new URL(href, "https://example.test");
+    const selection = workspaceSelection({ team: "Engineering", members, tab: "files" }, url.searchParams);
+    assert.equal(selection.active?.agent, "research");
+    assert.equal(selection.file, file);
+    assert.ok(revealFolder(new Set(), href, file).has(href + "#research/2027/01/advertisers/"));
+  }
+  assert.equal(workspaceFileHref("", members, undefined, "documents/" + file), undefined);
+  assert.equal(workspaceFileHref("", members, "research", "documents/../draft.md"), undefined);
+  assert.equal(workspaceFileHref("", members, "research", "knowledge/other/draft.md"), undefined);
 });
