@@ -34,3 +34,16 @@ test("row editing binds only changed fields and matches every key component", ()
     assert.throws(() => rowChange({ ...relation, type:"view" }, columns, null, new Map()));
   } finally { db.close(); }
 });
+
+test("linked records, counts and exports use the exact company key even with extra search terms", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE decisions (company TEXT, status TEXT); INSERT INTO decisions VALUES ('acme','old'),('acme','new'),('acme2','new')");
+    const relation = { name:"decisions", type:"table" as const, references:[], sql:"",
+      columns: ["company","status"].map(name => ({ name, pk:0, required:0, hidden:0, type:"TEXT" })) };
+    const q = tableQuery(relation, "new", "", false, "", {field:"company",value:"acme"});
+    assert.deepEqual(db.prepare(q.sql).all(...q.params).map(row => row.company), ["acme"]);
+    assert.equal(db.prepare(q.countSql).get(...q.params)?.["count(*)"],1);
+    assert.throws(() => tableQuery(relation, "", "", false, "", {field:"secret",value:"acme"}));
+  } finally { db.close(); }
+});

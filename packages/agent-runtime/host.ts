@@ -1,5 +1,5 @@
 import type { HookContext } from "eve/hooks";
-import type { Agent, AgentStatus, WorkspaceResource, ResultQuery, ResultTable, Assignment, ChannelConversation, RecordLink, ToolInspection } from "@melon/agent-contract";
+import type { DatabaseTable, Agent, AgentStatus, WorkspaceResource, ResultQuery, ResultTable, Assignment, ChannelConversation, RecordLink, ToolInspection } from "@melon/agent-contract";
 import type { AuthFn } from "eve/channels/auth";
 
 export type Query = (statement: string, args?: (string | number)[]) => Promise<Record<string, unknown>[]>;
@@ -157,6 +157,7 @@ export type Installation = {
     /** Operator-visible, read-only application data. Never mount the live database. */
     attachedDatabases?: readonly {
       id: string; label: string; folder: string;
+      tables?: readonly DatabaseTable[];
       source(): string | undefined;
       fields: Record<string, readonly string[]>;
     }[];

@@ -17,18 +17,29 @@ export function identifier(name: string) {
   return '"' + name.replaceAll('"', '""') + '"';
 }
 
-export function tableQuery(relation: Relation, search: string, sort: string, descending: boolean, filter = "") {
+export function tableQuery(relation: Relation, search: string, sort: string, descending: boolean, filter = "", match?: { field:string; value:string }) {
   const columns = relation.columns.filter(c => c.hidden !== 1);
   const fields = columns.map(c => c.name);
   const selected = fields.includes(filter) ? [filter] : fields;
   const keys = columns.filter(c => c.pk).sort((a,b) => a.pk-b.pk).map(c => c.name);
   const order = [...new Set([...(fields.includes(sort) ? [sort] : []), ...(keys.length ? keys : fields)])];
-  const where = search ? " WHERE " + selected.map(c =>
-    "instr(lower(CAST(" + identifier(c) + " AS TEXT)),lower(?))>0").join(" OR ") : "";
+  const clauses = [];
+  const params: string[] = [];
+  if (match) {
+    if (!fields.includes(match.field)) throw Error("Unknown related column");
+    clauses.push(identifier(match.field) + " = ?");
+    params.push(match.value);
+  }
+  if (search) {
+    clauses.push("(" + selected.map(c =>
+    "instr(lower(CAST(" + identifier(c) + " AS TEXT)),lower(?))>0").join(" OR ") + ")");
+    params.push(...selected.map(() => search));
+  }
+  const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
   const from = " FROM " + identifier(relation.name) + where;
   return { sql: "SELECT *" + from + " ORDER BY " + order.map(c =>
     identifier(c) + (descending && c === sort ? " DESC" : "")).join(", "),
-    countSql: "SELECT count(*)" + from, params: search ? selected.map(() => search) : [] };
+    countSql: "SELECT count(*)" + from, params };
 }
 
 export function rowChange(relation: Relation, columns: string[], original: DataPage["rows"][number] | null,

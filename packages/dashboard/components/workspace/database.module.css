@@ -119,3 +119,9 @@
 .formats small { display:block; font-size:12px; color:var(--muted); padding:5px 9px; }
 .formats button { width:100%; }
 .columns { width:max-content; min-width:158px; max-width:240px; max-height:240px; overflow:auto; }
+
+.database nav .all { margin-left:auto; color:var(--muted); gap:3px; flex-wrap:nowrap; }
+.columns a { display:block; }
+.columns a:hover { background:var(--soft); }
+.related { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.related a, .reference { color:var(--accent); text-decoration:underline; width:fit-content; }

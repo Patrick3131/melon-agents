@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import type { DatabaseTable } from "@melon/agent-contract";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, ListFilter, Database, Download, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
@@ -9,17 +10,27 @@ import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
 
-type Source = { team: string; agent: string; scope: string; name: string; label?: string };
+type Source = { team: string; agent: string; scope: string; name: string; label?: string; tables?: readonly DatabaseTable[]; match?: {field:string; value:string} };
 type Schema = { revision: string; objects: Relation[] };
-export function databaseLink(team: string, agent: string, name: string, table?: string) {
-  return teamLink(team, "tables", { agent, view: "database", database: name, table });
+export function databaseLink(team: string, agent: string, name: string, table?: string, match?: Source["match"]) {
+  return teamLink(team, "tables", { agent, view: "database", database: name, table, ...match });
 }
 export function DatabaseView({ table, ...source }: Source & { table?: string }) {
   const { team, agent, scope, name } = source;
   const schema = useQuery({ queryKey: ["workspace-db", scope, agent, name, "schema"],
     queryFn: ({ signal }) => database<Schema>(agent, name, { action: "schema" }, signal), retry: false });
   const relations = schema.data?.objects.filter(o => o.type === "table" || o.type === "view") ?? [];
-  const selected = table ? relations.find(o => o.name === table) : relations[0];
+  const primary = source.tables?.flatMap(t => t.primary ? relations.filter(r => r.name === t.name) : []) ?? [];
+  const tabs = primary.length ? primary : relations;
+  const selected = table ? relations.find(o => o.name === table) : tabs[0];
+  const title = (o:Relation) => source.tables?.find(t => t.name === o.name)?.label ?? o.name;
+  const all = useId();
+  const valid = !source.match || selected?.columns.some(c => c.name === source.match?.field && c.hidden !== 1);
+  function link(o:Relation) {
+    return <Link key={o.name} aria-current={o === selected ? "page" : undefined} prefetch={false}
+      onClick={event => event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+      href={databaseLink(team, agent, name, o.name)}>{title(o)}{o.type === "view" && !source.tables && " · View"}</Link>;
+  }
   return <section className={s.database}>
     <header><Database size={18} aria-hidden /><h2>{source.label ?? databaseName(name) + ".sqlite"}</h2>
       {name.startsWith("@") ? <span>Read only</span> : <details className={s.backup}><summary>Database options</summary>
@@ -30,10 +41,21 @@ export function DatabaseView({ table, ...source }: Source & { table?: string }) 
         onClick={() => void schema.refetch()}><RefreshCw size={15} /></button></header>
     {schema.isError ? <p role="alert">{schema.error.message}</p> :
       schema.isPending ? <p role="status">Opening database…</p> : <>
-        <nav aria-label="Tables and views">{relations.map(o => <Link key={o.name}
-          aria-current={o === selected ? "page" : undefined} prefetch={false}
-          href={databaseLink(team, agent, name, o.name)}>{o.name}{o.type === "view" && " · View"}</Link>)}</nav>
-        {selected ? <Grid key={selected.name} source={source} relation={selected} revision={schema.data.revision} /> :
+        <nav aria-label="Tables and views">
+          {tabs.map(link)}
+          {tabs.length < relations.length && <>
+            <button type="button" className={s.all} popoverTarget={all}>
+              {selected && !tabs.includes(selected) ? title(selected) : "All tables"}<ChevronDown size={14} aria-hidden />
+            </button>
+            <div className={s.columns} popover="auto" id={all}>{relations.map(link)}</div>
+          </>}
+        </nav>
+        {selected && source.match && <div className={s.related}>
+          <span>{source.match.field} = {source.match.value}</span>
+          <Link href={databaseLink(team,agent,name,selected.name)} prefetch={false}>Clear filter</Link>
+        </div>}
+        {!valid ? <p role="alert">This column is unavailable.</p> :
+          selected ? <Grid key={JSON.stringify([selected.name, source.match])} source={source} relation={selected} revision={schema.data.revision} /> :
           <p>{table ? "Table unavailable. Select another table." : "This database has no tables yet."}</p>}
       </>}
   </section>;
@@ -59,7 +81,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
     mutation.reset();
     add(false);
   }
-  const statement = tableQuery(relation, filter.text, sort.field, sort.desc, filter.field);
+  const statement = tableQuery(relation, filter.text, sort.field, sort.desc, filter.field, source.match);
   const base = ["workspace-db", scope, agent, name];
   const query = useQuery({ queryKey: [...base, revision, statement, offset],
     queryFn: ({ signal }) => database<DataPage>(agent, name, { action: "query", sql: statement.sql,
@@ -94,7 +116,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
         setOffsets([0]);
       }}>
         <button type="submit" aria-label="Search"><Search size={15} aria-hidden /></button>
-        <input type="search" name="text" aria-label="Search rows" placeholder="Search rows" maxLength={512}
+        <input type="search" name="text" aria-label="Search rows" placeholder={filter.field ? "Search" : "Search rows"} maxLength={512}
           onChange={event => { if (!event.target.value && filter.text) event.target.form?.requestSubmit(); }}/>
         <label title={filter.field ? "Search in " + filter.field : "Search all columns"}>
           <ListFilter size={15} aria-hidden />{filter.field && <span>{filter.field}</span>}
@@ -136,6 +158,14 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
       <header><strong>{record.row ? "Record" : "New row"}</strong>
         <button type="button" onClick={() => select(undefined)}>Close</button></header>
       {record.row && !canEdit && <p>{!writable ? "Read-only view" : "Read only · No primary key"}</p>}
+      {record.row && source.tables?.find(t => t.name === relation.name)?.links?.map(link => {
+        const value = record.row?.[record.columns.indexOf(link.from)];
+        if (typeof value !== "string" && typeof value !== "number") return null;
+        return <Link className={s.reference} key={link.table} prefetch={false}
+          href={databaseLink(source.team, agent, name, link.table, {field:link.to, value:String(value)})}>
+          {source.tables?.find(t => t.name === link.table)?.label ?? link.table}
+        </Link>;
+      })}
       {record.columns.map((column,i) => {
         const c = relation.columns.find(col => col.name === column);
         const initial = record.row?.[i];

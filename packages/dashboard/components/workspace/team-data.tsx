@@ -223,7 +223,8 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   </section>;
 
   function content() {
-    if (database && owner?.databaseScope && (!database.startsWith("@") || attached)) return <DatabaseView label={attached?.label} team={team} agent={owner.id}
+    if (database && owner?.databaseScope && (!database.startsWith("@") || attached)) return <DatabaseView label={attached?.label} tables={attached?.tables}
+      match={params?.get("field") && params.has("value") ? {field:params.get("field")!, value:params.get("value")!} : undefined} team={team} agent={owner.id}
       key={owner.databaseScope + "/" + database} scope={owner.databaseScope} name={database}
       table={params?.get("table") ?? undefined} />;
     if (generated) return <Roster team={team} href={rosterLink} members={members} />;

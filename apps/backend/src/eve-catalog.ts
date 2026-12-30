@@ -112,7 +112,13 @@ export function catalogServices(entry: Installation, mode: "local" | "private" |
     ...(mode && entry.sharedWorkspace && { workspace: true }),
     attachedDatabases: local ? entry.sharedWorkspace?.attachedDatabases?.filter(item =>
       entry.sharedWorkspace?.knowledge?.some(folder => folder.id === item.folder && folder.access({ kind:"dashboard", mode:"local" }))
-    ).map(({ id, label, folder }) => ({ id, label, folder })) : undefined,
+    ).map(({ id, label, folder, tables, fields }) => ({ id, label, folder,
+      tables: tables?.filter(t => Object.hasOwn(fields, t.name)).map(({ name, label, primary, links }) => ({
+        name, label, primary, links: links?.filter(link => fields[name].includes(link.from) &&
+          Object.hasOwn(fields, link.table) && fields[link.table].includes(link.to))
+          .map(({ from, table, to }) => ({ from, table, to })),
+      })),
+    })) : undefined,
     databaseScope: local ? databaseScope(entry.agent.definition.id, entry.sharedWorkspace) : undefined,
     sharedWorkspace: !!mode && !!entry.sharedWorkspace,
     hasStatus: !!entry.status,

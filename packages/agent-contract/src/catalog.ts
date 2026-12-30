@@ -103,6 +103,13 @@ export interface AgentBehavior {
   related?: string[];
 }
 
+export interface DatabaseTable {
+  name: string;
+  label: string;
+  primary?: boolean;
+  links?: readonly { from: string; table: string; to: string }[];
+}
+
 export interface Definition {
   /** Optional directory facets. Access is resolved independently for each resource. */
   groups?: string[];
@@ -120,7 +127,7 @@ export interface Definition {
   dashboardChat?: boolean;
   sharedWorkspace?: boolean;
   databaseScope?: string;
-  attachedDatabases?: { id: string; label: string; folder: string }[];
+  attachedDatabases?: { id: string; label: string; folder: string; tables?: readonly DatabaseTable[] }[];
   conversation?: { field: string; placeholder: string };
   catalogNotice?: string;
   workspace?: boolean;
