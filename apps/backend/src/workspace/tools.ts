@@ -20,7 +20,7 @@ function permission(grant: DocumentGrant | null, session: Session) {
   return {
     edit: grant.knowledge?.some(item => item.edit) ?? false,
     lessons: lesson ? { root: lesson, binding: lessonBinding(grant, session) } : null,
-    binding: JSON.stringify([agent, audience, author, writable,
+    binding: JSON.stringify([agent, audience, author, grant.team, writable,
       ...(caller ? [[session.id, session.parent?.sessionId, caller.authenticator, caller.issuer,
         caller.principalType, caller.principalId, caller.attributes.melonMount]] : []),
       ...(grant.binding ? [grant.binding] : []), ...sources]),

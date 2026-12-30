@@ -22,6 +22,8 @@ export type KnowledgeCaller =
   | { kind: "agent"; session: Session; author: string; audience: string; role?: string; query?: Query };
 
 export type KnowledgeSource = {
+  /** A new team folder may join existing sessions that already have matching access to this folder. */
+  inheritScopeFrom?: string;
   explorer?: WorkspaceResource["explorer"];
   collection?: WorkspaceResource["collection"];
   /** Single role note. Sandbox reads only, updates use the document revision. */

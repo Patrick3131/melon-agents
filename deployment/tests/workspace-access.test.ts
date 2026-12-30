@@ -77,6 +77,22 @@ test("existing chats upgrade only after an exact mount match and stay pinned to 
   assert.ok(!legacyScope(workingScope(grant), { ...switched, binding: "new" }));
 });
 
+test("adding a shared folder requires matching team access and a revalidated assignment", () => {
+  const prior = { id: "research", label: "Research", writable: true, root: "/fixture/research" };
+  const scripts = { id: "scripts", label: "Scripts", writable: true, root: "/fixture/scripts", inheritScopeFrom: "research" };
+  const grant = { ...scope, team: "Engineering", writable: true, knowledge: [prior] };
+  const next = { ...grant, knowledge: [prior, scripts] };
+  assert.ok(legacyScope(workingScope(grant), next));
+  assert.ok(legacyScope(JSON.stringify([grant.agent, grant.audience, ["research",true]]), next));
+  assert.ok(!legacyScope(workingScope(grant), { ...next, team: "Other" }));
+  assert.ok(!legacyScope(workingScope(grant), { ...next, knowledge: [scripts] }));
+  const limited = { ...grant, knowledge: [{ ...prior, writable: false }] };
+  assert.ok(!legacyScope(workingScope(limited), { ...next, knowledge: [...limited.knowledge, scripts] }));
+  const pinned = workingScope({ ...grant, binding: "one" });
+  assert.ok(legacyScope(pinned, { ...next, binding: "one" }));
+  assert.ok(!legacyScope(pinned, { ...next, binding: "two" }));
+});
+
 test("layout migration requires a verified binding and never adds folder writes", () => {
   const folder = { id: "a", label: "A", writable: false, root: "/fixture/a" };
   const previous = workingScope({ ...scope, knowledge: [folder] });

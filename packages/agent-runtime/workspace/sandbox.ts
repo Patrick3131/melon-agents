@@ -6,6 +6,8 @@ import { JustBashSandbox } from "eve/sandbox/just-bash";
 // Keep preparation independent of the build host's Docker daemon.
 export const environment = JustBashSandbox.environment({
   autoInstall: false,
+  python: true,
+  javascript: true,
   experimental: { filesystem: mountDocuments },
 });
 export default defineSandbox(() => environment.open());
