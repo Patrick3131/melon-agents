@@ -3,8 +3,9 @@
 import { useId, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Database, Download, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, ListFilter, Database, Download, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
 import { database, databaseName, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
+import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
 
@@ -77,6 +78,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
       await client.invalidateQueries({ queryKey: [...base, "schema"] });
     },
   });
+  const columns = useId();
   const formats = useId();
   const download = useMutation({ mutationFn: (format: "csv" | "json") => exportRows(agent, name, {
     sql: statement.sql, params: statement.params, revision,
@@ -85,23 +87,33 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
   const visible = page?.columns.flatMap((column, i) => hidden.includes(column) ? [] : [i]) ?? [];
   return <>
     <div className={s.controls}>
-      <form onSubmit={event => {
+      <form className={s.search} role="search" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         apply({ text: String(data.get("text")), field: String(data.get("field")) });
         setOffsets([0]);
       }}>
-        <select name="field" aria-label="Filter column"><option value="">All columns</option>
-          {relation.columns.map(c => <option key={c.name}>{c.name}</option>)}</select>
-        <input type="search" name="text" aria-label="Search rows" placeholder="Search rows" maxLength={512}/>
-        <button type="submit" aria-label="Search"><Search size={16} /></button>
+        <button type="submit" aria-label="Search"><Search size={15} aria-hidden /></button>
+        <input type="search" name="text" aria-label="Search rows" placeholder="Search rows" maxLength={512}
+          onChange={event => { if (!event.target.value && filter.text) event.target.form?.requestSubmit(); }}/>
+        <label title={filter.field ? "Search in " + filter.field : "Search all columns"}>
+          <ListFilter size={15} aria-hidden />{filter.field && <span>{filter.field}</span>}
+          <select name="field" aria-label="Filter column" value={filter.field}
+            onChange={event => event.target.form?.requestSubmit()}>
+            <option value="">All columns</option>
+            {relation.columns.map(c => <option key={c.name}>{c.name}</option>)}
+          </select>
+        </label>
       </form>
-      <details className={s.columns}><summary>Columns</summary><div>
+      <IconAction label="Show or hide columns">
+        <button type="button" popoverTarget={columns}><Columns3 size={16} aria-hidden /></button>
+      </IconAction>
+      <div id={columns} popover="auto" className={s.columns} role="group" aria-label="Columns">
         {page?.columns.map((c,i) => <label key={c}>
           <input type="checkbox" checked={!hidden.includes(c)} disabled={visible.length === 1 && visible.includes(i)}
             onChange={event => hide(event.target.checked ? hidden.filter(h => h !== c) : [...hidden, c])}/>{c}
         </label>)}
-      </div></details>
+      </div>
       {writable && <>
         <button disabled={!page || mutation.isPending} onClick={() => openRecord(null)}>+ Row</button>
         <button disabled={mutation.isPending} onClick={() => { select(undefined); mutation.reset(); add(!adding); }} aria-expanded={adding}>+ Field</button>
