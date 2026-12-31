@@ -35,6 +35,10 @@ Match `eve.mount` to the mount filename. Use local names in catalog metadata and
 
 Keep agent-agnostic workspace logic in the shared host and runtime. Subagents inherit their parent’s workspace by default. Use `workspace: "none"` only for an isolated specialist and its descendants. Avoid role-specific workspace lists. Authorize business tools separately.
 
+## Session access
+
+Resolve an installation's assignment through the shared sessionContext hook for every entry point. Keep channel authentication separate from business tools. Test equivalent access for the same caller and assignment, including resumed work and revocation.
+
 ## Slack conversations
 
 Use the shared `agentSlack` adapter for every Slack installation. Mention once to start, then follow authorized replies in Eve-subscribed threads using deferred status and native `no_reply`. Keep access rules and credentials in the installation. Do not maintain per-agent thread tracking. Test both direct mentions and unmentioned replies in the signed Slack fixture.

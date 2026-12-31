@@ -29,3 +29,25 @@ test("discovery uses authorized installations, live scheduling and isolated Eve 
   assert.equal(allowed[1].auth.attributes?.melonMount, "second");
   assert.deepEqual(await grants(entries, new Request("http://localhost")), []);
 });
+
+test("delegated requests resolve current access and isolate history across assignment changes", async () => {
+  const request = new Request("http://localhost", { headers: { authorization: "key" } });
+  const entry = fixture("agent", "key");
+  let scope: string | null = "one";
+  entry.conversations = {
+    sessionContext: async auth => {
+      assert.equal(auth.attributes.melonMount, "agent");
+      return scope ? { project: scope } : null;
+    },
+  };
+  const read = async () => (await grants([entry], request))[0]?.auth;
+  const first = await read();
+  assert.equal(first.attributes.project, "one");
+  assert.deepEqual(await read(), first);
+  scope = "two";
+  assert.notEqual((await read()).subject, first.subject);
+  scope = null;
+  assert.equal(await read(), undefined);
+  entry.conversations.sessionContext = async () => { throw Error("offline"); };
+  assert.equal(await read(), undefined);
+});

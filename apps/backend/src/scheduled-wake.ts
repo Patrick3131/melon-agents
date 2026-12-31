@@ -5,7 +5,7 @@ import { SessionNotActiveError, type Session } from "eve/sessions";
 import { localEve, workbenchMode } from "./config";
 import { registerConversation, sql } from "./store";
 import { readSession } from "./inspection";
-import type { Installation } from "@melon/agent-runtime/host";
+import { resolveSessionAuth, type Installation } from "@melon/agent-runtime/host";
 
 // A schedule callback has no writable session handle. Authenticate a short-lived
 // request to the channel route that owns attachSession, bound to the exact body.
@@ -79,12 +79,13 @@ export async function acceptWake(request: Request, attach: (id: string) => Sessi
           (authorizeSession && !await authorizeSession(id, sql, request.signal))) return deny();
     }
     const target = prior ? attach(String(prior.session_id)) : from("dashboard/" + mount + "/workspace-" + occurrence);
+    const auth = await resolveSessionAuth(entry, {
+      authenticator: "workspace-schedule", principalId: "workspace/" + mount, principalType: "service",
+      attributes: { melonMount: mount, address: "dashboard", occurrence },
+    }, request.signal, prior ? { id: String(prior.session_id), query: sql } : undefined);
+    if (!auth) return deny();
     const receipt = await target.send(task, {
-      turnPolicy: "queue", idempotencyKey: "workspace/" + occurrence,
-      auth: {
-        authenticator: "workspace-schedule", principalId: "workspace/" + mount, principalType: "service",
-        attributes: { melonMount: mount, address: "dashboard", occurrence },
-      },
+      turnPolicy: "queue", idempotencyKey: "workspace/" + occurrence, auth,
     });
     await registerScheduledChat(agent, occurrence, title, "dashboard", receipt);
     return Response.json({ deliveryId: receipt.deliveryId });
@@ -115,12 +116,13 @@ export async function acceptWake(request: Request, attach: (id: string) => Sessi
     if (!snapshot) return skip("expired");
     const reason = wakeBlocked(snapshot.view);
     if (reason) return skip(reason);
+    const auth = await resolveSessionAuth(installation, {
+      authenticator: "scheduled-wake", principalId: "scheduled-wake/" + mount, principalType: "service",
+      attributes: { melonMount: mount, ownerSchedule: "true", address, team_id: team, user_id: user, channel_id: dm },
+    }, request.signal, { id, query: sql });
+    if (!auth) return skip("access");
     const receipt = await attach(id).send(task, {
-      turnPolicy: "queue", idempotencyKey: "schedule/" + occurrence,
-      auth: {
-        authenticator: "scheduled-wake", principalId: "scheduled-wake/" + mount, principalType: "service",
-        attributes: { melonMount: mount, ownerSchedule: "true", address, team_id: team, user_id: user, channel_id: dm },
-      },
+      turnPolicy: "queue", idempotencyKey: "schedule/" + occurrence, auth,
     });
     return Response.json({ deliveryId: receipt.deliveryId });
   } catch (error) {

@@ -1,4 +1,4 @@
-import { workspaceResources, type ResolveConversation } from "@melon/agent-runtime/host";
+import { resolveSessionAuth, workspaceResources, type ResolveConversation } from "@melon/agent-runtime/host";
 import { eligibleAddress } from "./scheduled-wake";
 import { scheduledOutcome } from "./scheduled-outcome";
 import { activityContent } from "./activity-content";
@@ -368,12 +368,11 @@ export async function startChat(request: Request, from: (address: string) => Sen
   const input = message.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "Invalid message" }, { status: 400 });
   const { key, text } = input.data;
-  const context = await entry.conversations.dashboardContext?.(request.signal).catch(() => null);
-  if (context === null)
+  const auth = await resolveSessionAuth(entry, operatorAuth(mount, "dashboard"), request.signal);
+  if (!auth)
     return Response.json({ error: "Chat assignment unavailable. Check the connection before retrying." }, { status: 409 });
-  const auth = operatorAuth(mount, "dashboard");
   const receipt = await from("dashboard/" + mount + "/" + key).send(operatorPrefix + text, {
-    auth: { ...auth, attributes: { ...context, ...auth.attributes } }, idempotencyKey: key,
+    auth, idempotencyKey: key,
   });
   const id = await registerConversation(agentId, receipt.sessionId, "dashboard");
   await sql("UPDATE melon_channel_sessions SET subject=$1 WHERE id=$2 AND subject IS NULL",
@@ -396,14 +395,12 @@ export async function controlChannel(request: Request, id: string, attach: (id: 
     const input = message.safeParse(await request.json().catch(() => null));
     if (!input.success) return Response.json({ error: "Invalid message" }, { status: 400 });
     const { key, text } = input.data;
-    const context = row.address === "dashboard"
-      ? await entry.channel?.dashboardContext?.(request.signal, { id: row.session_id, query: sql }).catch(() => null)
-      : undefined;
-    if (context === null) return missing();
+    const admittedAuth = await resolveSessionAuth(entry.installation, auth, request.signal, { id: row.session_id, query: sql });
+    if (!admittedAuth) return missing();
     const scheduleMode = input.data.scheduleMode;
     await attach(row.session_id).send(operatorPrefix + text, {
       turnPolicy: input.data.turnPolicy ?? "queue",
-      auth: { ...auth, attributes: { ...context, ...auth.attributes, ...(scheduleMode ? { scheduleMode } : {}) } },
+      auth: { ...admittedAuth, attributes: { ...admittedAuth.attributes, ...(scheduleMode ? { scheduleMode } : {}) } },
       idempotencyKey: key,
     });
     await sql("UPDATE melon_channel_sessions SET updated=$1 WHERE id=$2", [new Date().toISOString(), id]);

@@ -1,6 +1,6 @@
 import type { HookContext } from "eve/hooks";
 import type { DatabaseTable, Agent, AgentStatus, WorkspaceResource, ResultQuery, ResultTable, Assignment, ChannelConversation, RecordLink, ToolInspection } from "@melon/agent-contract";
-import type { AuthFn } from "eve/channels/auth";
+import type { AuthFn, AuthResult } from "eve/channels/auth";
 
 export type Query = (statement: string, args?: (string | number)[]) => Promise<Record<string, unknown>[]>;
 
@@ -136,8 +136,8 @@ export type Installation = {
   conversations?: {
     toolLabels?: Record<string, string>;
     dashboardChat?: boolean;
-    /** Server-selected local context. Restore only persisted scope on continuation. Null refuses access. */
-    dashboardContext?(signal: AbortSignal, prior?: { id: string; query: Query }): Promise<Record<string, string> | null>;
+    /** Resolve server-owned assignment attributes after authentication. Null refuses the session. */
+    sessionContext?(auth: AuthResult, signal: AbortSignal, prior?: { id: string; query: Query }): Promise<Record<string, string> | null>;
     /** Recheck private session access before exposing even a title or a no-tool continuation. */
     authorizeSession?(sessionId: string, query: Query, signal: AbortSignal): Promise<boolean>;
     /** Checked on creation and dispatch of jobs that request an existing chat. */
@@ -176,3 +176,19 @@ export type Installation = {
   delegation?: { authenticate: AuthFn<Request>; scheduleDescription?: string };
   authenticate?: AuthFn<Request>;
 };
+
+/** Share admission across chat, delegation and scheduled work. Never replace caller identity. */
+export async function resolveSessionAuth(
+  entry: Pick<Installation, "conversations">, auth: AuthResult, signal: AbortSignal,
+  prior?: { id: string; query: Query },
+): Promise<AuthResult | null> {
+  const resolve = entry.conversations?.sessionContext;
+  if (!resolve) return auth;
+  try {
+    const context = await resolve(auth, signal, prior);
+    if (!context) return null;
+    return { ...auth, attributes: { ...auth.attributes, ...context } };
+  } catch {
+    return null;
+  }
+}
