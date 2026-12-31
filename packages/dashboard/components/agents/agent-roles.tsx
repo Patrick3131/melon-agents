@@ -2,6 +2,7 @@ import { toolsForRole, toolKey, type RoleTool } from "@melon/agent-contract";
 export { toolsForRole, toolKey, type RoleTool };
 import type { AgentRole, Definition, FieldSchema, ToolCatalog } from "@melon/agent-contract";
 import { Markdown } from "../markdown";
+import { teamLink } from "../../lib/teams";
 
 // A display name may be reused by separately mounted lead and specialist
 // actions. Qualify those titles with a caller, keeping the key for navigation.
@@ -48,6 +49,16 @@ export function skillsForRole(def: Definition, id?: string) {
 export function accessForRole(def: Definition, id?: string) {
   const rows = def.access ?? [];
   return id === undefined ? rows : rows.filter(row => row.actor === id);
+}
+
+// Only the viewer's published single-file resource can supply the text and edit link.
+export function lessonForRole(def: Definition, id = "coordinator", team = "") {
+  const folder = "lessons_" + id;
+  const resource = def.resources?.find(r => r.folder === folder);
+  const file = resource?.singleFile;
+  if (!file) return;
+  const agent = def.id;
+  return { agent, folder, file, href: teamLink(team, "files", { agent, view: resource.id, file }) };
 }
 
 export function behaviorsForRole(def: Definition, id?: string) {

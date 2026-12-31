@@ -4,7 +4,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { inspect, roleSettings, usesDashboardActions, integrationsForRole } from "../lib/inspector";
 import type { Definition } from "@melon/agent-contract";
-import { accessForRole, profileCounts, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, connectedActions, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
+import { accessForRole, lessonForRole, profileCounts, behaviorsForRole, behaviorsForTool, registeredCounts, toolKey, ToolInputs, RoleInstructions, connectedActions, selectedRole, tabHash, actionLabels, toolsForRole } from "../components/agents/agent-roles";
+import { workspaceSelection } from "../components/workspace/workspace-selection";
 
 const globals = globalThis as typeof globalThis & { React?: typeof React };
 const previous = globals.React;
@@ -72,6 +73,31 @@ test("a role only shows its own scope and instructions, even if a sibling publis
   assert.doesNotMatch(html, /Editor|Writes minutes|<details|audit|advertiser|Shopify|destination/i);
   assert.match(render(0), /No base instructions published/);
   assert.doesNotMatch(render(0), /Selected paragraphs|Retain dates/);
+});
+
+test("inline lessons and the workspace editor use the same published role file", () => {
+  const resource = (folder: string, singleFile?: string) => ({
+    id: "folder-" + folder, folder, singleFile, name: folder, audience: "Desk", actions: "Read", storage: "Files",
+  });
+  const agent = { ...def, resources: [
+    resource("team"), resource("lessons_coordinator", "lessons.md"),
+    resource("lessons_translator", "translation notes.md"), resource("lessons_editor"),
+  ] };
+  const team = "Desk & Co";
+  const lesson = lessonForRole(agent, "translator", team)!;
+  assert.equal(lesson.folder, "lessons_translator");
+  assert.equal(lesson.file, "translation notes.md");
+  const url = new URL(lesson.href, "https://example.test");
+  assert.equal(url.pathname, "/workspace");
+  assert.equal(url.searchParams.get("team"), team);
+  assert.equal(url.searchParams.get("tab"), "files");
+  const { active, file } = workspaceSelection({ team, members: [agent], tab: "files" }, url.searchParams);
+  assert.equal(active?.agent, agent.id);
+  assert.equal(active?.resource.folder, lesson.folder);
+  assert.equal(file, lesson.file);
+  assert.equal(lessonForRole(agent)?.folder, "lessons_coordinator");
+  assert.equal(lessonForRole(agent, "editor"), undefined);
+  assert.equal(lessonForRole(agent, "unpublished"), undefined);
 });
 
 test("tool labels keep colliding runtime names distinguishable", () => {

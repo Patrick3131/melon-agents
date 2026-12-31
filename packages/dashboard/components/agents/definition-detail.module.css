@@ -116,6 +116,9 @@
 .service .reading { padding: 8px 12px 12px; background: var(--soft); border-radius: var(--control-radius); font-size: 13px; }
 .reading, .schemaView { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .reading > * { min-width: 0; }
+.lessons { padding-top: 6px; border-top: 1px solid var(--border); }
+.lessons > header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.lessons .link { min-height: 32px; gap: 3px; padding-inline: 0; }
 .reading > p, .reading > section > p { line-height: 1.6; color: var(--muted); white-space: pre-line; }
 .meta { flex-wrap: wrap; gap: 5px 16px; font-size: 12.5px; color: var(--muted); }
 .rawSchema { margin-top: 10px; }

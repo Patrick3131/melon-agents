@@ -3,7 +3,7 @@
 import { alphabetical } from "../../lib/alphabetical";
 import type { AgentRole, Definition, ToolCatalog, WorkspaceResource } from "@melon/agent-contract";
 import {
-  Braces, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Folder, Info, MessageSquarePlus,
+  ArrowUpRight, Braces, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Folder, Info, MessageSquarePlus,
   Settings2, Table2, LayoutList, ScrollText, Wrench, Database, Terminal, Workflow, FileText,
 } from "lucide-react";
 import Link from "next/link";
@@ -14,7 +14,7 @@ import { canChat, chatHref } from "../../lib/directory";
 import { Connections, connectionLabel, useConnections } from "./connections";
 import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
-import { Documents } from "../workspace/documents";
+import { Documents, useWorkspaceDocument } from "../workspace/documents";
 import { Markdown } from "../markdown";
 import { Inspector, type InspectorProps } from "./inspector";
 import { roleSettings, usesDashboardActions } from "../../lib/inspector";
@@ -22,7 +22,7 @@ import { useDetailHash } from "./use-detail-hash";
 import { AgentSystem } from "./agent-system";
 import {
   accessForRole, actionLabels, behaviorsForRole, behaviorsForTool, connectedActions,
-  profileCounts, selectedRole, skillsForRole, tabHash, toolKey,
+  lessonForRole, profileCounts, selectedRole, skillsForRole, tabHash, toolKey,
   ToolInputs, RoleInstructions, toolsForRole,
 } from "./agent-roles";
 import styles from "./definition-detail.module.css";
@@ -300,6 +300,25 @@ function Schemas({ def }: { def: Definition }) {
   );
 }
 
+function Lessons({ agent, folder, file, href }: NonNullable<ReturnType<typeof lessonForRole>>) {
+  const lesson = useWorkspaceDocument(agent, folder, file);
+  if (lesson.isPending) return <p className={styles.hint} role="status">Loading lessons…</p>;
+  if (lesson.isError) return <p className={styles.hint} role="alert">
+    Lessons unavailable. <button type="button" className={styles.link} onClick={() => void lesson.refetch()}>Retry</button>
+  </p>;
+  const { body } = lesson.data;
+  const hasLessons = body.trim().length > 0;
+  return <section className={styles.lessons}>
+    <header>
+      {hasLessons ? <h3>Lessons</h3> : <span className={styles.hint}>No lessons yet.</span>}
+      <Link className={styles.link} href={href} prefetch={false}>
+        Open in workspace <ArrowUpRight size={14} aria-hidden />
+      </Link>
+    </header>
+    {hasLessons && <Markdown text={body} />}
+  </section>;
+}
+
 function Instructions({ def, role }: { def: Definition; role?: AgentRole }) {
   const access = accessForRole(def, role?.id);
   const shared = access.some(row => row.resourceId === "folder-team");
@@ -368,7 +387,7 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
     agent: def.id, role: actor?.kind === "lead" ? undefined : actor?.id,
   });
   const teamFiles = def.resources?.some(r => r.folder === "team");
-  const lesson = teamFiles && def.resources?.find(r => r.folder === "lessons_" + (role?.id ?? "coordinator"));
+  const lesson = teamFiles && lessonForRole(def, role?.id, team);
   const [documents, showDocuments] = useState(panel === "documents");
   const reader = sections.some(([key]) => key === panel) ? panel : "overview";
   const inspector = {
@@ -405,11 +424,12 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
         {sections.map(([key,label,Icon]) => {
           const count = key === "tools" ? counts?.tools : key === "skills" ? counts?.skills : undefined;
           const via = key === "skills" && !count && delegatedSkills;
-          return <a key={key} href={tabHash(key, selectedActor ? role : undefined)}
+          // Keep the tab in router history so Back from a workspace file restores this profile.
+          return <Link key={key} prefetch={false} scroll={false} href={tabHash(key, selectedActor ? role : undefined)}
             aria-current={reader === key ? "location" : undefined}>
             <Icon size={14} aria-hidden />{label}
             {via ? <small>via specialists</small> : count !== undefined && <small>{count}</small>}
-          </a>;
+          </Link>;
         })}
       </nav>
     </header>
@@ -451,11 +471,10 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
       </section>
     </div>}
     {reader === "instructions" && <section className={styles.page}>
-      <div className={styles.reading}><Instructions def={def} role={role} /></div>
-      {lesson && <section data-workspace="" className={styles.documents}>
-        <h3>Lessons</h3>
-        <Documents agent={def.id} folder={lesson.folder} />
-      </section>}
+      <div className={styles.reading}>
+        <Instructions def={def} role={role} />
+        {lesson && <Lessons {...lesson} />}
+      </div>
     </section>}
     {reader === "tools" && <Tools def={def} role={role} catalog={catalog} {...inspector} />}
     {reader === "skills" && <Skills def={def} role={role} team={team} {...inspector}

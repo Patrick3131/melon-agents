@@ -88,6 +88,17 @@ function request<T>(
     throw err;
   });
 }
+
+// Read the registered file directly. Recheck access and contents on every visit.
+export function useWorkspaceDocument(agent: string, folder: string, file: string) {
+  const view = "knowledge/" + folder;
+  return useQuery({
+    queryKey: ["workspace-file", agent, view, { file }],
+    queryFn: ({ signal }) => request<Doc>({ agent }, { view, file }, undefined, signal),
+    gcTime: 0, staleTime: 0, retry: false,
+  });
+}
+
 type TeamFolderView = {
   move: ReturnType<typeof import("./file-move").useFileMove>;
   chat?: { team:string; workspacePath?:string; singleFile?:string; recipients:{id:string;name:string}[] };
@@ -131,27 +142,26 @@ function FileQuestion({chat, folder, path, fail}: {
 
 type DocumentProps = {
   fragment?: string;
-  folder?: string;
   agent: string;
   run?: string;
   scope?: "conversation";
 };
 
 export function Documents(props: DocumentProps) {
-  return <Workspace key={JSON.stringify([props.agent, props.run, props.folder])} {...props} />;
+  return <Workspace key={JSON.stringify([props.agent, props.run])} {...props} />;
 }
 
-function Workspace({ agent, run, scope, folder }: DocumentProps) {
+function Workspace({ agent, run, scope }: DocumentProps) {
   const [session, connect] = useState<Viewer & Access>();
   const [view, choose] = useState("");
   const [error, fail] = useState("");
   const [retry, refresh] = useState(0);
   useEffect(() => {
     let stale = false;
-    request<Viewer>({ agent }, folder ? { folder } : { documents: "1" })
+    request<Viewer>({ agent }, { documents: "1" })
       .then((user) => {
         if (stale) return;
-        const target = folder ? "knowledge/" + folder : user.sharedView ?? run;
+        const target = user.sharedView ?? run;
         if (target && !user.views.some((v) => v.id === target))
           throw Error("Workspace unavailable");
         choose(target ?? user.views.find((v) => !v.alias)?.id ?? "");
@@ -172,7 +182,7 @@ function Workspace({ agent, run, scope, folder }: DocumentProps) {
     return () => {
       stale = true;
     };
-  }, [agent, run, retry, folder]);
+  }, [agent, run, retry]);
   if (!session)
     return (
       <div className={s.browser}>
@@ -194,11 +204,9 @@ function Workspace({ agent, run, scope, folder }: DocumentProps) {
       </div>
     );
   const documents = session.views.filter(item => !item.alias && !item.id.startsWith("knowledge/"));
-  const source = folder ? session.views.find(item => item.id === view) : undefined;
-  if (folder && (!source || source.unavailable)) return <p role="status">Folder unavailable.</p>;
   return (
-    <section className={s.browser} aria-label={source?.label ?? "Agent documents"}>
-      {!source && <div className={s.toolbar}>
+    <section className={s.browser} aria-label="Agent documents">
+      <div className={s.toolbar}>
         <div className={s.bar}>
           {session.sharedView || run ? (
             <strong>{session.sharedView ? documents.find(item => item.id === view)?.label
@@ -210,10 +218,10 @@ function Workspace({ agent, run, scope, folder }: DocumentProps) {
           )}
           <span className={s.permission}>{session.writable ? "Can edit" : "Read only"}</span>
         </div>
-      </div>}
+      </div>
       {!view ? <p>No documents available.</p> :
         <div className={s.collection}>
-          <Collection key={view} session={session} view={view} folders={source && [source]}
+          <Collection key={view} session={session} view={view}
             refreshSources={() => refresh(n => n + 1)} />
         </div>}
     </section>
@@ -384,16 +392,16 @@ function Collection({
               aria-label="Refresh file list" title="Refresh file list"
               onClick={() => {
                 fail("");
-                if ((folders || pinned.length) && !editing) refreshSources();
+                if (pinned.length && !editing) refreshSources();
                 else reload((n) => n + 1);
               }}
             >
               <RefreshCw size={15} />
             </button>
-            {!folders && session.writable && <button aria-label="New file" title="New file" disabled={busy}
+            {session.writable && <button aria-label="New file" title="New file" disabled={busy}
               onClick={() => create(collection)}><Plus size={15}/></button>}
           </div>
-          {(folders ?? [...pinned, { id: collection, label: "" }]).map(item => (
+          {[...pinned, { id: collection, label: "" }].map(item => (
             <FileList key={item.id + ":" + query} session={session} item={item}
               query={query} refresh={refresh} busy={busy} create={() => create(item.id)}
               active={view === item.id ? current?.path : undefined}
@@ -541,7 +549,7 @@ function Collection({
           ) : (
             <div className={s.empty}>
               <FileText size={25} />
-              <strong>{busy ? "Opening file…" : team ? "Select a file" : folders ? "Select a reference" : "Select a document"}</strong>
+              <strong>{busy ? "Opening file…" : team ? "Select a file" : "Select a document"}</strong>
             </div>
           )}
         </article>
