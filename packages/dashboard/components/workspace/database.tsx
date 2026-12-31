@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { DatabaseTable } from "@melon/agent-contract";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, ListFilter, Database, Download, History, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, Pencil, ListFilter, Database, Download, History, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
 import { database, databaseName, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
 import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
@@ -66,7 +66,7 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
           <Link href={databaseLink(team,agent,name,selected.name)} prefetch={false}>Clear filter</Link>
         </div>}
         {!valid ? <p role="alert">This column is unavailable.</p> :
-          selected ? <Grid key={JSON.stringify([selected.name, source.match])} source={source} relation={selected} revision={schema.data.revision} /> :
+          selected ? <Grid key={JSON.stringify([name, selected.name, selected.columns, source.match])} source={source} relation={selected} revision={schema.data.revision} /> :
           <p>{table ? "Table unavailable. Select another table." : "This database has no tables yet."}</p>}
       </>}
   </section>;
@@ -145,7 +145,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
   const [sort, order] = useState({ field: "", desc: false });
   const [filter, apply] = useState({ text: "", field: "" });
   const [hidden, hide] = useState<string[]>([]);
-  const [adding, add] = useState(false);
+  const [fieldEdit, editField] = useState<{ revision: string; from?: string }>();
   const [record, select] = useState<{ row: DataPage["rows"][number] | null; revision: string; columns: string[] }>();
   const [changes, change] = useState(new Map<string, string | null>());
   const writable = !name.startsWith("@") && relation.type === "table";
@@ -155,7 +155,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
     select({ row, revision, columns: query.data.columns });
     change(new Map());
     mutation.reset();
-    add(false);
+    editField(undefined);
   }
   const statement = tableQuery(relation, filter.text, sort.field, sort.desc, filter.field, source.match);
   const base = ["workspace-db", scope, agent, name];
@@ -168,10 +168,10 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
   const mutation = useMutation({
     mutationFn: (sql?: string) => {
       const edit = sql ? { sql } : rowChange(relation, record!.columns, record!.row, changes);
-      return database(agent, name, { action: "write", revision: sql ? revision : record!.revision, statements: [edit] });
+      return database(agent, name, { action: "write", revision: sql ? fieldEdit!.revision : record!.revision, statements: [edit] });
     },
     onSuccess: async () => {
-      add(false);
+      editField(undefined);
       select(undefined);
       await client.invalidateQueries({ queryKey: [...base, "schema"] });
     },
@@ -207,14 +207,20 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
         <button type="button" popoverTarget={columns}><Columns3 size={16} aria-hidden /></button>
       </IconAction>
       <div id={columns} popover="auto" className={s.columns} role="group" aria-label="Columns">
-        {page?.columns.map((c,i) => <label key={c}>
+        {page?.columns.map((c,i) => <div key={c}><label>
           <input type="checkbox" checked={!hidden.includes(c)} disabled={visible.length === 1 && visible.includes(i)}
             onChange={event => hide(event.target.checked ? hidden.filter(h => h !== c) : [...hidden, c])}/>{c}
-        </label>)}
+        </label>
+          {writable && <button type="button" aria-label={"Rename " + c} title="Rename field"
+            disabled={mutation.isPending} popoverTarget={columns} popoverTargetAction="hide"
+            onClick={() => { select(undefined); mutation.reset(); editField({ revision, from: c }); }}>
+            <Pencil size={13} aria-hidden />
+          </button>}
+        </div>)}
       </div>
       {writable && <>
         <button disabled={!page || mutation.isPending} onClick={() => openRecord(null)}>+ Row</button>
-        <button disabled={mutation.isPending} onClick={() => { select(undefined); mutation.reset(); add(!adding); }} aria-expanded={adding}>+ Field</button>
+        <button disabled={mutation.isPending} onClick={() => { select(undefined); mutation.reset(); editField(fieldEdit && !fieldEdit.from ? undefined : { revision }); }} aria-expanded={!!fieldEdit && !fieldEdit.from}>+ Field</button>
       </>}
       <button type="button" className={s.export} disabled={!page || download.isPending} popoverTarget={formats}>
         <Download size={14} aria-hidden />{download.isPending ? "Exporting…" : "Export"}<ChevronDown size={13} aria-hidden />
@@ -258,18 +264,21 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
       {(!record.row || canEdit) && <button disabled={!changes.size || mutation.isPending}>Save row</button>}
       {mutation.isError && <p role="alert">{mutation.error.message}</p>}
     </form>}
-    {adding && <form className={s.field} onSubmit={event => {
+    {fieldEdit && <form key={JSON.stringify(fieldEdit)} className={s.field} onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const column = String(data.get("column")).trim();
       const type = String(data.get("type"));
-      if (column && ["TEXT","INTEGER","REAL"].includes(type))
+      if (column && fieldEdit.from)
+        mutation.mutate("ALTER TABLE " + identifier(relation.name) + " RENAME COLUMN " + identifier(fieldEdit.from) + " TO " + identifier(column));
+      else if (column && ["TEXT","INTEGER","REAL"].includes(type))
         mutation.mutate("ALTER TABLE " + identifier(relation.name) + " ADD COLUMN " + identifier(column) + " " + type);
     }}>
-      <input required name="column" placeholder="Field name" aria-label="Field name" maxLength={128}/>
-      <select aria-label="Field type" name="type"><option>TEXT</option><option>INTEGER</option><option>REAL</option></select>
-      <button disabled={mutation.isPending}>Add field</button>
-      <button type="button" onClick={() => add(false)}>Cancel</button>
+      {fieldEdit.from && <span>Rename {fieldEdit.from} to</span>}
+      <input required defaultValue={fieldEdit.from} name="column" placeholder="Field name" aria-label="Field name" maxLength={128}/>
+      {!fieldEdit.from && <select aria-label="Field type" name="type"><option>TEXT</option><option>INTEGER</option><option>REAL</option></select>}
+      <button disabled={mutation.isPending}>{fieldEdit.from ? "Rename field" : "Add field"}</button>
+      <button type="button" onClick={() => editField(undefined)}>Cancel</button>
       {mutation.isError && <p role="alert">{mutation.error.message}</p>}
     </form>}
     {query.isError ? <p role="alert">{query.error.message}</p> : query.isPending ?

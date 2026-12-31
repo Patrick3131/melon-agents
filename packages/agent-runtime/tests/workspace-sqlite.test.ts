@@ -182,3 +182,24 @@ test("recovery never follows a linked history directory", async t => {
   await assert.rejects(run("history"),/Invalid database history/);
   assert.deepEqual(await readdir(other),[]);
 });
+
+test("renaming a field preserves data and linked views, with a recoverable original", async t => {
+  const { run, revision } = await fixture(t);
+  const rename = (field: string) => run("write", { revision, statements: [
+    { sql: 'ALTER TABLE advertisers RENAME COLUMN name TO "' + field + '"' },
+  ] });
+  await assert.rejects(rename("id"));
+  const changed = await rename("Company name");
+  assert.ok("revision" in changed);
+  await assert.rejects(rename("Another name"), {status:409});
+  const read = () => run("query", { sql: "SELECT * FROM names ORDER BY 1" });
+  const result = await read();
+  assert.ok("rows" in result);
+  assert.deepEqual(result.columns, ["Company name"]);
+  assert.deepEqual(result.rows, [["Berlin"], ["München"]]);
+  await run("restore", { revision: changed.revision, snapshot: revision });
+  const restored = await read();
+  assert.ok("rows" in restored);
+  assert.deepEqual(restored.columns, ["name"]);
+  assert.deepEqual(restored.rows, result.rows);
+});
