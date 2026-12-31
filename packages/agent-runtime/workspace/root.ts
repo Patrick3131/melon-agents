@@ -98,7 +98,7 @@ export function teamTemplates({ agreements, context }: Omit<TeamFiles, "id"> = {
 ## Organising work
 
 - Check CONTEXT.md and search for related work before creating a new copy.
-- Give each fact one authoritative home. Update it there and link to it elsewhere.
+- Maintain one source of truth. Update existing documents instead of creating duplicates. Archive superseded work only when it has historical value. Keep current status with the work itself.
 - Use descriptive names and follow the conventions you find. Create folders as needed.
 - Keep evidence, analysis, scripts and conclusions for the same task together.
 - Use Markdown for notes and SQLite when you need to query or update structured data.
@@ -108,7 +108,7 @@ export function teamTemplates({ agreements, context }: Omit<TeamFiles, "id"> = {
 
 - Leave enough context for a colleague to understand the result and continue the work.
 - Update CONTEXT.md when a priority, useful reference or location changes. Repair links after moves.
-- Consolidate duplicate notes while preserving unique evidence, decisions and sharing limits.
+- Preserve unique evidence, decisions and sharing limits when merging notes.
 - Add a local guide only when a folder needs its own conventions.
 `;
   return {
