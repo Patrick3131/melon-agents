@@ -548,7 +548,9 @@ test("previews preserve complete UTF-8 revisions, bound large originals and reje
   const root = mkdtempSync(join(dir,"originals-"));
   const store = documents(async () => ({ ...grant, collectionRoot:root }));
   const saved = await store.save({ path:"text.md", parent:null, body:"\ufeffMünchen" });
-  assert.equal((await previewFile(store, saved.path)).revision,saved.revision);
+  const complete = await previewFile(store, saved.path);
+  assert.ok("revision" in complete);
+  assert.equal(complete.revision,saved.revision);
   await writeFile(join(root,"large.csv"),"a".repeat(1024*1024+1));
   assert.equal((await previewFile(store,"large.csv")).body.length,65536);
   await writeFile(join(root,"binary.pdf"), Buffer.from([255,0,254]));
