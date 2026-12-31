@@ -150,7 +150,16 @@ test("local workbench validates audience, mode and origin without a second sign-
   }
   const viewer = await (await call("")).json();
   assert.equal(viewer.sharedView, "shared");
-  assert.deepEqual(viewer.views, [{ id: "shared", label: "Brand Partnerships · Shared files" }]);
+  assert.deepEqual(viewer.views, [
+    { id: "shared", label: "Brand Partnerships · Shared files" },
+    { id: "knowledge/coordination", label: "coordination.json", writable: false,
+      audience: "Local operator", document: { file: "coordination.json", inExplorer: true, maxLength: 1024 * 1024 } },
+  ]);
+  const active = await (await call("view=knowledge/coordination&file=coordination.json")).json();
+  assert.deepEqual(JSON.parse(active.body), { active: [] });
+  assert.equal((await call("view=knowledge/coordination", {
+    path: "coordination.json", parent: active.revision, body: "{}",
+  })).status, 403);
   assert.equal((await call("view=slack/" + thread)).status, 403);
   assert.equal((await call("view=dm")).status, 403);
   assert.equal((await call("view=C123/" + thread)).status, 403);
