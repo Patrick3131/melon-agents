@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { assignmentStore } from "./assignment-store";
 import type { CallObservation } from "eve/events";
 import type { KnowledgeSource } from "../host";
 
 type Status = "working" | "completed" | "failed" | "cancelled" | "waiting" | "unavailable" | "unknown";
 type Role = { actor: string; responsibility: string };
-type Assignment = Role & {
+export type Assignment = Role & {
+  startedAt?: string;
+  endedAt?: string;
   scope: string;
   isolated?: boolean;
   callId: string;
@@ -109,8 +112,10 @@ export function projectAssignments(
       const id = result?.resultId ?? ref;
       if (call.state !== "completed" || !id || !result?.status || (ref && id !== ref)) continue;
       const previous = prior.get(handle(id));
-      if (previous && !["completed", "failed", "cancelled"].includes(previous.status))
+      if (previous && !["completed", "failed", "cancelled"].includes(previous.status)) {
         previous.status = peerStatus(result.status);
+        previous.endedAt = call.endedAt;
+      }
       continue;
     }
 
@@ -138,6 +143,8 @@ export function projectAssignments(
       actor: peer?.actor ?? agentLabel(call.name),
       responsibility: peer?.responsibility ?? "delegated task",
       status,
+      startedAt: previous?.startedAt ?? call.startedAt,
+      endedAt: call.endedAt,
       parent: parent?.actor,
       scope: scope ?? digest("call:" + call.callId),
       ...(!scope && { isolated: true }),
@@ -179,38 +186,7 @@ async function read(path: string) {
 }
 
 export function coordination(root: string) {
-  const active = join(root, "active");
-  // Each coordinator replaces only its own file, even when two children finish together.
-  type Snapshot = { rows: Assignment[] };
-  async function snapshot(folder: string, branch = "root"): Promise<Snapshot> {
-    return JSON.parse((await read(join(folder, branch))) ?? '{"rows":[]}');
-  }
-  async function entries(path: string) {
-    try {
-      return (await readdir(path)).filter((name) => /^[a-f0-9]{64}$/.test(name)).sort();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
-    }
-  }
-  async function combined(folder: string) {
-    const main = await snapshot(folder);
-    const children = await Promise.all(
-      (await entries(folder)).map(async (name) => {
-        const { rows } = await snapshot(folder, name);
-        return rows
-          .filter((row) =>
-            main.rows.some(
-              (p) =>
-                (row.isolated || p.scope === row.scope) && p.actor === row.parent && p.status === "working",
-            ),
-          )
-          .map((row) => ({ ...row, branch: name }));
-      }),
-    );
-    return [...main.rows, ...children.flat()];
-  }
-
+  const store = assignmentStore(root);
   // Keep partial writes outside the workspace. Reopening an unchanged file preserves its revision.
   async function replace(path: string, value: unknown) {
     const body = JSON.stringify(value, null, 2) + "\n";
@@ -224,23 +200,13 @@ export function coordination(root: string) {
     }
   }
 
-  async function publish(ticket: string, rows: Assignment[], options: { branch?: string } = {}) {
-    const folder = join(active, digest(ticket));
-    const path = join(folder, options.branch ? digest(options.branch) : "root");
-    if (!rows.length) {
-      await rm(options.branch ? path : folder, {
-        recursive: !options.branch,
-        force: true,
-      });
-      return;
-    }
-    await mkdir(folder, { recursive: true, mode: 0o700 });
-    await replace(path, { rows });
+  async function publish(...args: Parameters<typeof store.publish>) {
+    store.publish(...args);
   }
 
   const context: CoordinationReader = async ({ ticket, actor, message, branch, callId }) => {
     if (!ticket) return null;
-    const rows = await combined(join(active, digest(ticket)));
+    const rows = store.peers(ticket);
     const scope = subject(message);
     const owner = branch && digest(branch);
     const caller = callId && digest(callId);
@@ -275,23 +241,9 @@ export function coordination(root: string) {
     async open() {
       const folder = join(root, "view");
       await mkdir(folder, { recursive: true, mode: 0o700 });
-      const groups = await Promise.all(
-        (await entries(active)).map(async (name) => {
-          const rows = await combined(join(active, name));
-          return rows.map(({ scope, actor, parent, responsibility, status }) => ({
-            work: digest(name + scope).slice(0, 10),
-            actor,
-            parent,
-            responsibility,
-            status,
-          }));
-        }),
-      );
-      await replace(join(folder, filename), {
-        active: groups.flat(),
-      });
+      await replace(join(folder, filename), { active: store.active() });
       return { kind: "local", root: folder };
     },
   };
-  return { publish, context, workspace };
+  return { publish, context, workspace, activity: store.activity };
 }

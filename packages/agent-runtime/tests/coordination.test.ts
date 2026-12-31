@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { coordination, projectAssignments } from "../sessions/coordination";
 
@@ -49,14 +50,11 @@ test("late peers, isolated work, dashboard view and cleanup", async (t) => {
     assert.equal(await context({ ...reader, ticket: "b" }), null);
     assert.doesNotMatch((await context(reader)) ?? "", /private/);
   }
-  const [active] = await readdir(join(root, "active"));
-  const file = join(root, "active", active, "root");
-  const raw = await readFile(file, "utf8");
-  assert.doesNotMatch(raw, /private|assignment|finding|request/);
-  const old = JSON.parse(raw);
-  old.request = "private request";
-  for (const row of old.rows) Object.assign(row, { assignment: "private task", finding: "private result" });
-  await writeFile(file, JSON.stringify(old));
+  const db = new DatabaseSync(join(root,"activity.sqlite"));
+  try {
+    assert.doesNotMatch(JSON.stringify(db.prepare("SELECT * FROM assignments").all()), /private|assignment|finding|request/);
+    db.exec("ALTER TABLE assignments ADD COLUMN finding TEXT DEFAULT 'private result'");
+  } finally { db.close(); }
   const resumed = await context(reader);
   assert.match(resumed ?? "", /Directory.*failed/);
   assert.doesNotMatch(resumed ?? "", /private/);
@@ -180,7 +178,7 @@ test("multi-source handoffs reuse the original URL and structured work stays vis
     await workspace.open();
     return JSON.parse(await readFile(join(root, "view", "coordination.json"), "utf8")).active;
   };
-  assert.equal((await view()).length, 3);
+  assert.equal((await view()).length, 2);
   const result = await context({ ticket: "ticket", actor: "Directory Specialist", message });
   assert.match(result ?? "", /Research.*completed/);
   assert.doesNotMatch(result ?? "", /verified|example|https/);
@@ -327,4 +325,36 @@ test("same-role specialists match their native call ID even with identical follo
   assert.match((await context({ ...reader, callId: "a" })) ?? "", /Check.*failed/);
   assert.match((await context({ ...reader, callId: "b" })) ?? "", /Check.*working/);
   assert.equal(await context({ ...reader, callId: "missing", message: "[work:a] find it" }), null);
+});
+
+test("history survives restart, late hooks and 40 concurrent specialists without repeating work",async t=>{
+  const dir = await mkdtemp(join(tmpdir(),"assignment-replay-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const tasks = projectAssignments(Array.from({length:40},(_,i)=>({
+    kind:"agent",name:"team__expert_"+i,callId:String(i),state:"running",input:{message:"private request"},
+  })) as unknown as Parameters<typeof projectAssignments>[0],{});
+  const first = coordination(dir);
+  const at="2026-12-31T12:00:00Z";
+  await first.publish("session",tasks,{position:1,at,lead:"Research"});
+  const second=coordination(dir);
+  const db = new DatabaseSync(second.activity.source(),{readOnly:true});
+  t.after(()=>db.close());
+  function count(table:string) { return db.prepare("SELECT count(*) AS n FROM "+table).get()?.n; }
+  assert.equal(count("active"),40);
+  await second.publish("session",tasks.map(row=>({...row,status:"completed"})),{position:2,at:"2026-12-31T12:00:05Z"});
+  await first.publish("session",tasks,{position:1,at});
+  assert.equal(count("active"),0);
+  assert.equal(count("history"),40);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM history WHERE seconds=5 AND parent='Research'").get()?.n,40);
+  await second.publish("session",[],{position:3});
+  await second.publish("session",tasks,{position:3});
+  assert.equal(count("active"),0);
+  assert.equal(count("history"),40);
+  await first.publish("session",tasks.slice(0,1),{branch:"peer",position:1});
+  await first.publish("session",[],{position:4,ended:"cancelled"});
+  assert.equal(count("active"),1);
+  await second.publish("session",[],{branch:"peer",position:2,ended:"cancelled"});
+  assert.equal(count("active"),0);
+  assert.equal(count("history"),41);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM history WHERE status='cancelled'").get()?.n,1);
 });
