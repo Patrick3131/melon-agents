@@ -5,34 +5,73 @@ import {sql} from "../store";
 
 type FileState = {body:string; revision:string; saved:string};
 const hash = (value:string) => createHash("sha256").update(value).digest("hex");
+const scopeFor=(root:string)=>hash(JSON.stringify([storage.postgres,relative(storage.directory,root)]));
+const newest="ORDER BY position DESC LIMIT 1";
+const confirm=(event:string)=>sql("UPDATE melon_file_edits SET pending=0 WHERE event=$1",[event]);
 
-// Only call under the document root lock. Files remain authoritative. A failed
-// replacement must never appear as an edit, even after a process restart.
+// All operations run under the root lock. Resolve interrupted moves before
+// reusing either path. A failed publish must never appear in history.
+export async function settle(root:string,read:(path:string)=>Promise<string|null>) {
+  const pending=await sql("SELECT event,path,digest,kind FROM melon_file_edits WHERE scope=$1 AND pending=1",[scopeFor(root)]);
+  for (const row of pending) {
+    const actual=await read(String(row.path));
+    if (row.kind==="trash" ? actual===null : actual===row.digest) await confirm(String(row.event));
+    else await sql("DELETE FROM melon_file_edits WHERE event=$1",[String(row.event)]);
+  }
+}
+
+export async function trash(root:string,offset:number) {
+  return sql(`SELECT asset,path,saved FROM melon_file_edits e WHERE scope=$1 AND kind='trash'
+    AND NOT EXISTS (SELECT 1 FROM melon_file_edits n WHERE n.scope=e.scope AND n.asset=e.asset AND n.position>e.position)
+    ORDER BY position DESC LIMIT 51 OFFSET $2`,[scopeFor(root),offset]);
+}
+
+export async function locate(root:string,asset:string) {
+  const [row]=await sql("SELECT path,kind,digest FROM melon_file_edits WHERE scope=$1 AND asset=$2 "+newest,[scopeFor(root),asset]);
+  if (!row) return;
+  if (row.kind==="trash") return {deleted:true,path:String(row.path)};
+  const [head]=await sql("SELECT asset FROM melon_file_edits WHERE scope=$1 AND path=$2 "+newest,[scopeFor(root),String(row.path)]);
+  if (head?.asset===asset) return {deleted:false,path:String(row.path)};
+}
+
+export async function alias(root:string,path:string) {
+  const rows=await sql("SELECT DISTINCT asset FROM melon_file_edits WHERE scope=$1 AND path=$2 LIMIT 2",[scopeFor(root),path]);
+  if (rows.length!==1) return;
+  const target=await locate(root,String(rows[0]!.asset));
+  return target && !target.deleted && target.path!==path ? target.path : undefined;
+}
+
+export async function deletedFile(root:string,asset:string) {
+  const [row]=await sql("SELECT kind,body,digest FROM melon_file_edits WHERE scope=$1 AND asset=$2 "+newest,[scopeFor(root),asset]);
+  if (row?.kind==="trash" && hash(String(row.body))===row.digest) return String(row.body);
+}
+
 export async function timeline(root:string,path:string,current:FileState|null) {
-  const scope=hash(JSON.stringify([storage.postgres,relative(storage.directory,root)]));
-  const [last]=await sql("SELECT event,digest,asset,pending FROM melon_file_edits WHERE scope=$1 AND path=$2 ORDER BY position DESC LIMIT 1",[scope,path]);
+  const scope=scopeFor(root);
+  const [last]=await sql("SELECT event,digest,asset,pending,kind FROM melon_file_edits WHERE scope=$1 AND path=$2 "+newest,[scope,path]);
   if (last?.pending) {
-    await sql(last.digest===current?.revision ?
-      "UPDATE melon_file_edits SET pending=0 WHERE event=$1" :
-      "DELETE FROM melon_file_edits WHERE event=$1",[String(last.event)]);
+    if (last.kind==="trash" ? !current : last.digest===current?.revision) await confirm(String(last.event));
+    else await sql("DELETE FROM melon_file_edits WHERE event=$1",[String(last.event)]);
     return timeline(root,path,current);
   }
-  const asset=current && last ? String(last.asset) : randomUUID();
-  async function record(file:FileState,author:string,pending:number) {
+  const existing=current && last && last.kind!=="trash" && (await locate(root,String(last.asset)))?.path===path;
+  const asset=existing ? String(last!.asset) : randomUUID();
+  async function record(file:FileState,author:string,pending:number,kind="edit",target=path,id=asset) {
     const event=randomUUID();
-    await sql(`INSERT INTO melon_file_edits(event,scope,asset,path,author,saved,digest,body,pending)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[event,scope,asset,path,author,file.saved,file.revision,file.body,pending]);
+    await sql(`INSERT INTO melon_file_edits(event,scope,asset,path,author,saved,digest,body,pending,kind)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[event,scope,id,target,author,file.saved,file.revision,file.body,pending,kind]);
     return event;
   }
-  if (current && current.revision!==last?.digest) await record(current,"Unknown",0);
+  if (current && (!existing || current.revision!==last?.digest)) await record(current,"Unknown",0);
   return {
-    async replace(body:string,author:string,publish:()=>Promise<void>) {
-      const event=await record({body,revision:hash(body),saved:new Date().toISOString()},author,1);
+    asset,
+    async replace(body:string,author:string,publish:()=>Promise<void>,kind="edit",target=path,id=asset) {
+      const event=await record({body,revision:hash(body),saved:new Date().toISOString()},author,1,kind,target,id);
       await publish();
-      await sql("UPDATE melon_file_edits SET pending=0 WHERE event=$1",[event]);
+      await confirm(event);
     },
     async list(offset:number) {
-      return sql(`SELECT event,author,saved,digest FROM melon_file_edits
+      return sql(`SELECT event,author,saved,digest,path,kind FROM melon_file_edits
         WHERE scope=$1 AND asset=$2 AND pending=0 ORDER BY position DESC LIMIT 51 OFFSET $3`,[scope,asset,offset]);
     },
     async previous(event:string) {

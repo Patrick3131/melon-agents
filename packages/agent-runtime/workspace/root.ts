@@ -22,7 +22,7 @@ export async function openLocalFolder(root: string, defaults: Record<string, str
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
   }
-  return { kind: "local" as const, root };
+  return { kind: "local" as const, root, fixed:Object.keys(defaults) };
 }
 
 

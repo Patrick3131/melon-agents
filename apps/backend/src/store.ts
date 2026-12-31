@@ -73,6 +73,12 @@ async function connect(): Promise<Query> {
     path TEXT NOT NULL, author TEXT NOT NULL, saved TEXT NOT NULL,
     digest TEXT NOT NULL, body TEXT NOT NULL, pending INTEGER NOT NULL
   )`);
+  if (storage.postgres) {
+    await query("ALTER TABLE melon_file_edits ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'edit'");
+  } else if (!(await query("PRAGMA table_info(melon_file_edits)")).some(row => row.name === "kind")) {
+    await query("ALTER TABLE melon_file_edits ADD COLUMN kind TEXT NOT NULL DEFAULT 'edit'");
+  }
+  await query("CREATE INDEX IF NOT EXISTS melon_file_pending ON melon_file_edits(scope,pending)");
   await query("CREATE INDEX IF NOT EXISTS melon_file_path ON melon_file_edits(scope,path,position)");
   await query("CREATE INDEX IF NOT EXISTS melon_file_asset ON melon_file_edits(scope,asset,position)");
   return query;

@@ -9,6 +9,7 @@ export type Collection = {
   label: string;
   writable: boolean;
   root?: string;
+  fixed?: string[];
   lesson?: boolean;
   edit?: { file: string; maxLength: number };
   // Request-local only. Never pass a reader or its output to Eve's memo.
@@ -60,6 +61,7 @@ export async function collections(
         document?.writerRoles?.includes(caller.role);
       return {
         ...(source.inheritScopeFrom && storage.kind === "local" && (!source.document || source.id === "guide") && !source.lesson && { inheritScopeFrom: source.inheritScopeFrom }),
+        ...(localWrite && storage.fixed && {fixed:storage.fixed}),
         id, label, root, writable: localWrite && !(caller.kind === "agent" && (document || source.lesson)),
         ...(editor && source.lesson && { lesson: true }),
         ...(editor && document && !source.lesson && { edit: { file: document.file, maxLength: document.maxLength } }),

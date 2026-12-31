@@ -155,6 +155,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     workspaceHref: (value: string) => workspaceFileHref(team, members, entry.agent, value),
     movedHref: (target: { view: string; file: string }) => teamLink(team, "files", { agent: entry.agent, ...target }),
     selected: current === link(entry),
+    asset: params?.get("asset") ?? undefined,
     file,
     creating: creating && file === undefined,
     href: (path?: string, create?: boolean) => link(entry, path, create),

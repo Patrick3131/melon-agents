@@ -38,7 +38,7 @@ export type KnowledgeSource = {
   open(caller?: KnowledgeCaller): KnowledgeStorage | Promise<KnowledgeStorage>;
 };
 type KnowledgeStorage =
-  | { kind: "local"; root: string }
+  | { kind: "local"; root: string; fixed?: string[] }
   /** Authorize at open. Load a single named file only when explicitly requested. */
   | { kind: "on-demand"; paths: readonly string[]; scope: string; read(path: string): Promise<string> }
   | { kind: "snapshot"; root: string; revision: string; syncedAt: string; stale?: boolean };

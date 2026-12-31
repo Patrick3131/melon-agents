@@ -82,8 +82,8 @@ export async function workspaceRequest(request: Request, agent: string) {
           defaultFile: doc?.file, maxLength: doc?.maxLength,
           label: doc?.label, hint: doc?.hint,
           resources, results: mode === "local" && Boolean(entry?.results || resources?.length),
-          views: [{ id, label }, ...sources.map(({ id, label, writable, revision, syncedAt, stale, unavailable, projection }) =>
-            ({ id: "knowledge/" + id, label, writable: indexOnly ? undefined : writable, revision, syncedAt, stale, unavailable,
+          views: [{ id, label }, ...sources.map(({ id, label, fixed, writable, revision, syncedAt, stale, unavailable, projection }) =>
+            ({ id: "knowledge/" + id, label, fixed, writable: indexOnly ? undefined : writable, revision, syncedAt, stale, unavailable,
               paths: projection?.paths,
               archive: mode==="local" && !indexOnly && !projection &&
                 !shared.knowledge?.find(item=>item.id===id)?.document ?
@@ -186,7 +186,7 @@ export async function workspaceRequest(request: Request, agent: string) {
         const match = first ? initial : await selected();
         if (!match?.root || !shared) return null;
         return { agent, audience: shared.audience, author: "dashboard",
-          writable: match.writable, collectionRoot: match.root };
+          writable: match.writable, collectionRoot: match.root, fixed: match.fixed };
       }
       let audience = shared?.id === id ? shared.audience : undefined;
       if (!shared && z.uuid().safeParse(id).success) {
@@ -203,6 +203,19 @@ export async function workspaceRequest(request: Request, agent: string) {
     const store = documents(authorize);
     const grant = await authorize(true);
     if (!grant) throw new DocumentError(403);
+    const managed=mode==="local" && !!initial?.writable && !restricted;
+    async function identity(file:{path:string;revision?:string}) {
+      if (!managed || !file.revision || !/\.(md|txt|csv|json)$/i.test(file.path)) return file;
+      const link=await store.manage({kind:"identify",path:file.path,parent:file.revision});
+      return {...file,...link};
+    }
+    if (params.has("manage")) {
+      if (mode!=="local" || !initial?.writable || restricted || !write) throw new DocumentError(403);
+      const result=await store.manage(await request.json());
+      const current=await authorize();
+      if (!current?.writable || current.collectionRoot!==grant.collectionRoot) throw new DocumentError(403);
+      return json(result);
+    }
     if (params.has("edits")) {
       if (mode!=="local" || !initial?.writable || restricted || write) throw new DocumentError(403);
       return json(await store.edits(params.get("edits")!,Number(params.get("offset")),params.get("event") ?? undefined));
@@ -265,10 +278,17 @@ export async function workspaceRequest(request: Request, agent: string) {
       if (restricted && input?.path !== restricted.file) throw new DocumentError(403);
       if (restricted && input?.body?.length > restricted.maxLength) throw new DocumentError(413);
       if (doc && input?.path === doc.file && input?.body?.length > doc.maxLength) throw new DocumentError(413);
-      result = await store.save(input);
+      result = await identity(await store.save(input));
     } else if (params.has("file")) {
       if (restricted && params.get("file") !== restricted.file) throw new DocumentError(403);
       const path = params.get("file")!;
+      const asset=params.get("asset");
+      if (asset!==null) {
+        if (!managed || !params.has("preview") || params.has("download")) throw new DocumentError(403);
+        const resolved=await store.manage({kind:"resolve",asset});
+        if (!("path" in resolved)) throw new DocumentError(404);
+        if (resolved.path!==path) return json({relocated:resolved.path,asset});
+      }
       if (params.has("download")) {
         const { handle, stat } = await store.openFile(path);
         try {
@@ -285,8 +305,19 @@ export async function workspaceRequest(request: Request, agent: string) {
         }
       }
       try {
-        result = params.has("preview") ? await previewFile(store,path) : await store.read(path);
+        result = params.has("preview") ? await identity(await previewFile(store,path)) : await store.read(path);
+        if (asset!==null && (!("asset" in result) || result.asset!==asset)) throw new DocumentError(404);
       } catch (error) {
+        if (asset!==null) throw error;
+        if (managed && params.has("preview") && error instanceof DocumentError && error.status===404 &&
+            /\.(md|txt|csv|json)$/i.test(path)) {
+          try {
+            const moved=await store.manage({kind:"alias",path});
+            if ("path" in moved) return json({relocated:moved.path});
+          } catch (missing) {
+            if (!(missing instanceof DocumentError && missing.status===404)) throw missing;
+          }
+        }
         // Old bookmarks may outlive an offline migration. The destination goes
         // through a normal, independently authorized read under its own cache key.
         if (!(error instanceof DocumentError && error.status === 404) || mode !== "local" ||

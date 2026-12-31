@@ -22,6 +22,7 @@ import { FileTree, type FolderExpansion } from "./file-tree";
 import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
 import { MarkdownReader } from "../markdown-reader";
+import { FileActions,resourceHref } from "./file-actions";
 import { FileHistory } from "./file-history";
 import { Downloads, RestoreFolder } from "./archive";
 import { TextPreview } from "../chat/project-files";
@@ -37,12 +38,14 @@ type Viewer = {
   maxLength?: number;
   views: {
     id: string; label: string; audience?: string; alias?: boolean; writable?: boolean;
+    fixed?: string[];
     archive?: {support?:boolean}; paths?: string[];
     document?: { file: string; maxLength: number };
     syncedAt?: string; revision?: string; stale?: boolean; unavailable?: boolean;
   }[];
 };
 type Doc = {
+  asset?: string;
   preview?: "partial" | "binary";
   bytes?: number;
   path: string;
@@ -82,6 +85,7 @@ function request<T>(
   });
 }
 type TeamFolderView = {
+  asset?: string;
   destination?: Destination;
   canImport?: boolean;
   workspaceHref: (value: string) => string | undefined;
@@ -310,7 +314,7 @@ function Collection({
       const result = await request<Doc>(
         session,
         { view },
-        { path, parent: current?.revision ?? null, body },
+        { path, parent: current?.revision ?? null, body, asset:current?.asset },
       );
       clear();
       open(result);
@@ -438,7 +442,10 @@ function Collection({
                     list={(offset,signal)=>request(session,{view,edits:path,offset:String(offset)},undefined,signal)}
                     read={(event,signal)=>request(session,{view,edits:path,event},undefined,signal)}
                     review={body=>{open(current);edit(body);}}/>}
-                {team && <Pin kind="file" href={team.href(path)} label={path.split("/").pop() ?? path} />}
+                {team && current.asset && writable && <FileActions agent={session.agent}
+                  folder={view.slice("knowledge/".length)} href={team.href} fixed={folder?.fixed?.includes(path)}
+                  file={{path,asset:current.asset,revision:current.revision}}/>}
+                {team && <Pin kind="file" href={resourceHref(team.href(path),current.asset)} label={path.split("/").pop() ?? path} />}
                 {team && !folder?.paths && (folder?.archive ? <Downloads agent={session.agent}
                   folder={view.slice("knowledge/".length)} path={path} helpers={!!folder.archive.support}/> :
                   <IconAction label="Download original">
@@ -619,6 +626,8 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   const Icon = pages.isFetching ? LoaderCircle : RefreshCw;
   return <div className={s.tree}>
     {!directory && <div className={s.actions}>
+      {first?.view.writable && !first.view.paths && !first.view.document &&
+        <FileActions agent={agent} folder={folder} href={team.href}/>}
       {first?.view.writable && team.canImport && !first.view.paths && !first.view.document &&
         <RestoreFolder agent={agent} folder={folder} label={first.view.label} href={team.href}/>}
       {first?.view.writable && <Link prefetch={false} aria-label={"New file in " + first?.view.label}
@@ -683,12 +692,12 @@ function Reader({ agent, folder, team }: FolderProps) {
   });
   const files = pages.data?.pages.flatMap(page => page.files.filter(item => !item.directory));
   const file = !team.selected || team.creating ? undefined : team.file ?? (view?.paths ? undefined : files?.[0]?.path);
-  const fileKey = (path?: string) => ["workspace-file", agent, view?.id, session?.viewer, path];
+  const fileKey = (path?: string) => ["workspace-file", agent, view?.id, session?.viewer, path,team.asset];
   const document = useQuery({
     queryKey: fileKey(file),
     enabled: !!file && !!view && !view.unavailable && !denied(pages.error),
     ...(view?.paths && { gcTime: 0, staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: false }),
-    queryFn: ({ signal }) => request<Doc | { moved: { view: string; file: string } }>({ agent }, { view: view!.id, file: file!, preview:"1" }, undefined, signal),
+    queryFn: ({ signal }) => request<Doc | { relocated:string;asset?:string } | { moved: { view: string; file: string } }>({ agent }, { view: view!.id, file: file!, preview:"1", ...(team.asset && {asset:team.asset}) }, undefined, signal),
     retry: false,
   });
   const revoked = denied(access.error) || denied(pages.error) || denied(document.error);
@@ -697,8 +706,9 @@ function Reader({ agent, folder, team }: FolderProps) {
   }, [revoked, revoke]);
 
   const moved = document.data && "moved" in document.data ? document.data.moved : undefined;
-  const destination = moved && session && view && !view.unavailable && !revoked && !document.error &&
-    !document.isFetching && team.selected && !team.creating ? team.movedHref(moved) : undefined;
+  const relocated = document.data && "relocated" in document.data ? document.data : undefined;
+  const destination = (moved || relocated) && session && view && !view.unavailable && !revoked && !document.error &&
+    !document.isFetching && team.selected && !team.creating ? moved ? team.movedHref(moved) : resourceHref(team.href(relocated!.relocated),relocated!.asset) : undefined;
   useEffect(() => {
     if (destination) router.replace(destination, { scroll: false });
   }, [destination, router]);
@@ -720,7 +730,7 @@ function Reader({ agent, folder, team }: FolderProps) {
         !files ? "Reading folder…" : pages.data?.pages[0]?.files.length ? "Select a file" : "No files yet."}</p> :
       file && document.isPending ? <p role="status">Opening file…</p> :
       file && document.error ? <p role="alert">File unavailable. <button onClick={() => void document.refetch()}>Retry</button></p> :
-      document.data && "moved" in document.data ? <p role="status">Opening moved file…</p> :
+      document.data && ("moved" in document.data || "relocated" in document.data) ? <p role="status">Opening moved file…</p> :
       <Collection key={JSON.stringify([session.viewer, agent, folder, file, team.creating])} session={session}
         view={view.id} folders={[view]} refreshSources={refresh}
         team={{ ...team, file, document: view.paths && document.isFetching ? undefined : document.data,

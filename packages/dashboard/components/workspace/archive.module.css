@@ -24,3 +24,8 @@
 .changes button { display:block; width:100%; text-align:left; padding:9px; border-radius:var(--control-radius); }
 .changes button:not(:disabled):hover { background:var(--soft); cursor:pointer; }
 .changes button:disabled { color:var(--muted); }
+.options { display:grid; margin:12px 0; }
+.options button { display:flex; align-items:center; gap:9px; padding:9px; cursor:pointer; border-radius:var(--control-radius); }
+.options button:hover { background:var(--soft); }
+.options svg { width:16px; height:16px; }
+.restore .changes button { white-space:normal; overflow-wrap:anywhere; cursor:pointer; }

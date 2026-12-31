@@ -1,13 +1,13 @@
 import { documentRoot } from "@melon/agent-runtime/document-root";
 import type { Collection } from "./knowledge";
 import { isUtf8 } from "node:buffer";
-import {timeline} from "./timeline";
+import {timeline,alias,locate,deletedFile,settle,trash} from "./timeline";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
 import { dirname, join } from "node:path";
 import { constants } from "node:fs";
-import { open, realpath, lstat, rename, unlink } from "node:fs/promises";
+import { open, realpath, lstat, link, rename, unlink } from "node:fs/promises";
 import type { ReadWriteFs } from "just-bash";
 import { invalidateSearch, searchFiles } from "./search-index";
 import { storage } from "../config";
@@ -20,6 +20,7 @@ export type DocumentGrant = {
   binding?: string;
   knowledge?: Collection[];
   collectionRoot?: string;
+  fixed?: string[];
   agent: string;
   audience: string;
   author: string;
@@ -59,6 +60,7 @@ const revisionId = z.string().regex(/^[a-f0-9]{64}$/);
 export const documentInput = z.strictObject({
   path: documentPath,
   parent: revisionId.nullable(),
+  asset: z.uuid().optional(),
   body: z
     .string()
     .refine((value) => !value.includes("\0") && value.isWellFormed()),
@@ -77,6 +79,46 @@ function parse<T>(schema: z.ZodType<T>, value: unknown) {
 }
 
 const tracked = (path:string) => /\.(md|txt|csv|json)$/i.test(path);
+const managedPath=documentPath.refine(tracked);
+const source={path:managedPath,parent:revisionId,asset:z.uuid().optional()};
+const fileAction=z.discriminatedUnion("kind",[
+  z.strictObject({kind:z.literal("identify"),...source}),
+  z.strictObject({kind:z.literal("resolve"),asset:z.uuid()}),
+  z.strictObject({kind:z.literal("alias"),path:managedPath}),
+  z.strictObject({kind:z.literal("trashList"),offset:z.number().int().nonnegative().default(0)}),
+  z.strictObject({kind:z.literal("move"),...source,target:managedPath}),
+  z.strictObject({kind:z.literal("copy"),...source,target:managedPath}),
+  z.strictObject({kind:z.literal("trash"),...source}),
+  z.strictObject({kind:z.literal("restore"),asset:z.uuid(),target:managedPath}),
+]);
+
+async function reconcile(root:string,fs:ReadWriteFs) {
+  await settle(root,async path=>await fs.exists(path) ? (await readFile(fs,path)).revision : null);
+}
+async function checkedPath(root:string,path:string,create=false) {
+  const full=join(await realpath(root),path);
+  const check=create ? dirname(full) : full;
+  if (await realpath(check)!==check) throw new DocumentError(403);
+  if (create && await lstat(full).catch((e:NodeJS.ErrnoException)=>{
+    if (e.code!=="ENOENT") throw e;
+  })) throw new DocumentError(409);
+  return full;
+}
+
+async function publishFile(fs:ReadWriteFs,root:string,path:string,body:string,access:(write:boolean)=>Promise<string>,replace=false) {
+  await fs.mkdir(dirname(path),{recursive:true});
+  const target=await checkedPath(root,path,!replace);
+  const temp=join(dirname(target),".save-"+randomUUID());
+  const file=await open(temp,"wx",0o600);
+  try {
+    try { await file.writeFile(body); await file.sync(); }
+    finally { await file.close(); }
+    await access(true);
+    if (replace) await rename(temp,target);
+    else await link(temp,target);
+  } finally { await unlink(temp).catch(()=>{}); }
+}
+
 const limit = 1024 * 1024;
 async function readFile(fs: ReadWriteFs, path: string) {
   if (!(await fs.exists(path))) throw new DocumentError(404);
@@ -113,6 +155,7 @@ export function directoryPage(entries: { path: string; directory: boolean }[], c
 
 export function documents(authorize: Authorize) {
   let author: string;
+  let fixed:string[]=[];
   let binding: string | undefined;
   async function access(write = false) {
     const grant = await authorize();
@@ -124,7 +167,8 @@ export function documents(authorize: Authorize) {
     )
       throw new DocumentError(403);
     const root = grant.collectionRoot ?? directoryFor(grant);
-    const identity = JSON.stringify([grant.agent, grant.audience, grant.author, grant.binding, root]);
+    const identity = JSON.stringify([grant.agent, grant.audience, grant.author, grant.binding, root, grant.fixed ?? []]);
+    fixed=grant.fixed ?? [];
     author = grant.author;
     binding ??= identity;
     if (binding !== identity) throw new DocumentError(403);
@@ -244,11 +288,72 @@ export function documents(authorize: Authorize) {
           .slice(offset, offset + 100);
       });
     },
+    async manage(input:unknown) {
+      const action=parse(fileAction,input);
+      const root=await access(true);
+      return withDocuments(root,async fs=>{
+        await access(true);
+        await reconcile(root,fs);
+        if (action.kind==="trashList") return trash(root,action.offset);
+        if (action.kind==="resolve") {
+          const result=await locate(root,action.asset);
+          if (!result || result.deleted) throw new DocumentError(404);
+          const current=await readFile(fs,result.path);
+          if ((await timeline(root,result.path,current)).asset!==action.asset) throw new DocumentError(404);
+          return {path:result.path};
+        }
+        if (action.kind==="alias") {
+          const path=await alias(root,action.path);
+          if (!path || !await fs.exists(path)) throw new DocumentError(404);
+          return {path};
+        }
+        if ("target" in action) {
+          if (fixed.includes(action.target) || await fs.exists(action.target)) throw new DocumentError(409);
+        }
+        if (action.kind==="restore") {
+          const body=await deletedFile(root,action.asset);
+          if (body===undefined) throw new DocumentError(404);
+          const log=await timeline(root,action.target,null);
+          await log.replace(body,author,()=>publishFile(fs,root,action.target,body,access),"restore",action.target,action.asset);
+          invalidateSearch(root);
+          return {path:action.target,asset:action.asset};
+        }
+        const {path,parent,kind}=action;
+        const current=await readFile(fs,path);
+        if (current.revision!==parent) throw new DocumentError(409);
+        const log=await timeline(root,path,current);
+        if (action.asset && log.asset!==action.asset) throw new DocumentError(409);
+        if (kind==="identify") return {asset:log.asset,path};
+        if (kind==="copy") {
+          const copy=await timeline(root,action.target,null);
+          await copy.replace(current.body,author,()=>publishFile(fs,root,action.target,current.body,access),"copy");
+          invalidateSearch(root);
+          return {path:action.target,asset:copy.asset};
+        }
+        if (fixed.includes(path)) throw new DocumentError(403);
+        const from=await checkedPath(root,path);
+        const target=kind==="trash" ? path : action.target;
+        await log.replace(current.body,author,async()=>{
+          if (kind==="trash") {
+            await access(true);
+            await unlink(from);
+          } else {
+            await fs.mkdir(dirname(target),{recursive:true});
+            const destination=await checkedPath(root,target,true);
+            await access(true);
+            await rename(from,destination);
+          }
+        },kind,target);
+        invalidateSearch(root);
+        return {path:target,asset:log.asset};
+      });
+    },
     async edits(input:string,offset=0,event?:string) {
       const path=parse(documentPath,input);
       if (!tracked(path)) throw new DocumentError(400);
       const root=await access(true);
       return withDocuments(root,async fs=>{
+        await reconcile(root,fs);
         const current=await readFile(fs,path);
         const log=await timeline(root,path,current);
         const result=event ? await log.previous(parse(z.uuid(),event)) :
@@ -266,26 +371,15 @@ export function documents(authorize: Authorize) {
         const current = (await fs.exists(path))
           ? await readFile(fs, path)
           : null;
+        await reconcile(root,fs);
         const log=tracked(path) ? await timeline(root,path,current) : null;
+        if (input.asset && input.asset!==log?.asset) throw new DocumentError(409);
         if (current?.body === body) return current;
         if (!current && parent) throw new DocumentError(404);
         if ((current?.revision ?? null) !== parent)
           throw new DocumentError(409);
         await access(true);
-        await fs.mkdir(dirname(path), { recursive: true });
-        const base=await realpath(root);
-        const parentDir=join(base,dirname(path));
-        if (await realpath(parentDir)!==parentDir) throw new DocumentError(403);
-        const publish=async()=>{
-          const temp=join(parentDir,".save-"+randomUUID());
-          const file=await open(temp,"wx",0o600);
-          try {
-            try { await file.writeFile(body); await file.sync(); }
-            finally { await file.close(); }
-            await access(true);
-            await rename(temp,join(base,path));
-          } finally { await unlink(temp).catch(()=>{}); }
-        };
+        const publish=()=>publishFile(fs,root,path,body,access,!!current);
         if (log) await log.replace(body,author,publish);
         else await publish();
         invalidateSearch(root);
