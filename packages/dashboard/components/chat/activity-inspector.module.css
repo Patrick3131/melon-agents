@@ -194,3 +194,11 @@
 .assignment > section { margin-top:2px; }
 .assignment > section + small,.assignment > details { margin-top:20px; }
 .assignment summary { cursor:pointer; font-size:13px; color:var(--muted); }
+
+.heading:first-child { margin-top:0; }
+.heading small { display:flex; }
+.skeleton { display:flex; justify-content:space-between; padding:26px 16px; }
+.skeleton:not(:first-child) { border-top:1px solid var(--border); }
+.skeleton::before,.skeleton::after { content:""; height:12px; width:38%; background:var(--soft); border-radius:4px; }
+.skeleton:nth-child(2)::before { width:27%; }
+.skeleton::after { width:14%; }

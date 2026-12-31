@@ -21,7 +21,7 @@ test("split UTF-8 frames render before completion and a truncated stream fails",
 test("the lead renders while the specialist response is pending and appears once after completion", async t => {
   const { QueryClient } = await import("@tanstack/react-query");
   const { activityQuery } = await import("../components/chat/activity-query");
-  const lead = { agent: { name: "Lead" }, path: "0", revision: 1, specialists: 1 };
+  const lead = { agent: { name: "Lead" }, path: "0", revision: 1, specialists: 1, agentId: "owner" };
   const child = { agent: { name: "Research" }, path: "0.0", revision: 3 };
   const ready = Promise.withResolvers<void>();
   const rest = Promise.withResolvers<Response>();
@@ -36,7 +36,12 @@ test("the lead renders while the specialist response is pending and appears once
     const complete = client.fetchQuery(options);
     await ready.promise;
     assert.deepEqual(client.getQueryData(options.queryKey)?.agents, [lead.agent]);
-    rest.resolve(new Response([lead, child, { omitted: 0 }].map(row => "data: " + JSON.stringify(row) + "\n\n").join("")));
-    assert.deepEqual((await complete).agents, [lead.agent, child.agent]);
+    assert.equal(client.getQueryData(options.queryKey)?.rows[0].specialists, 1);
+    rest.resolve(new Response([{ path: "0", agent: lead.agent }, child, { omitted: 0 }].map(row => "data: " + JSON.stringify(row) + "\n\n").join("")));
+    const report = await complete;
+    assert.deepEqual(report.agents, [lead.agent, child.agent]);
+    assert.equal(report.rows[0].agentId, "owner");
+    assert.equal(report.rows[0].specialists, 1);
+    assert.equal(report.omitted, 0);
   } finally { client.clear(); }
 });

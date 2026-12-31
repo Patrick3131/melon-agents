@@ -8,6 +8,7 @@ import type { Definition } from "@melon/agent-contract";
 import { createChatClient, useChatRead, useTranscript } from "./chat/chat-queries";
 import { ChatLoading } from "./chat/chat-loading";
 import { useActivityLink } from "./chat/activity-query";
+import { ActivityPage } from "./chat/activity-inspector";
 import { Conversation } from "./chat/conversation";
 import { ScheduledTasks } from "./agents/scheduled-tasks";
 import { Definitions } from "./agents/definition-detail";
@@ -47,10 +48,13 @@ function Workspace({
   const [mode, find] = useState<FinderMode>();
   const catalog = useChatRead<Definition[]>(["directory"], "catalog?summary=1");
   const agents = catalog.data;
-  const query = useTranscript(section === "s" ? selected : undefined);
-  useActivityLink(section === "s" ? selected : undefined);
+  const session = section === "s" ? selected : undefined;
+  const activity = useActivityLink(session);
+  const query = useTranscript(session, !activity.pending && !activity.direct);
+  const direct = activity.direct && !query.data;
+  const lead = direct ? activity.query.data?.rows[0] : undefined;
   const transcript = Array.isArray(query.data) ? query.data[0] : query.data;
-  const target = section === "s" ? transcript?.agentId : selected;
+  const target = section === "s" ? lead?.agentId ?? transcript?.agentId : selected;
   const current = ["s", "agents", "chat"].includes(section) ? agents?.find(agent => agent.id === target) : undefined;
   const detail = useChatRead<Definition[]>(["definition", selected], "catalog?agent=" + encodeURIComponent(selected ?? ""), {
     enabled: !!current && (section === "agents" || section === "chat"),
@@ -63,7 +67,7 @@ function Workspace({
   }, [section, selected, index, router]);
   if (!agents) return catalog.error
     ? <p role="alert">Couldn’t load the directory. <Button onClick={() => void catalog.refetch()}>Try again</Button></p>
-    : <ChatLoading>Opening dashboard…</ChatLoading>;
+    : <ChatLoading>{direct ? "Loading activity…" : "Opening dashboard…"}</ChatLoading>;
   const defs = agent ? agents.map(d => d.id === agent.id ? agent : d) : agents;
   const requested = params?.get("team") ?? "";
   const scopedPage = section === "workspace" || section === "schedules";
@@ -84,6 +88,10 @@ function Workspace({
   function page() {
     if (!section) return <ChatLoading>Opening dashboard…</ChatLoading>;
     if (!valid) return <p role="status">This destination is unavailable in this team.</p>;
+    if (direct && session) {
+      if (lead && !current) return <p role="status">Activity unavailable in this team.</p>;
+      return <ActivityPage key={session} id={session} agent={current?.name} query={activity.query} />;
+    }
     if (scopedPage && !team && !solo) {
       const scopes = [
         ...teamNames(defs).map(name => ({ name, href: scopedPath("/" + section, name) })),

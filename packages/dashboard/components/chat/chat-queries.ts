@@ -38,10 +38,10 @@ export function useChatRead<T>(key: readonly unknown[], path: string, options: {
 
 export type Transcript = Run[] | InspectedConversation;
 
-export function useTranscript(id?: string) {
+export function useTranscript(id?: string, enabled = true) {
   const query = useQuery<Transcript>({
     queryKey: ["conversation", id],
-    enabled: !!id,
+    enabled: !!id && enabled,
     // Reopen immediately with the previous snapshot, then recheck access and missed turns.
     staleTime: 0,
     // Recover a failed snapshot even if the event stream itself stays healthy.

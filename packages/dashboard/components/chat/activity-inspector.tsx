@@ -18,8 +18,8 @@ import type {
   TokenCounts,
   ToolInspection,
 } from "@melon/agent-contract";
-import { QueryClient, useQuery } from "@tanstack/react-query";
-import { activityQuery, type ActivityRow } from "./activity-query";
+import { QueryClient, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { activityQuery, type ActivityReport, type ActivityRow } from "./activity-query";
 import { api } from "../../lib/api";
 import { duration, humanize, usageByRole } from "../../lib/activity";
 import { RequestUsage } from "../runs/request-usage";
@@ -410,11 +410,12 @@ function matches(agent: AgentInspection, query: string) {
 }
 
 export function ActivityInspector({
-  report, conversation, sources,
+  report, conversation, sources, pending = false,
 }: {
   conversation?: string;
   report: ActivityInspection;
   sources?: ActivityRow[];
+  pending?: boolean;
 }) {
   const [filter, setFilter] = useState("");
   const [selection, select] = useState<Selection>();
@@ -422,6 +423,10 @@ export function ActivityInspector({
   const panel = useRef<HTMLElement>(null);
 
   const metrics = report.agents[0]?.metrics;
+  const loaded = report.agents.length;
+  // Only direct specialists are known up front. Nested delegations can add more.
+  const expected = 1 + (sources?.[0]?.specialists ?? 0);
+  const remaining = pending ? Math.max(0, expected - loaded) : 0;
   const query = filter.toLowerCase().trim();
   const rows = report.agents.map((agent) => matches(agent, query));
   const selected = selection && rows[selection.index];
@@ -497,16 +502,16 @@ export function ActivityInspector({
         )}
         <div className={styles.heading}>
           <h2>Agents</h2>
-          <small>
+          {pending ? <small><ChatLoading inline>{remaining
+            ? `${loaded} of ${expected} agents` : `${count(loaded, "agent")} loaded`}</ChatLoading></small> : <small>
             {count(
               rows.reduce((n, a) => n + a.tools.length, 0),
               "tool call",
             )}
-          </small>
-
+          </small>}
         </div>
         {(report.agents.some((a) => a.tools.length > 5) ||
-          report.agents.length > 3) && (
+          loaded + remaining > 3) && (
           <div className={styles.search}>
             <Search size={16} aria-hidden />
             <input
@@ -625,6 +630,7 @@ export function ActivityInspector({
               </div>
             );
           })}
+          {!filter && remaining > 0 && <Placeholders rows={remaining} />}
         </div>
         <p className={styles.empty}>No matching agents or tools.</p>
         {!!report.omitted && (
@@ -784,16 +790,43 @@ export function ActivityInspector({
   );
 }
 export function ChannelActivity({ id, optional }: { id: string; optional?: boolean }) {
-  const { data, error, refetch } = useQuery(activityQuery(id));
+  const query = useQuery(activityQuery(id));
+  return <ActivityResults id={id} query={query} optional={optional} />;
+}
+
+type Results = { id: string; query: UseQueryResult<ActivityReport> };
+
+export function ActivityPage({ id, agent, query }: Results & { agent?: string }) {
+  return <div className="chat-pane">
+    <div className="chat-toolbar">
+      <div className="chat-session-title"><h1>Activity</h1>{agent && <small>{agent}</small>}</div>
+      <a href="#conversation">Back to chat</a>
+    </div>
+    <div className="chat-scroll"><div className="chat-column">
+      <ActivityResults id={id} query={query} />
+    </div></div>
+  </div>;
+}
+
+function ActivityResults({ id, query, optional }: Results & { optional?: boolean }) {
+  const { data, error, refetch } = query;
   const denied = error && Number((error as { status?: number }).status) < 500;
   if (error && optional && (!data || denied)) return null;
   return <>
     {error && <p role="alert">Activity unavailable.{" "}
       <button className="retry" onClick={() => void refetch()}>Retry</button>
     </p>}
-    {data && !denied ? <>
-      {data.omitted === undefined && !error && <small role="status">Loading specialists…</small>}
-      <ActivityInspector key={id} report={data} sources={data.rows} conversation={id} />
-    </> : !error && <ChatLoading>Loading activity…</ChatLoading>}
+    {data && !denied ?
+      <ActivityInspector key={id} report={data} sources={data.rows} conversation={id}
+        pending={!error && data.omitted === undefined} /> :
+      !error && <div className={styles.inspector}>
+        <div className={styles.heading}><h2>Agents</h2><small><ChatLoading inline>Loading activity…</ChatLoading></small></div>
+        <div className={styles.agents}><Placeholders rows={3} /></div>
+      </div>}
   </>;
+}
+
+function Placeholders({ rows }: { rows: number }) {
+  return Array.from({ length: Math.min(3, rows) }, (_, i) =>
+    <div key={i} className={styles.skeleton} aria-hidden="true" />);
 }

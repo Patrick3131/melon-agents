@@ -238,7 +238,7 @@ export async function inspectChannel(
       const url = new URL(request.url);
       const timing = "history;dur=" + Math.round(performance.now() - started);
       if (url.searchParams.get("summary") === "lead")
-        return Response.json(leadActivity(snapshot, options), { headers: { ...headers, "server-timing": timing } });
+        return Response.json({ ...leadActivity(snapshot, options), agentId: row?.agent }, { headers: { ...headers, "server-timing": timing } });
       if (url.searchParams.get("summary") === "1") {
         const response = activityStream(sessionId, snapshot, options,
           AbortSignal.any([request.signal, AbortSignal.timeout(60000)]));

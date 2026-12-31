@@ -1,9 +1,9 @@
-import { experimental_streamedQuery, queryOptions, useQueryClient } from "@tanstack/react-query";
+import { experimental_streamedQuery, queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
-import { useEffect } from "react";
+import { useSyncExternalStore } from "react";
 import type { ActivityInspection, AgentInspection } from "@melon/agent-contract";
 
-export type ActivityRow = { agent: AgentInspection; path: string; revision?: number };
+export type ActivityRow = { agent: AgentInspection; path: string; revision?: number; agentId?: string; specialists?: number };
 type Frame = ActivityRow | { omitted: number };
 export type ActivityReport = ActivityInspection & { rows: ActivityRow[] };
 
@@ -56,17 +56,26 @@ export function activityQuery(id: string) {
         }
         const response = await fetch("/api/" + path + "1",
           { signal, cache: "no-store" });
-        yield* activityFrames(response);
+        // The stream repeats the lead. Keep its ownership and direct-child count.
+        for await (const frame of activityFrames(response)) {
+          yield "agent" in frame && frame.path === "0"
+            ? { ...frame, agentId: lead.agentId, specialists: lead.specialists } : frame;
+        }
       },
     }),
   });
 }
 
+function subscribe(notify: () => void) {
+  window.addEventListener("hashchange", notify);
+  return () => window.removeEventListener("hashchange", notify);
+}
+
 export function useActivityLink(id?: string) {
-  const client = useQueryClient();
-  useEffect(() => {
-    if (!id || window.location.hash !== "#activity") return;
-    void client.prefetchQuery(activityQuery(id));
-    return () => { void client.cancelQueries({ queryKey: ["activity", id], type: "inactive" }); };
-  }, [client, id]);
+  const active = useSyncExternalStore(subscribe, () => location.hash === "#activity", () => null);
+  const query = useQuery({ ...activityQuery(id ?? ""), enabled: !!id && !!active });
+  // Run-based conversations have a separate execution history in the chat view.
+  const lead = query.data?.rows[0];
+  const fallback = (query.error as { status?: number } | null)?.status === 404 || (lead && !lead.agentId);
+  return { query, pending: !!id && active === null, direct: !!id && !!active && !fallback };
 }
