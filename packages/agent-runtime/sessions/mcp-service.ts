@@ -1,3 +1,4 @@
+import { inventory } from "./mcp-inventory";
 import { readFile } from "node:fs/promises";
 import { offloadContent } from "eve/tools";
 import { defineMcpClientConnection } from "eve/connections";
@@ -20,13 +21,6 @@ type Service = {
   operations: readonly string[] | { namespace: string };
   config: () => { resource: string; file?: string };
 };
-const listing = z.object({
-  nextCursor: z.string().optional(),
-  tools: z.array(z.object({
-    name: z.string(), description: z.string().optional(), inputSchema: z.record(z.string(), z.unknown()),
-  })),
-});
-
 // Only the selected grant is usable. A scheduled or delegated identity never
 // falls back to the operator. Read again at invocation so revocation takes effect.
 async function readGrants(service: Service): Promise<Grants> {
@@ -62,33 +56,6 @@ export function mcpService(service: Service) {
   const label = (op: string) => name + " · " + op;
   const labels = Object.fromEntries(fixed.map(op => [id + "__" + op, label(op)]));
 
-  async function inventory(binding: Grant, signal: AbortSignal) {
-    const tools: z.infer<typeof listing>["tools"] = [];
-    const seen = new Set<string>();
-    let cursor: string | undefined;
-    do {
-      const requestId = seen.size + 1;
-      const response = await fetch(binding.resource, {
-        method: "POST", redirect: "error", signal, cache: "no-store",
-        headers: { authorization: "Bearer " + binding.token, "content-type": "application/json",
-          accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method: "tools/list", params: { cursor } }),
-      });
-      if (!response.ok) throw Error("Tool discovery failed");
-      const raw = await response.text();
-      const messages = response.headers.get("content-type")?.includes("text/event-stream")
-        ? raw.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).filter(Boolean)
-        : [raw];
-      const result = messages.map(line => JSON.parse(line)).find(frame => frame.id === requestId)?.result;
-      const page = listing.parse(result);
-      tools.push(...page.tools.filter(tool => matches(tool.name)));
-      cursor = page.nextCursor;
-      if (cursor && seen.has(cursor)) throw Error("Repeated MCP cursor");
-      if (cursor) seen.add(cursor);
-    } while (cursor);
-    return tools;
-  }
-
   async function connect(caller: McpCaller) {
     const binding = resolve(await readGrants(service), caller);
     if (typeof binding === "string") return null;
@@ -96,7 +63,7 @@ export function mcpService(service: Service) {
     let allowed = fixed;
     if (prefix) {
       try {
-        allowed = (await inventory(binding, AbortSignal.timeout(10000))).map(tool => tool.name);
+        allowed = (await inventory(binding, AbortSignal.timeout(10000), matches)).map(tool => tool.name);
       } catch {
         return null;
       }
@@ -133,7 +100,7 @@ export function mcpService(service: Service) {
       const binding = resolve(grants, { mount, authenticator: "workbench-operator", principalId: "local-operator" });
       if (typeof binding === "string") return unavailable(binding);
       try {
-        const visible = await inventory(binding, signal);
+        const visible = await inventory(binding, signal, matches);
         return {
           notices: [],
           connections: [{ id, name, description, status: "connected", actions: visible.length, contexts }],
@@ -157,3 +124,6 @@ export function mcpService(service: Service) {
   }
   return { connect, catalog, labels };
 }
+
+export { managedMcpService, type ManagedCaller } from "./managed-mcp";
+export type { OAuthConfig, ConnectRequest, ConnectResult } from "./mcp-oauth";

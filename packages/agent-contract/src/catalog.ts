@@ -80,7 +80,9 @@ export interface ToolCatalog {
   connections?: {
     id: string;
     name: string;
-    status: "not-configured" | "unavailable" | "connected";
+    status: "not-configured" | "unavailable" | "connected" | "expired";
+    linked?: boolean;
+    checkedAt?: string;
     actions: number;
     account?: string;
     description?: string;

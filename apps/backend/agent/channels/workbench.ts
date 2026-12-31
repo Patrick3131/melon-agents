@@ -13,6 +13,7 @@ import { clockRequest } from "../../src/scheduled-tools";
 import { dashboardRequest, operator } from "../../src/operator";
 import { workbenchMode } from "../../src/config";
 import { sql } from "../../src/store";
+import { manageConnection } from "../../src/connection";
 import { readCatalog } from "../../src/directory";
 import { catalogEntry, publicDefinition } from "../../src/eve-catalog";
 import { catalog, recordedAgent } from "../../src/catalog";
@@ -75,6 +76,8 @@ export default defineChannel({
       }
       return json(result.output);
     }),
+    POST("/api/connections/:id", async (req, { params }) =>
+      manageConnection(req, params.id!, installations)),
     GET("/api/catalog", async req => {
       const entries = await readCatalog(req, installations);
       return entries ? json(entries) : json({ error: "Agent unavailable" }, 404);

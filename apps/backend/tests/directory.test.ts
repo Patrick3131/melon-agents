@@ -164,3 +164,34 @@ test("host projects settings by Eve slug before mapping role IDs and keeps schem
   assert.deepEqual(profile.capabilities?.[0].outputSchema, { type: "string" });
   assert.match(profile.capabilities?.[0].limitations ?? "", /approval/);
 });
+
+test("connection management requires the local operator and a registered service on the chosen agent", async t => {
+  const {manageConnection} = await import("../src/connection");
+  const prior = process.env.MELON_WORKBENCH;
+  t.after(() => {
+    if (prior === undefined) delete process.env.MELON_WORKBENCH;
+    else process.env.MELON_WORKBENCH = prior;
+  });
+  const reader = install("reader");
+  const manage = t.mock.fn(async () => ({status: "disconnected" as const}));
+  reader.connections = Object.assign(async () => ({tools: [], notices: []}), {
+    integration: { id: "books", name: "Library", kind: "service" as const, status: "unknown" as const },
+    manage,
+  });
+  function act(id = "books", source = origin, agent = "reader", command: object = {action:"disconnect"}) {
+    return manageConnection(new Request(origin + "/api/connections/" + id, {
+      method:"POST", headers:{origin:source,"content-type":"application/json","x-melon-workbench":"dashboard"},
+      body:JSON.stringify({agent, command}),
+    }), id, [reader,install("other")]);
+  }
+  process.env.MELON_WORKBENCH = "private";
+  assert.equal((await act()).status,404);
+  process.env.MELON_WORKBENCH = "local";
+  assert.equal((await act("other")).status,404);
+  assert.equal((await act("books","https://wrong.test")).status,404);
+  assert.equal((await act("books",origin,"other")).status,404);
+  assert.equal((await act("books",origin,"reader",{action:"disconnect",token:"forged"})).status,404);
+  assert.equal(manage.mock.callCount(),0);
+  assert.equal((await act()).status,200);
+  assert.equal(manage.mock.callCount(),1);
+});

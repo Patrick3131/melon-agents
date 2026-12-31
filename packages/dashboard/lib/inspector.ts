@@ -49,4 +49,5 @@ export const connectionStates = {
   unavailable: "Unavailable",
   unknown: "Unknown",
   connected: "Connected",
+  expired: "Expired",
 };

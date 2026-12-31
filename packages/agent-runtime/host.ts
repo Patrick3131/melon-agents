@@ -103,6 +103,7 @@ export type Installation = {
   /** Live service tools available to the authenticated dashboard operator only. */
   connections?: NonNullable<Agent["providerTools"]> & {
     integration?: import("@melon/agent-contract").Integration;
+    manage?: (input: import("./sessions/mcp-oauth").ConnectRequest) => Promise<import("./sessions/mcp-oauth").ConnectResult>;
     /** Lookup only. No live discovery or credentials needed to explain a past failure. */
     serviceForAction?: (name: string) => string | undefined;
   };

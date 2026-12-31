@@ -118,3 +118,5 @@ An installation can register a workspace schedule adapter and audience alongside
 Profile counts cover registered tools and published skills for each role. Connected actions appear separately since access varies by session.
 
 Use the installation’s `integrations` callback for public channel and service descriptors, and `connections` for operator-only live discovery. Supply display-safe service names, operation descriptions, inputs and role IDs. The workbench keeps these out of the public catalog. The connection authenticates again at execution.
+
+For a managed MCP account, open the member’s **Connections** view and select **Connect**. The browser returns to that member after consent. **Reconnect** renews the same account. **Disconnect** removes it across eligible members. Independent service identities remain separate. Use **Refresh tools** to see newly published operations. Select an action to review its inputs and effects.

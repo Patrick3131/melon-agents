@@ -5,7 +5,7 @@ import type { NextApiRequest } from "next";
 export function operatorAccess(req: NextApiRequest) {
   if (ownerMode()) {
     const headers = new Headers();
-    for (const name of ["authorization", "origin", "host", "sec-fetch-site"]) {
+    for (const name of ["authorization", "origin", "host", "sec-fetch-site", "sec-fetch-mode"]) {
       const value = req.headers[name];
       if (typeof value === "string") headers.set(name, value);
     }

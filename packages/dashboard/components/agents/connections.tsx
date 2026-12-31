@@ -56,9 +56,59 @@ export function connectionLabel(catalog: ToolCatalog, def: Definition, role?: Ag
   return connectedActions(catalog, role?.id).length + " connected actions";
 }
 
+type Connection = NonNullable<ToolCatalog["connections"]>[number];
+
+function ManageConnection({agent, role, service, refresh, setNotice}: {
+  agent: string; role?: string; service: Connection; refresh: () => void; setNotice: (notice: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const url = new URL(location.href);
+    const result = url.searchParams.get("connection");
+    if (!result || !url.hash.endsWith("/" + service.id)) return;
+    url.searchParams.delete("connection");
+    history.replaceState(history.state, "", url);
+    setNotice(result === "connected" ? "Account connected." :
+      result === "cancelled" ? "Connection cancelled." : "Could not connect. Please try again.");
+  }, [service.id, setNotice]);
+  async function change(action: "connect" | "disconnect") {
+    setBusy(true);
+    setNotice("");
+    try {
+      const result = await api<{status: string; url?: string}>("connections/" +
+        encodeURIComponent(service.id) + "/" + action, {
+          method: "POST", headers: {"content-type": "application/json", "x-melon-workbench": "dashboard"},
+          body: JSON.stringify({agent, role}),
+        });
+      if (result.url) {
+        location.assign(result.url);
+        return;
+      }
+      setNotice(result.status === "revocation-failed"
+        ? "Disconnected locally. Revoke the grant in your provider account too."
+        : "Account disconnected.");
+      refresh();
+    } catch { setNotice("Could not update this connection. Try again."); }
+    finally { setBusy(false); }
+  }
+  return <div>
+    <p>{service.account ? service.account + " is shared across eligible agents." :
+      service.status === "connected" ? "Using the service account. Connect to use your own account across eligible agents." :
+      "Connect your account once for all eligible agents."}</p>
+    <div className={styles.serviceTitle}>
+      <button type="button" disabled={busy} onClick={() => change("connect")}>
+        {service.linked || service.status === "expired" ? "Reconnect" : "Connect"}
+      </button>
+      {service.linked && <button type="button" disabled={busy}
+        onClick={() => change("disconnect")}>Disconnect</button>}
+    </div>
+  </div>;
+}
+
 export function Connections({ def, discovery, role, target, active }: {
   def: Definition; discovery: ReturnType<typeof useConnections>; role?: AgentRole; target?: string; active: boolean;
 }) {
+  const [notice, setNotice] = useState("");
   const { catalog, refresh } = discovery;
   const actions = connectedActions(catalog, role?.id);
   const items = integrationsForRole(def, role);
@@ -90,6 +140,7 @@ export function Connections({ def, discovery, role, target, active }: {
         <RefreshCw size={13} aria-hidden />{pending ? "Checking…" : "Refresh tools"}
       </button>}
     </div>}
+    {notice && <p role="status">{notice}</p>}
     {services.map(item => {
       const current = encodeURIComponent(item.id) === target;
       const live = item.mcp ? catalog?.connections?.find(s => s.id === item.id) : undefined;
@@ -108,7 +159,10 @@ export function Connections({ def, discovery, role, target, active }: {
         </summary>
         <div className={styles.reading}>
           {description && <p>{description}</p>}
-          {state === "not-configured" && <p>{live?.setup ?? "Ask an operator to configure this agent’s dashboard connection, then refresh tools."}</p>}
+          {live?.linked !== undefined &&
+            <ManageConnection agent={def.id} role={role?.id} service={live} refresh={refresh} setNotice={setNotice}/>}
+          {live?.checkedAt && <p>Dashboard tools checked {new Date(live.checkedAt).toLocaleString()}.</p>}
+          {state === "not-configured" && live?.linked === undefined && <p>{live?.setup ?? "Ask an operator to configure this agent’s dashboard connection, then refresh tools."}</p>}
           {state === "unavailable" && <p>Refresh tools to try again. If this continues, ask an operator to check the connection.</p>}
           {state !== "not-configured" && live?.setup && <details className={styles.prompt}>
             <summary>View setup</summary><p>{live.setup}</p>
