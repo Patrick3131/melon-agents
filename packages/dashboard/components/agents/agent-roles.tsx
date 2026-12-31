@@ -1,4 +1,6 @@
-import type { AgentRole, Capability, Definition, FieldSchema, ToolCatalog } from "@melon/agent-contract";
+import { toolsForRole, toolKey, type RoleTool } from "@melon/agent-contract";
+export { toolsForRole, toolKey, type RoleTool };
+import type { AgentRole, Definition, FieldSchema, ToolCatalog } from "@melon/agent-contract";
 import { Markdown } from "../markdown";
 
 // A display name may be reused by separately mounted lead and specialist
@@ -19,17 +21,6 @@ export function actionLabels(tools: RoleTool[], roles: AgentRole[] = []) {
     const ambiguous = tools.some(t => t !== tool && title(t) === label && scope(t) === actors);
     return label + " · " + (actors && !ambiguous ? actors : toolKey(tool));
   };
-}
-
-// Keep the public catalog key when a role has a different runtime name.
-export type RoleTool = Capability & { catalogKey?: string };
-export function toolKey(tool: RoleTool) { return tool.catalogKey ?? tool.name; }
-
-export function toolsForRole(tools: Capability[], id?: string): RoleTool[] {
-  if (id === undefined) return tools;
-  return tools.filter((t) => t.roleIds?.includes(id)).map((tool) =>
-    tool.byRole?.[id] ? { ...tool, ...tool.byRole[id], catalogKey: tool.name } : tool,
-  );
 }
 
 // A parent dashboard connection can serve multiple callers. Only explicitly

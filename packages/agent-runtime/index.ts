@@ -1,4 +1,4 @@
-export { webCompaction, delegatedSelection, delegatedModel, model, configureProvider, selectModel, selectedModelId, roleSettings, configuredWindow, checkModel } from "./models/model";
+export { toolProfile, webCompaction, delegatedSelection, delegatedModel, model, configureProvider, selectModel, selectedModelId, roleSettings, configuredWindow, checkModel } from "./models/model";
 export { tracePreview } from "./assessment/invoke";
 
 export { delegationTool, delegateCapability, delegateInput } from "./tools/delegate";

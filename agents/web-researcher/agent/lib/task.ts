@@ -3,5 +3,5 @@ import { researchPrompt } from "./prompt";
 
 export default defineInstructions({
   content: researchPrompt(
-    "Use read_file for large tool results saved in this session. You have no access to shared documents."),
+    "Use read_file for saved results and /tmp for scripts and temporary data. Only this session’s files are available."),
 });

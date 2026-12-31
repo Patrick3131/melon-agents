@@ -1,5 +1,5 @@
 import { codexModel } from "./codex";
-import { bashDescription, scriptGuide } from "../tools/sandbox/capabilities";
+import { bashDescription, scriptGuide, scriptLanguages } from "../tools/sandbox/capabilities";
 import { workflowDescription, workflowGuide, workflowInput } from "../tools/workflow-help";
 import { customProvider, gateway, wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { createHash, randomUUID } from "node:crypto";
@@ -18,6 +18,30 @@ export function delegatedModel(parent: string, override?: string) {
   return !override.startsWith("codex/") && openAICompatibleConfig() ? "openai-compatible/" + override : override;
 }
 
+export function toolProfile(tools: readonly {
+  name: string; description?: string; inputSchema?: { properties?: Record<string, unknown> };
+}[]) {
+  const delegates = tools.some(tool => tool.name === "agent" ||
+    (tool.inputSchema?.properties?.message && tool.inputSchema.properties.taskId));
+  const names = new Set(tools.map(tool => tool.name.split("__").at(-1)));
+  const discovery = tools.some(tool => tool.name === "eve__search");
+  const skills = tools.some(tool => tool.name === "eve__skill");
+  const scripts = tools.some(tool =>
+    tool.name.split("__").at(-1) === "bash" && tool.description?.includes(bashDescription));
+  const guidance = [
+    "Choose the simplest effective approach. Verify important results and answer concisely.",
+    names.has("read_file") && "Read relevant sections. Session scratch files are temporary.",
+    (names.has("grep") || names.has("glob")) && "Find existing work before creating a copy.",
+    scripts && scriptGuide && `Use small scripts with ${scriptGuide} for extraction or repeated checks. Inspect unfamiliar scripts first.`,
+    names.has("workflow") && workflowGuide,
+    names.has("workspace_database") && "Use managed SQLite for structured datasets.",
+    discovery && "Discover additional tools on demand.",
+    skills && "Consult relevant skills as needed.",
+    delegates && "Delegate distinct tasks when helpful. Request concise findings and evidence links, never private scratch paths.",
+  ].filter(Boolean).join(" ");
+  return { guidance, discovery, delegates, ...(scripts && { scripts: scriptLanguages }) };
+}
+
 // Eve rebuilds the Code Mode description after registration. Reflect only
 // the resolved catalog in the model request. Never change tool admission.
 function visibleTools(transports?: ReadonlySet<string>): LanguageModelMiddleware {
@@ -30,24 +54,7 @@ function visibleTools(transports?: ReadonlySet<string>): LanguageModelMiddleware
       const choice = params.toolChoice;
       const available = tools?.filter(tool => tool.type === "function" && choice?.type !== "none" &&
         (choice?.type !== "tool" || choice.toolName === tool.name)) ?? [];
-      const names = new Set(available.map(tool => tool.name.split("__").at(-1)));
-      const discovery = available.some(tool => tool.name === "eve__search");
-      const skills = available.some(tool => tool.name === "eve__skill");
-      const delegates = available.some(tool => tool.type === "function" &&
-        (tool.name === "agent" || (tool.inputSchema.properties?.message && tool.inputSchema.properties.taskId)));
-      const scripts = available.some(tool => tool.type === "function" &&
-        tool.name.split("__").at(-1) === "bash" && tool.description?.includes(bashDescription));
-      const guidance = [
-        "Choose the simplest effective approach. Verify important results and answer concisely.",
-        names.has("read_file") && "Read relevant sections. Session scratch files are temporary.",
-        (names.has("grep") || names.has("glob")) && "Find existing work before creating a copy.",
-        scripts && scriptGuide && `Use small scripts with ${scriptGuide} for extraction or repeated checks. Inspect unfamiliar scripts first.`,
-        names.has("workflow") && workflowGuide,
-        names.has("workspace_database") && "Use managed SQLite for structured datasets.",
-        discovery && "Discover additional tools on demand.",
-        skills && "Consult relevant skills as needed.",
-        delegates && "Delegate distinct tasks when helpful. Request concise findings and evidence links, never private scratch paths.",
-      ].filter(Boolean).join(" ");
+      const { guidance, discovery, delegates } = toolProfile(available.filter(tool => tool.type === "function"));
       const prompt = [...params.prompt];
       const first = prompt[0];
       if (first?.role === "system") prompt[0] = { ...first, content: first.content + "\n\n" + guidance };

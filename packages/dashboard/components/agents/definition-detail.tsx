@@ -4,7 +4,7 @@ import { alphabetical } from "../../lib/alphabetical";
 import type { AgentRole, Definition, ToolCatalog, WorkspaceResource } from "@melon/agent-contract";
 import {
   Braces, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Folder, Info, MessageSquarePlus,
-  Settings2, Table2, LayoutList, ScrollText, Wrench,
+  Settings2, Table2, LayoutList, ScrollText, Wrench, ArrowRight, Database, Terminal, Workflow, FileText,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -106,7 +106,7 @@ function Tools({ def, role, catalog, ...reader }: Member & InspectorProps & { ca
       id: key,
       name: label(tool),
       group: tool.deferred ? "Deferred tools" : tool.service ? tool.service + " · Connected actions" : delegation ? "Delegate to a specialist" : "Direct tools",
-      keywords: [tool.deferred ? "deferred" : "direct", tool.name, tool.description, tool.condition, tool.service && "MCP"].join(" "),
+      keywords: [tool.deferred ? "deferred" : "direct", tool.name, tool.description, tool.condition, tool.name.split("__").at(-1) === "bash" && role?.toolProfile?.scripts?.join(" "), tool.service && "MCP"].join(" "),
       content: <div className={styles.toolDetail}>
         {!!shared?.length && <p>Also available to {shared.map(r => r.kind === "lead" ? "Coordinator" : r.name).join(", ")}</p>}
         {tool.deferred && <p>Discover with Search before calling this tool.</p>}
@@ -171,6 +171,39 @@ function SkillFiles({ bundle, def, role, team }: Member & {
   </section>;
 }
 
+function Capabilities({ def, role, runtime = false }: Member & { runtime?: boolean }) {
+  if (!role?.toolProfile || def.catalogNotice) return null;
+  const tools = toolsForRole(def.capabilities ?? [], role.id).filter(t => !t.service);
+  const find = (name: string) => tools.find(t => t.name.split("__").at(-1) === name);
+  const files = accessForRole(def, role.id).some(row => row.resourceId === "folder-team");
+  const rows = [
+    { tool: find("bash"), icon: Terminal, label: "Sandbox", summary: [...role.toolProfile.scripts ?? [], "Bash"].join(" · ") },
+    { tool: find("workflow"), icon: Workflow, label: "Workflow", summary: "Combine tool calls with JavaScript" },
+    { tool: find("workspace_database"), icon: Database, label: "Database", summary: files ? "Team SQLite tables" : "Managed SQLite tables" },
+  ];
+  const read = find("read_file");
+  if (!rows.some(row => row.tool) && !(runtime && read)) return null;
+  const href = (key: string) => tabHash("tools", role.kind === "lead" ? undefined : role) + "/" + encodeURIComponent(key);
+  return <section className={styles.capabilities}>
+    <h2>{runtime ? "Execution limits" : "Configured capabilities"}</h2>
+    {rows.map(({ tool, icon: Icon, label, summary }) => tool && <div key={toolKey(tool)}>
+      <a href={href(toolKey(tool))}>
+        <Icon size={16} aria-hidden /><strong>{label}</strong>
+        <span>{summary}</span><ChevronRight size={14} aria-hidden />
+      </a>
+      {runtime && <p>{tool.description}</p>}
+    </div>)}
+    {runtime && read && <div>
+      <a href={href(toolKey(read))}>
+        <FileText size={16} aria-hidden /><strong>Large results</strong>
+        <span>Read file</span><ChevronRight size={14} aria-hidden />
+      </a>
+      <p>Tools can return a short preview and save the full result in the session. Read file opens the saved path when one is provided.</p>
+    </div>}
+    {!runtime && rows.some(row => row.tool?.conditional) && <small>Available tools depend on the caller and session.</small>}
+  </section>;
+}
+
 function Access({ def, role, team }: Member) {
   const rows = accessForRole(def, role?.id);
   const permissions = Map.groupBy(rows, item => item.actions);
@@ -187,9 +220,19 @@ function Access({ def, role, team }: Member) {
   const other = role?.kind !== "delegate" ?
     resources.filter(resource => !rows.some(row => row.resourceId === resource.id)) : [];
   const conditions = rows.filter(row => row.scope);
+  const shared = rows.some(row => row.resourceId === "folder-team");
+  const sessionOnly = def.workspace === false && !def.sharedWorkspace && role?.toolProfile?.scripts;
   return <>
     <h2>{role?.kind === "delegate" ? "Specialist access" : "Agent access"}</h2>
-    {!rows.length && <p className={styles.hint}>No access information published for this role.</p>}
+    {(shared || sessionOnly) && <div className={styles.path}>
+      <Folder size={15} aria-hidden />
+      {shared ? <>
+        <strong>Team workspace</strong>
+        {role?.kind === "delegate" && <><ArrowRight size={14} aria-hidden />{def.name}
+          <CornerDownRight size={15} aria-hidden /><strong>{role.name}</strong> (inherited)</>}
+      </> : <strong>Session files only</strong>}
+    </div>}
+    {!rows.length && !sessionOnly && <p className={styles.hint}>No access information published for this role.</p>}
     <dl className={styles.grants}>
       {[...permissions].map(([actions, items]) => <div key={actions}>
         <dt>{actions}</dt>
@@ -263,11 +306,25 @@ function Schemas({ def }: { def: Definition }) {
 }
 
 function Instructions({ def, role }: { def: Definition; role?: AgentRole }) {
-  if (role?.kind === "delegate") return <RoleInstructions role={role} />;
+  const shared = accessForRole(def, role?.id).some(row => row.resourceId === "folder-team");
+  const lessons = accessForRole(def, role?.id).some(row => row.resourceId?.startsWith("folder-lessons_"));
+  const sources = role?.toolProfile && <section className={styles.sources}>
+    <h3>How instructions are assembled</h3>
+    <div><ScrollText size={15} aria-hidden />Role instructions</div>
+    {shared && <div><Folder size={15} aria-hidden />AGENTS.md{lessons && " and role lessons"} · loaded automatically</div>}
+    <details>
+      <summary><Wrench size={15} aria-hidden />Tool guidance · adapts on each call<ChevronRight size={14} aria-hidden /></summary>
+      <p>Preview using the configured tools</p>
+      <p>{role.toolProfile.guidance}</p>
+    </details>
+    {shared && <div><FileText size={15} aria-hidden />CONTEXT.md · read as needed</div>}
+  </section>;
+  if (role?.kind === "delegate") return <>{sources}<RoleInstructions role={role} /></>;
   const guidance = [...new Set([def.instructions, def.publicInstructions])].filter(
     text => text && text !== role?.systemInstructions && text !== role?.publicInstructions,
   );
   return <>
+    {sources}
     {role?.description && role.description !== def.description && <p>{role.description}</p>}
     {role && <RoleInstructions role={role} />}
     {!role && !guidance.length && <p>No instructions published.</p>}
@@ -369,6 +426,7 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
       <p className={styles.purpose}>{selectedActor ? role.description : def.description}</p>
       {def.catalogNotice && <p role="status">{def.catalogNotice}</p>}
       <Settings def={def} role={role} />
+      <Capabilities def={def} role={role} />
       {!selectedActor && !!linkedAgents.length && <div className={styles.agentLinks}>Works with
         {linkedAgents.map(agent => <Link key={agent.id} prefetch={false}
           href={team && agent.groups?.includes(team) ? teamLink(team, "members", { agent: agent.id }) : definitionHref(agent.id)}>{agent.name}</Link>)}
@@ -424,6 +482,7 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
           {!delegated && def.delegation !== undefined && <span>{def.delegation ? "Can delegate" : "Direct execution"}</span>}
         </div>
         <Settings def={def} role={role} />
+        <Capabilities def={def} role={role} runtime />
       </div>}
       channels={!!def.entryPoints?.length && <EntryPoints def={def} />} schemas={<Schemas def={def} />} />}
   </article>;

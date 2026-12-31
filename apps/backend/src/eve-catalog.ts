@@ -1,11 +1,11 @@
 import { databaseScope } from "./workspace/databases";
 import { workspaceAccess } from "@melon/agent-runtime/team-workspace";
 import { toolLabel } from "@melon/agent-runtime/inspection";
-import { roleSettings } from "@melon/agent-runtime";
+import { roleSettings, toolProfile } from "@melon/agent-runtime";
 import { workspaceFolders, workspaceResources, type Installation } from "@melon/agent-runtime/host";
 import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Agent, Definition, Integration } from "@melon/agent-contract";
+import { toolsForRole, type Agent, type Definition, type Integration } from "@melon/agent-contract";
 import { projectEve as project } from "@melon/agent-contract/eve";
 import { databaseDescriptor } from "@melon/agent-runtime/sandbox-tools";
 import { explorerInstallation } from "./workspace/explorer";
@@ -48,8 +48,17 @@ export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, 
     ...(database && { workspace_database: databaseDescriptor }),
   };
   const { models } = options;
-  return project(def, options, info, def.workspace === false ? undefined : tools, view,
+  const result = project(def, options, info, def.workspace === false ? undefined : tools, view,
     models ? child => roleSettings(models, child) : undefined);
+  if (view === "profile") {
+    for (const role of result.roles ?? []) {
+      const tools = toolsForRole(result.capabilities ?? [], role.id);
+      const { guidance, scripts } = toolProfile(tools.map(({ name, description, schema }) =>
+        ({ name, description, inputSchema: schema })));
+      role.toolProfile = { guidance, scripts };
+    }
+  }
+  return result;
 }
 
 export async function publicDefinition(entry: Installation, view: "profile" | "directory" = "profile"): Promise<Definition> {

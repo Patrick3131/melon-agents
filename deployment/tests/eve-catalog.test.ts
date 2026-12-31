@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { AgentInfoResult } from "eve/client";
+import web from "../../agents/web-researcher/definition";
+import workflow from "@melon/agent-runtime/workflow";
 import audit from "@melon/ad-destination-audit/definition";
 import { brandPartner } from "@melon/brand-partner/definition";
 import { specialistPrompt } from "@melon/brand-partner/prompt";
@@ -340,4 +342,31 @@ test("behavior links bind the current installation and role even if lead and spe
   assert.equal(projected.capabilities?.find(t => t.name === "publish")?.condition, tool.condition);
   assert.equal(projected.capabilities?.find(t => t.name === "partner__publish")?.deferred, true);
   assert.ok(!projected.capabilities?.find(t => t.name === "publish")?.deferred);
+});
+
+test("the tool preview follows each installed role and stays out of the directory", () => {
+  const options = { subagents: { new_specialist: { workspace: "none" as const } },
+    specialistTools: { workflow: { ...workflow, roleIds: ["new_specialist"] } } };
+  const view = info(["files"]);
+  const profile = projectEve(agent.definition, options, view, "profile", true);
+  const [lead, inherited, isolated] = profile.roles!;
+  assert.deepEqual(inherited.toolProfile?.scripts, ["Python 3", "JavaScript"]);
+  assert.match(lead.toolProfile!.guidance, /Delegate/);
+  assert.match(inherited.toolProfile!.guidance, /python3/);
+  assert.match(inherited.toolProfile!.guidance, /SQLite/);
+  assert.doesNotMatch(inherited.toolProfile!.guidance, /Delegate|Workflow/);
+  assert.equal(isolated.toolProfile?.scripts, undefined);
+  assert.match(isolated.toolProfile!.guidance, /Workflow/);
+  assert.doesNotMatch(isolated.toolProfile!.guidance, /python3|SQLite|Delegate/);
+  assert.ok(projectEve(agent.definition, options, view, "directory").roles?.every(role => !role.toolProfile));
+});
+
+test("standalone scripts use a session sandbox without team storage", () => {
+  const view = info(["files", "research__bash", "research__read_file"]);
+  const profile = projectEve(web.definition, web.eve!, view);
+  assert.equal(profile.workspace, false);
+  assert.deepEqual(profile.roles![0].toolProfile?.scripts, ["Python 3", "JavaScript"]);
+  assert.match(profile.roles![0].toolProfile!.guidance, /scratch/);
+  assert.ok(!profile.capabilities?.some(t => ["workspace_database", "write_file", "edit_file"].includes(t.name)));
+  assert.equal(projectEve(web.definition, web.eve!, info(["files"])).roles![0].toolProfile?.scripts, undefined);
 });

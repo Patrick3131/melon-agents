@@ -1,5 +1,5 @@
 import { defineTool, type ToolContext } from "eve/tools";
-import { bashDescription } from "./capabilities";
+import { bashDescription, commandTimeout } from "./capabilities";
 import nativeBash from "eve/tools/bash";
 import { z } from "zod";
 
@@ -12,10 +12,10 @@ export function guardedBash(run: <T>(context: ToolContext, operation: () => Prom
     description: bashDescription,
     inputSchema: z.strictObject({
       command: z.string().min(1),
-      timeout: z.number().positive().max(120).optional().describe("Time limit in seconds. Defaults to 60."),
+      timeout: z.number().positive().max(commandTimeout.max).optional().describe(`Time limit in seconds. Defaults to ${commandTimeout.default}.`),
     }),
     execute: (input, context) => run(context, async () => {
-      const output = await nativeBash.execute({ ...input, timeout: input.timeout ?? 60 }, context);
+      const output = await nativeBash.execute({ ...input, timeout: input.timeout ?? commandTimeout.default }, context);
       if (Symbol.asyncIterator in output) throw Error("Streaming Bash requires a persistent workspace grant");
       return output;
     }),

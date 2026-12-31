@@ -20,6 +20,17 @@ export interface Capability {
   /** Only fields that differ for a caller, including Eve's mounted runtime ID. */
   byRole?: Record<string, { name?: string; description?: string; schema?: FieldSchema; deferred?: boolean }>;
 }
+// Keep the public catalog key when a role has a different runtime name.
+export type RoleTool = Capability & { catalogKey?: string };
+export function toolKey(tool: RoleTool) { return tool.catalogKey ?? tool.name; }
+
+export function toolsForRole(tools: Capability[], id?: string): RoleTool[] {
+  if (id === undefined) return tools;
+  return tools.filter((t) => t.roleIds?.includes(id)).map((tool) =>
+    tool.byRole?.[id] ? { ...tool, ...tool.byRole[id], catalogKey: tool.name } : tool,
+  );
+}
+
 /** Effective generation settings only. Omitted settings mean the resolver is unknown. */
 export interface ModelSettings {
   model: string;
@@ -52,6 +63,8 @@ export interface AgentRole {
   scope?: string;
   systemInstructions?: string;
   runtimeContext?: string;
+  /** Preview from published role tools. The model receives only guidance for tools resolved on that call. */
+  toolProfile?: { guidance: string; scripts?: string[] };
   publicInstructions?: string;
 }
 export interface EntryPoint {
