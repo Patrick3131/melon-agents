@@ -1,4 +1,5 @@
 "use client";
+import {createPortal} from "react-dom";
 import {useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {useRouter} from "next/navigation";
@@ -62,8 +63,8 @@ export function FileActions({agent,folder,href,file,fixed}:Props) {
   const title={menu:"File actions",move:"Move or rename",copy:"Duplicate file",trash:"Move to Trash",restore:"Restore file",list:"Trash"}[action];
   return <>
     {file ? <IconAction label="File actions"><button type="button" onClick={show}><Ellipsis size={16}/></button></IconAction> :
-      <button type="button" aria-label={"Trash in "+folder} title="Trash" onClick={show}><Trash2 size={14}/></button>}
-    <dialog ref={dialog} className={s.restore} aria-label={title} onClose={()=>set("menu")}>
+      <button type="button" aria-label={"Trash in "+folder} title="Trash" onClick={show}><Trash2 size={14}/>Trash</button>}
+    {typeof document!=="undefined" && createPortal(<dialog ref={dialog} className={s.restore} aria-label={title} onClose={()=>set("menu")}>
       <strong>{title}</strong>
       {file && <small>{file.path}</small>}
       {action==="menu" && file && <div className={s.options}>
@@ -94,6 +95,6 @@ export function FileActions({agent,folder,href,file,fixed}:Props) {
         {action!=="list" && action!=="menu" && <button className={s.primary}
           disabled={busy || !target || (target===file?.path && action!=="trash")} onClick={()=>void submit()}>{title}</button>}
       </footer>
-    </dialog>
+    </dialog>,document.body)}
   </>;
 }

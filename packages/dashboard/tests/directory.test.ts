@@ -185,3 +185,15 @@ test("an exact name keeps its team choices and drops incidental matches from IDs
     assert.deepEqual(find("Team 2"), ["agent-5"]);
   }
 });
+
+test("document pins preserve a scoped file ID and reject malformed IDs",()=>{
+  const member=definition("editor");
+  member.resources![0]!.folder="cases";
+  const items=directory([member]);
+  const path="/workspace?team=North&tab=files&agent=editor&view=cases&file=plan.md";
+  const href=path+"&asset=9128403f-4f4f-4ba0-9c2c-d351d46daf35";
+  assert.equal(pinnedDestination(href,[member],items)?.href,href);
+  assert.equal(pinnedDestination(href,[],items),undefined);
+  assert.equal(pinnedDestination(path+"&asset=malformed",[member],items),undefined);
+  assert.equal(pinnedDestination(href+"&asset=extra",[member],items),undefined);
+});

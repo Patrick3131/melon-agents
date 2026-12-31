@@ -1,5 +1,5 @@
 "use client";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -7,7 +7,7 @@ import type { Destination } from "./table-import";
 const TableImport = dynamic(() => import("./table-import"));
 import { useRouter } from "next/navigation";
 import {
-  ChevronRight, Folder, FolderOpen, LoaderCircle, FileText,
+  ChevronRight, Ellipsis, Folder, FolderOpen, LoaderCircle, FileText,
   ArrowLeft, Download,
   LockKeyhole,
   Plus,
@@ -565,6 +565,7 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   FolderProps & { branch: FolderExpansion; directory?: string }) {
   const client = useQueryClient();
   const view = "knowledge/" + folder;
+  const menu=useId();
   const prefix = directory ? directory + "/" : "";
   const revealSelected = useCallback((node: HTMLAnchorElement | null) => {
     node?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -626,14 +627,18 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   const Icon = pages.isFetching ? LoaderCircle : RefreshCw;
   return <div className={s.tree}>
     {!directory && <div className={s.actions}>
-      {first?.view.writable && !first.view.paths && !first.view.document &&
-        <FileActions agent={agent} folder={folder} href={team.href}/>}
-      {first?.view.writable && team.canImport && !first.view.paths && !first.view.document &&
-        <RestoreFolder agent={agent} folder={folder} label={first.view.label} href={team.href}/>}
-      {first?.view.writable && <Link prefetch={false} aria-label={"New file in " + first?.view.label}
+      {first?.view.writable && <Link prefetch={false} aria-label={"New file in " + first.view.label}
         href={team.href(undefined, true)} title="New file"><Plus size={15} /></Link>}
-      <button aria-label={"Refresh " + first?.view.label} title="Refresh folder" onClick={() =>
-        void client.invalidateQueries({ queryKey: ["folder-files", agent, folder] })}><Icon size={14} /></button>
+      <button aria-label={"Folder actions in "+first?.view.label} title="Folder actions" popoverTarget={menu}>
+        <Ellipsis size={15}/></button>
+      <div id={menu} className={s.folderMenu} popover="auto" onClick={()=>document.getElementById(menu)?.hidePopover()}>
+        <button aria-label={"Refresh " + first?.view.label} onClick={() =>
+          void client.invalidateQueries({ queryKey: ["folder-files", agent, folder] })}><Icon size={14} />Refresh</button>
+        {first?.view.writable && team.canImport && !first.view.paths && !first.view.document &&
+          <RestoreFolder agent={agent} folder={folder} label={first.view.label} href={team.href}/>}
+        {first?.view.writable && !first.view.paths && !first.view.document &&
+          <FileActions agent={agent} folder={folder} href={team.href}/>}
+      </div>
     </div>}
     <div className={s.folder}>
       {files.map(item => <Link key={item.path} prefetch={false} href={team.href(item.path)}

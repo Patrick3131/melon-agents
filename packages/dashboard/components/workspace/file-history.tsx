@@ -5,7 +5,7 @@ import {History} from "lucide-react";
 import {IconAction} from "../ui/icon-action";
 import s from "./archive.module.css";
 
-type Change={event:string; author:string; saved:string; digest:string};
+type Change={kind:string;path:string;event:string; author:string; saved:string; digest:string};
 type Props={
   scope:string[];
   revision:string;
@@ -39,9 +39,10 @@ export function FileHistory({scope,revision,list,read,review}:Props) {
         selected ? draft.data ? <pre className={s.preview}>{draft.data.body}</pre> : <p>Loading draft…</p> :
         <div className={s.changes}>{changes.data.slice(0,50).map((item,i)=>{
           const current=!offset && !i && item.digest===revision;
-          return <button key={item.event} disabled={current} onClick={()=>select(item.event)}>
+          const verb=({move:"Moved",trash:"Deleted",copy:"Duplicated",restore:"Restored"} as Record<string,string>)[item.kind];
+          return <button title={item.path} key={item.event} disabled={current} onClick={()=>select(item.event)}>
             {new Date(item.saved).toLocaleString()}
-            <small>{item.author==="dashboard"?"Studio":item.author}{current?" · Current":""}</small>
+            <small>{verb && verb+" · "}{item.author==="dashboard"?"Studio":item.author}{current?" · Current":""}</small>
           </button>;
         })}</div>}
       <footer>

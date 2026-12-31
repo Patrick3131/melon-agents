@@ -146,7 +146,9 @@ export function pinnedDestination(href: string, agents: Definition[], items: Des
   const agent = members.find(a => a.id === params.get("agent"));
   const resource = agent?.resources?.find(r => r.id === params.get("view"));
   if (!agent || !resource || !!resource.folder !== (tab === "files") || (file && !resource.folder)) return;
-  if (teamLink(team, tab, {agent: agent.id, view: resource.id, file}) !== href) return;
+  const asset=params.get("asset") ?? undefined;
+  if (asset!==undefined && (!file || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(asset))) return;
+  if (teamLink(team, tab, {agent: agent.id, view: resource.id, file, asset}) !== href) return;
   return { kind: resource.folder ? "file" as const : "table" as const,
     name: file || resource.label || resource.name, href, groups:agent.groups ?? [] };
 }

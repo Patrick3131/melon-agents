@@ -436,3 +436,12 @@
   .layout[data-team=true] .fileHeader > .fileTitle { flex-basis:100%; display:block; }
   .layout[data-team=true] .fileHeader { gap:3px; }
 }
+.folderMenu {
+  position:fixed; inset:0; margin:auto; padding:4px; width:min(220px,90vw); pointer-events:auto;
+  color:var(--ink); background:var(--card); border:1px solid var(--border);
+  border-radius:var(--control-radius); box-shadow:0 6px 24px #0002;
+}
+.tree .folderMenu > button { width:100%; justify-content:flex-start; padding:8px; }
+@supports (position-area:bottom span-right) {
+  .folderMenu { position-area:bottom span-right; position-try-fallbacks:flip-block,flip-inline; margin:4px 0; inset:auto; justify-self:start; }
+}

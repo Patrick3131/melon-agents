@@ -1,4 +1,5 @@
 "use client";
+import {createPortal} from "react-dom";
 
 import { useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -58,8 +59,8 @@ export function RestoreFolder({agent,folder,label,href}:Location & {label:string
   return <>
     <button type="button" title="Restore folder from ZIP" aria-label={"Restore folder in "+label} onClick={()=>{
       mutation.reset();select(undefined);set("");dialog.current?.querySelector("form")?.reset();dialog.current?.showModal();
-    }}><FolderInput size={15} aria-hidden/></button>
-    <dialog ref={dialog} className={s.restore} aria-label="Restore folder" onCancel={event=>{
+    }}><FolderInput size={15} aria-hidden/>Restore folder from ZIP</button>
+    {typeof document!=="undefined" && createPortal(<dialog ref={dialog} className={s.restore} aria-label="Restore folder" onCancel={event=>{
       if (mutation.isPending) event.preventDefault();
     }}>
       {result ? <>
@@ -89,6 +90,6 @@ export function RestoreFolder({agent,folder,label,href}:Location & {label:string
           <button className={s.primary} disabled={!file || mutation.isPending}>{mutation.isPending?"Restoring…":"Restore"}</button>
         </footer>
       </form>}
-    </dialog>
+    </dialog>,document.body)}
   </>;
 }
