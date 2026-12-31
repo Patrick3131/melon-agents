@@ -13,6 +13,26 @@ function collectionId(agent: string, resource: WorkspaceResource) {
   return resource.collection?.shared ? resource.collection.id : agent + ":" + (resource.collection?.id ?? resource.id);
 }
 
+// A shared folder alone does not imply shared tables. Match both scopes,
+// and keep the requested owner so an existing deep link still works.
+export function attachedTables(members: Definition[], selected?: Definition) {
+  const items = members.flatMap(member => member.attachedDatabases?.map(item => {
+    const folder = member.resources?.find(r => r.folder === item.folder);
+    const group = folder?.collection?.shared && member.databaseScope
+      ? [member.databaseScope,folder.collection.id] : [member.id];
+    return { ...item, member, name:"@" + item.id, key:JSON.stringify([...group,item.folder,item.id]) };
+  }) ?? []);
+  const unique = new Map<string,typeof items[number]>();
+  for (const item of items) {
+    const prior = unique.get(item.key);
+    if (!prior || item.member === selected || (prior.member !== selected && item.member.id < prior.member.id))
+      unique.set(item.key,item);
+  }
+  const rows = [...unique.values()];
+  return rows.map(item => rows.some(other => other !== item && other.label === item.label)
+    ? {...item,label:item.label + " · " + item.member.name} : item);
+}
+
 /** Match the authorised registration first. Only then resolve an explicitly shared view. */
 export function selectedResource(members: Definition[], folders: boolean, agent: string | null, view: string | null) {
   const views = collectionGroups(members).flatMap(g => g.views).filter(v => !!v.resource.folder === folders);

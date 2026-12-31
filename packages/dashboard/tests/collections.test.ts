@@ -2,7 +2,7 @@ import { workspaceFileHref, workspaceReferences } from "../lib/teams";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
-import { collectionGroups, collectionLink, revealFolder, selectedResource, tableGroups } from "../lib/collections";
+import { attachedTables, collectionGroups, collectionLink, revealFolder, selectedResource, tableGroups } from "../lib/collections";
 import { resultPage, resultTable } from "@melon/agent-contract";
 import { workspaceSelection } from "../components/workspace/workspace-selection";
 import { resultsCsv } from "../lib/results-csv";
@@ -168,4 +168,16 @@ test("chat references retain their owner, surrounding punctuation and source gra
   assert.equal(new URL(resolve("documents/one%20two.md")!, "https://example.test").searchParams.get("file"),"one two.md");
   for (const bad of ["%2e%2e/test", "nested%2ffile", "not%5csafe", "%00", "%xy"])
     assert.equal(resolve("documents/" + bad),undefined);
+});
+
+test("shared activity appears once and unrelated activity keeps its own link", () => {
+  const source = {...view,folder:"coordination",collection:{id:"team",name:"Team",shared:true}};
+  function member(id:string,databaseScope:string) {
+    return {...agent(id,source),name:id,databaseScope,
+      attachedDatabases:[{id:"activity",folder:"coordination",label:"Activity"}]};
+  }
+  const a=member("a","team"), b=member("b","team"), c=member("c","other");
+  assert.deepEqual(attachedTables([b,a]).map(item=>item.member.id),["a"]);
+  assert.deepEqual(attachedTables([a,b,c],b).map(item=>[item.member.id,item.label]),
+    [["b","Activity · b"],["c","Activity · c"]]);
 });

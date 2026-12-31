@@ -11,7 +11,7 @@ import { alphabetical } from "../../lib/alphabetical";
 import { DatabaseView, databaseLink } from "./database";
 import { endpoint } from "../../lib/database";
 import { api } from "../../lib/api";
-import { revealFolder, tableGroups } from "../../lib/collections";
+import { attachedTables, revealFolder, tableGroups } from "../../lib/collections";
 import { teamLink, teamMarkdown, workspaceFileHref } from "../../lib/teams";
 import { explorerLayout, workspaceSelection, type WorkspaceScope } from "./workspace-selection";
 import { ChatResults } from "../chat/chat-results";
@@ -81,11 +81,9 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     queryFn: ({ signal }: { signal: AbortSignal }) => api<{ databases: string[]; deleted?: string[] }>(endpoint(member.id), { signal }),
     staleTime: 15000, refetchInterval: 30000, retry: false,
   })) });
-  const attachments = members.flatMap(member => member.attachedDatabases?.map(item => ({
-    ...item, member, name: "@" + item.id,
-  })) ?? []);
   const owner = members.find(member => member.id === params?.get("agent"));
   const database = params?.get("view") === "database" && owner?.databaseScope ? params.get("database") : null;
+  const attachments = attachedTables(members,owner);
   const attached = attachments.find(a => a.member === owner && a.name === database);
   const { key, resources, folders, sheets, file, record, draft, creating, generated, landing, active } =
     workspaceSelection({ team, members, tab }, params);
