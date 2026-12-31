@@ -153,7 +153,7 @@ test("local workbench validates audience, mode and origin without a second sign-
   assert.deepEqual(viewer.views, [
     { id: "shared", label: "Brand Partnerships · Shared files" },
     { id: "knowledge/coordination", label: "coordination.json", writable: false,
-      audience: "Local operator", document: { file: "coordination.json", inExplorer: true, maxLength: 1024 * 1024 } },
+      audience: "Local operator", document: { file: "coordination.json", maxLength: 1024 * 1024 } },
   ]);
   const active = await (await call("view=knowledge/coordination&file=coordination.json")).json();
   assert.deepEqual(JSON.parse(active.body), { active: [] });

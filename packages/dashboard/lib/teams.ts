@@ -87,6 +87,13 @@ export function workspaceFileHref(team: string, members: Definition[], agent: st
   } catch { return; }
   if (/[\x00-\x1f]/.test(file)) return;
   if (file.split("/").some(part => !part || part === "." || part === ".." || part.includes("\\"))) return;
+  if (root && source === "team") {
+    const connected = members.flatMap(m => (m.resources ?? []).map(r => ({ agent: m.id, ...r })))
+      .filter(r => r.workspacePath && (r.singleFile ? file === r.workspacePath : file.startsWith(r.workspacePath + "/")))
+      .sort((a,b) => b.workspacePath!.length - a.workspacePath!.length)[0];
+    if (connected) return teamLink(team, "files", { agent: connected.agent, view: connected.id,
+      file: connected.singleFile ?? file.slice(connected.workspacePath!.length + 1) });
+  }
   const resource = owner.resources?.find(r => r.folder === source);
   // A retired view may have a server-side redirect. The API checks its destination.
   if (!resource && root && match) return teamLink(team, "files", { agent, view: "folder-" + source, file });

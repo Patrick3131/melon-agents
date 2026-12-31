@@ -34,11 +34,14 @@ type Entry = ReturnType<typeof teamResources>[number];
 // a shared folder whose canonical reader may be a different team member.
 export function explorerLayout(members: Definition[], folders: Entry[]) {
   const roots: Entry[] = [];
+  const team = folders.some(f => f.resource.folder === "team");
   const children = new Map<Entry, { entry: Entry; path: string }[]>();
   for (const entry of folders) {
-    const { explorer, singleFile, name } = entry.resource;
+    const { explorer, singleFile, name, workspacePath, folder } = entry.resource;
+    if (team && (folder === "instructions" || explorer?.parent === "instructions")) continue;
     const owner = members.find(m => m.id === entry.agent);
-    const target = explorer && owner?.resources?.find(r => r.folder === explorer.parent);
+    const target = workspacePath?.includes("/") ? owner?.resources?.find(r => r.workspacePath === workspacePath.split("/")[0])
+      : explorer && owner?.resources?.find(r => r.folder === explorer.parent);
     const parent = target && folders.find(f => f.resource === target ||
       (target.collection?.shared && f.resource.collection?.shared &&
         target.collection.id === f.resource.collection.id && target.id === f.resource.id));
@@ -46,7 +49,7 @@ export function explorerLayout(members: Definition[], folders: Entry[]) {
       roots.push(entry);
       continue;
     }
-    const path = (explorer?.directory ? explorer.directory + "/" : "") + (singleFile ?? name + "/");
+    const path = workspacePath ? workspacePath.split("/").at(-1)! + (singleFile ? "" : "/") : (explorer?.directory ? explorer.directory + "/" : "") + (singleFile ?? name + "/");
     const items = children.get(parent) ?? [];
     items.push({ entry, path });
     children.set(parent, items);

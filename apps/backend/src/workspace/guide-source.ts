@@ -35,7 +35,16 @@ export function provisionTeam(entry: Installation): Installation {
     access: caller => caller.kind === "dashboard" && caller.mode !== "local" ? null : "write",
     open: () => openTeamFolder(directory("team/" + files.id, "team"), files),
   };
-  return { ...entry, sharedWorkspace: { ...shared, knowledge: [source, ...shared.knowledge ?? []] } };
+  const connected = files.connected;
+  const valid = (name: string) => /^[\w][\w .-]*$/.test(name);
+  if (connected && (!valid(connected.folder) || Object.values(connected.sources).some(p => p && !valid(p))))
+    throw Error("Invalid connected workspace path");
+  const sources = (shared.knowledge ?? []).map(item => {
+    if (!connected || !Object.hasOwn(connected.sources, item.id)) return item;
+    const path = connected.sources[item.id];
+    return { ...item, workspacePath: connected.folder + (path ? "/" + path : "") };
+  });
+  return { ...entry, sharedWorkspace: { ...shared, knowledge: [source, ...sources] } };
 }
 
 function root(agent: Agent) {

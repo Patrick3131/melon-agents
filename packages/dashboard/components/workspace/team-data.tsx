@@ -142,6 +142,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const tables = tableGroups(members).sort((a,b) => alphabetical(a.name,b.name));
   const selectedTable = tables.find(group => group.views.some(view => link(view) === current));
   const { roots, children } = explorerLayout(members, folders);
+  const home = roots.find(e => e.resource.folder === "team");
   const agents = roots.filter(e => e.resource.folder === "instructions");
   const contains = (entry: typeof folders[number], item: typeof attachments[number]) =>
     entry.resource.folder === item.folder && (entry.agent === item.member.id ||
@@ -250,11 +251,15 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     </Link>;
   }
   function folderView(entry: typeof folders[number], prefix = link(entry) + "#"): ReactNode {
-    const mounts = children.get(entry)?.map(({ entry: child, path }) => ({
-      path, node: child.resource.singleFile ? fileLink(child, <span>{child.resource.singleFile}</span>)
+    const mounts = (children.get(entry) ?? []).map(({ entry: child, path }) => ({
+      path, node: child.resource.singleFile ? fileLink(child, <span>{child.resource.workspacePath ? path : child.resource.singleFile}</span>)
         : folderView(child, prefix + path),
     }));
-    const attachedFiles = attachments.filter(a => contains(entry, a)).map(a => ({
+    if (home && entry === home) for (const child of roots) {
+      if (child.resource.workspacePath && !child.resource.singleFile)
+        mounts.push({ path: child.resource.workspacePath, node: folderButton(link(child), resourceName(child), folderView(child)) });
+    }
+    const attachedFiles = home ? [] : attachments.filter(a => contains(entry, a)).map(a => ({
       path: a.id + ".sqlite", node: <Link key={a.name} prefetch={false}
         href={databaseLink(team,a.member.id,a.name)} aria-current={a === attached ? "page" : undefined}>
         <Database size={15} aria-hidden /><span>{a.id}.sqlite</span>
@@ -281,7 +286,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     ...(agents.length ? [{ name: "Agents", folder: true, node: folderButton("agents", <span>Agents</span>,
       <div className={s.agents}>{agents.sort((a,b) => alphabetical(agentName(a), agentName(b))).map(entry =>
         folderButton(link(entry), <span>{agentName(entry)}</span>, folderView(entry)))}</div>) }] : []),
-    ...roots.filter(e => !agents.includes(e)).map(entry => ({
+    ...roots.filter(e => !agents.includes(e) && e !== home && !(home && e.resource.workspacePath)).map(entry => ({
       name: label(entry.resource), folder: !entry.resource.singleFile,
       node: entry.resource.singleFile ? fileLink(entry, resourceName(entry))
         : folderButton(link(entry), resourceName(entry), folderView(entry)),
@@ -290,7 +295,10 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const tree = <nav aria-label="Workspace explorer" className={s.tree} onKeyDown={navigateExplorer} onClick={event => {
     if ((event.target as Element).closest("a")) show(false);
   }}>
-    <h3>Files</h3>
+    <div className={s.branch}>
+      <h3>Files</h3>
+      {home && folderView(home)}
+    </div>
     {entries.map(item => item.node)}
     {databases.filter(d => !d.parent).map(({ name, member }) => <Link key={"file-" + member.id + name} prefetch={false}
       href={databaseLink(team, member.id, name)}>
@@ -364,7 +372,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       {resource.folder ?
         <div className={s.files} data-workspace="">
           <TeamFolder agent={active.agent} folder={resource.folder} team={{...folderProps(active), destination:importDestination(active),
-            chat: { team, recipients:fileRecipients(members,active.agent,resource) }}} />
+            chat: { team, workspacePath:resource.workspacePath, singleFile:resource.singleFile, recipients:fileRecipients(members,active.agent,resource) }}} />
         </div> :
         <ChatResults key={href} agent={active.agent} resource={resource} href={href} team={{ name: team, members }}
           target={record} draft={draft} />}

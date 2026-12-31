@@ -6,6 +6,8 @@ export interface WorkspaceResource {
   collection?: { id: string; name: string; shared?: boolean };
   label?: string;
   folder?: string;
+  /** Team-relative path of a connected folder or single file. */
+  workspacePath?: string;
   /** Open the sole document directly in the workspace explorer. */
   singleFile?: string;
   /** Display only. The original resource still controls reads and writes. */

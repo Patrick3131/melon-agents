@@ -6,8 +6,8 @@ import { mountedName } from "@melon/agent-contract/eve";
 import type { defineDynamic, ToolContext } from "eve/tools";
 import { databaseTool, guardedBash, sandboxTools as workspaceTools } from "@melon/agent-runtime/sandbox-tools";
 import { withDocuments, withConnectedSources } from "@melon/agent-runtime/document-mount";
-import { mounted, readProjection } from "./knowledge";
-import { InMemoryFs } from "just-bash";
+import { fileAt, mounted, readProjection } from "./knowledge";
+import { InMemoryFs, MountableFs, OverlayFs } from "just-bash";
 import { directoryFor, documentPath, DocumentError, documents, type DocumentGrant } from "./documents";
 import type { WorkspaceResolver } from "./session";
 
@@ -56,13 +56,38 @@ export async function checked<T>(
   }
 }
 
+// A temporary read-only directory over the current grant. No data is synced to team storage.
+// On-demand content remains available only through an exact, authorised read_file.
+export function connectedFolder(grant: DocumentGrant) {
+  if (!grant.connected) return;
+  const tree = new InMemoryFs();
+  for (const source of grant.knowledge ?? []) {
+    if (!source.workspacePath || source.unavailable) continue;
+    const prefix = source.workspacePath.slice(grant.connected.length);
+    const disk = source.root && new OverlayFs({ root: source.root, mountPoint: "/", readOnly: true });
+    const files = source.documentFile ? [source.documentFile] : source.paths ?? source.projection?.paths ?? [];
+    for (const file of files) {
+      const path = source.documentFile ? prefix : prefix + "/" + file;
+      tree.writeFileLazy(path, async () => {
+        if (!disk) throw Error("Use read_file for this connected file");
+        return disk.readFile("/" + file);
+      });
+    }
+  }
+  const deny = async (): Promise<never> => { throw Error("EROFS: read-only connected folder"); };
+  Object.assign(tree, { writeFile: deny, appendFile: deny, mkdir: deny, createExclusive: deny, rm: deny,
+    cp: deny, mv: deny, chmod: deny, link: deny, symlink: deny, utimes: deny });
+  return { mountPoint: "/" + grant.connected, filesystem: tree };
+}
+
 // Exact read_file requests only. No shell, glob, search or sandbox persistence.
 type FileRead = Parameters<typeof read_file.execute>[0];
 async function fixedFile(grant: DocumentGrant, input: FileRead) {
-  const path = input.filePath.startsWith("knowledge/") ? "/workspace/" + input.filePath : input.filePath;
-  const source = grant.knowledge?.find(item => path.startsWith("/workspace/knowledge/" + item.id + "/"));
+  const path = input.filePath.startsWith("/") ? input.filePath : "/workspace/" + input.filePath;
+  const team = grant.teamRoot !== undefined;
+  const source = grant.knowledge?.find(item => (item.projection || item.edit) && fileAt(item, path, team) !== undefined);
   if (!source?.projection && !source?.edit) return;
-  const file = path.slice(("/workspace/knowledge/" + source.id + "/").length);
+  const file = fileAt(source, path, team)!;
   let text: string;
   if (source.projection) {
     text = await readProjection(source.projection, file);
@@ -141,11 +166,12 @@ export function fileResolver(
         if (change) {
           const path = "path" in change ? change.path : change.filePath;
           const absolute = path.startsWith("/") ? path : "/workspace/" + path;
-          const source = current.knowledge?.find(s => s.edit && absolute.startsWith("/workspace/knowledge/" + s.id + "/"));
+          const team = current.teamRoot !== undefined;
+          const source = current.knowledge?.find(s => s.edit && fileAt(s, absolute, team) !== undefined);
           if (source?.edit && source.root) {
             // Let Eve edit a private copy. The shell sees only the read-only original.
             const { file, maxLength } = source.edit;
-            if (absolute !== "/workspace/knowledge/" + source.id + "/" + file) throw new DocumentError(403);
+            if (fileAt(source, absolute, team) !== file) throw new DocumentError(403);
             const store = documents(async () => {
               const next = await resolve(context.session);
               if (!next || permission(next, context.session)?.binding !== grant.binding) return null;
@@ -154,16 +180,21 @@ export function fileResolver(
             const before = await store.read(file);
             if ("content" in change && before.body) throw Error("Use edit_file to update an existing protected file");
             const copy = new InMemoryFs();
-            await copy.writeFile("/" + file, before.body);
-            const result = await withConnectedSources(operation, [{ id: source.id, root: source.root, copy }]);
-            const body = await copy.readFile("/" + file);
+            const copyPath = "/" + (source.workspacePath ?? file);
+            await copy.mkdir(copyPath.slice(0, copyPath.lastIndexOf("/")) || "/", { recursive: true });
+            await copy.writeFile(copyPath, before.body);
+            const result = source.workspacePath ? await withConnectedSources(operation, [], true, copy)
+              : await withConnectedSources(operation, [{ id: source.id, root: source.root, copy }], team);
+            const body = await copy.readFile(copyPath);
             if (body.length > maxLength) throw new DocumentError(413);
             await store.save({ path: file, parent: before.revision, body });
             return result;
           }
           if (!grant.writable) throw new DocumentError(403);
         }
-        if (current.teamRoot === null) return withConnectedSources(operation, mounted(current.knowledge));
+        const connected = connectedFolder(current);
+        if (current.teamRoot === null) return withConnectedSources(operation, mounted(current.knowledge), true,
+          connected && new MountableFs({ mounts: [connected] }));
         const root = directoryFor(current);
         const editor = changes ? workspaceEditor(current,context) : undefined;
         const writes = editor && observeWrites(editor.author, directory => editor.source(
@@ -174,7 +205,7 @@ export function fileResolver(
             await writes?.flush();
           }
         }, mounted(current.knowledge).filter(s => s.root !== current.teamRoot), current.writable,
-          writes?.observe, !!current.teamRoot);
+          writes?.observe, !!current.teamRoot, connected);
       });
     const mutate = <T>(context: ToolContext, operation: () => Promise<T>) => run(context, operation, undefined, true);
     const files = Object.fromEntries(
@@ -205,6 +236,7 @@ export function fileResolver(
               : /^\/workspace\/(?:documents|knowledge\/(?<folder>[a-z0-9_-]+))\/(?<target>.+)$/.exec(path);
             if (!location || !path.endsWith("."+format)) throw new DocumentError(400);
             const target=documentPath.parse(location.groups?.target);
+            if (current.connected && target.split("/")[0] === current.connected) throw new DocumentError(403);
             const folder=location.groups?.folder;
             const source=folder ? current.knowledge?.find(item=>item.id===folder) : undefined;
             const root=folder ? source?.root : directoryFor(current);

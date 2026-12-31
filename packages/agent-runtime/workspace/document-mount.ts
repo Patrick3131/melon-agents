@@ -36,6 +36,7 @@ export function withDocuments<T>(
   writable = true,
   observe?: (root: string, fs: ReadWriteFs) => IFileSystem,
   team = false,
+  connected?: { mountPoint: string; filesystem: IFileSystem },
 ) {
   // Stable ordering prevents deadlocks for installations sharing collections.
   const roots = [...new Set([root, ...sources.map(source => source.root)])].sort();
@@ -52,7 +53,8 @@ export function withDocuments<T>(
       })),
     });
     const documents = writable ? mount(root,fs) : reader(root);
-    return active.run({ team, documents, knowledge }, operation, fs);
+    const mounted = connected ? new MountableFs({ base: documents, mounts: [connected] }) : documents;
+    return active.run({ team, documents: mounted, knowledge }, operation, fs);
   }
   return acquire(0);
 }
@@ -60,11 +62,11 @@ export function withDocuments<T>(
 // A restricted service can use its connected sources without opening or
 // creating either a team directory or an agent's legacy Documents directory.
 export function withConnectedSources<T>(operation: () => Promise<T>,
-  sources: readonly {id:string; root:string; copy?: IFileSystem}[]) {
+  sources: readonly {id:string; root:string; copy?: IFileSystem}[], team = false, documents: IFileSystem = new InMemoryFs()) {
   const knowledge = new MountableFs({
     mounts: sources.map(({id, root, copy}) => ({ mountPoint: "/" + id, filesystem: copy ?? reader(root) })),
   });
-  return active.run({ team:true, documents:new InMemoryFs(), knowledge }, operation);
+  return active.run({ team, documents, knowledge }, operation);
 }
 
 function currentMount(name: "documents" | "knowledge") {
@@ -90,11 +92,10 @@ export async function mountDocuments({
     await defaultFilesystem.mkdir(mountPoint, { recursive: true });
   const base = defaultFilesystem as IFileSystem;
   const legacy = new justBash.MountableFs({ base, mounts });
-  const workspace = new justBash.MountableFs({
-    base: currentMount("documents"),
-    mounts: [{ mountPoint: "/knowledge", filesystem: currentMount("knowledge") }],
-  });
-  const team = new justBash.MountableFs({ base, mounts: [{ mountPoint: "/workspace", filesystem: workspace }] });
+  const team = new justBash.MountableFs({ base, mounts: [
+    { mountPoint: "/workspace", filesystem: currentMount("documents") },
+    { mountPoint: "/agent", filesystem: currentMount("knowledge") },
+  ] });
   // Choose per operation. An existing shell must never retain a previous grant.
   return new Proxy(legacy, {
     get(_, key) {

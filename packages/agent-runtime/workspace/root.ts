@@ -30,12 +30,12 @@ export async function openLocalFolder(root: string, defaults: Record<string, str
  * to this source. Readers must never see a partially written revision. */
 export async function openMarkdownSnapshot(directory: string, files: Record<string, string>) {
   const entries = Object.entries(files).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
-  if (!entries.length || entries.some(([name]) => !/^(?:[a-z0-9_-]+\/)*[A-Za-z0-9_-]+\.md$/.test(name)))
+  if (!entries.length || entries.some(([name]) => !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.md$/.test(name)))
     throw Error("Invalid Markdown snapshot path");
   const revision = createHash("sha256").update(JSON.stringify(entries)).digest("hex");
   const root = join(directory, revision);
   const snapshot = async () => ({
-    kind: "snapshot" as const, root, revision, syncedAt: (await stat(root)).mtime.toISOString(),
+    kind: "snapshot" as const, root, revision, paths: Object.keys(files), syncedAt: (await stat(root)).mtime.toISOString(),
   });
   try { return await snapshot(); } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -87,7 +87,10 @@ export function roleLessons(
   };
 }
 
-export type TeamFiles = { id: string; agreements?: string; context?: string };
+export type TeamFiles = {
+  /** Reserve one connected directory across the team. Source IDs map to relative paths within it. */
+  connected?: { folder: string; sources: Record<string, string> };
+  id: string; agreements?: string; context?: string };
 
 export function teamTemplates({ agreements, context }: Omit<TeamFiles, "id"> = {}): Record<string, string> {
   const working = `# Working agreements

@@ -51,7 +51,7 @@ export function roleContext(role: RoleDocument, team?: TeamDocument, options: { 
   }
   const folder = options.specialist ? "subagents/" + options.specialist + "/" : "";
   if (options.workspace && role.good)
-    sections.push("When available, worked cases are in /workspace/knowledge/instructions/" + folder + "good.md.");
+    sections.push("When available, worked cases are in " + (team ? "/agent/" : "/workspace/knowledge/") + "instructions/" + folder + "good.md.");
   const files: Record<string, string> = {
     "agent.md": "# " + role.name + "\n\n" + role.description + "\n\n" +
       role.instructions.replaceAll(/\]\(references\/good\.md(?=[#)])/g, "](good.md"),

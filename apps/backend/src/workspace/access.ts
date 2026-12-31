@@ -52,7 +52,7 @@ export function roleGrant(role?: string): WorkspaceResolver {
         }
         const teamRoot = !teamAllowed ? null : sharedWorkspace.teamFiles && knowledge.find(s => s.id === "team")?.root;
         if (sharedWorkspace.teamFiles && teamAllowed && !teamRoot) throw Error("Team workspace unavailable");
-        return { ...grant, writable, agent: id, team: sharedWorkspace.teamFiles?.id ?? teamOf(agent), database, knowledge, actor, teamRoot };
+        return { ...grant, writable, agent: id, team: sharedWorkspace.teamFiles?.id ?? teamOf(agent), database, knowledge, actor, teamRoot, connected: sharedWorkspace.teamFiles?.connected?.folder };
       }
       if ("audience" in scope) {
         const grant = await authorize(scope);

@@ -22,9 +22,9 @@ test("fresh installations share active work and history only inside their table 
   const entries = [entry("writer","one"),entry("reader","one"),entry("other"),entry("disabled",false)];
   const host = assignmentDefaults(entries);
   const [writer,reader,other,disabled] = host.installations;
-  assert.equal(workspaceFolders(writer,"local")?.[0]?.singleFile,"coordination.json");
+  assert.deepEqual(workspaceFolders(writer,"local"),[]);
   assert.deepEqual(workspaceFolders(writer,"private"),[]);
-  const collection = (entry:Installation) => workspaceFolders(entry)?.[0].collection?.id;
+  const collection = (entry:Installation) => entry.sharedWorkspace?.knowledge?.[0].collection?.id;
   assert.equal(collection(writer),collection(reader));
   assert.notEqual(collection(writer),collection(other));
   assert.equal(disabled,entries[3]);

@@ -1,5 +1,6 @@
 import { DocumentError, documents } from "./documents";
 import type { WorkspaceResolver } from "./session";
+import { location } from "./knowledge";
 import { permission } from "./tools";
 
 // Editable team and role content is user context, never a source of permissions.
@@ -19,11 +20,11 @@ export async function lessonContext(resolve: WorkspaceResolver, session: Paramet
   }
   for (const source of grant.knowledge ?? []) {
     if ((source.root && source.root === grant.teamRoot) || source.unavailable) continue;
-    const path = "/workspace/knowledge/" + source.id + "/";
+    const path = location(source, grant.teamRoot !== undefined);
     if (source.projection) {
       lines.push(path + " (read_file only) " + source.projection.paths.join(", "));
     } else if (source.edit && source.root) {
-      lines.push(path + source.edit.file + " (edit_file, " + source.edit.maxLength + " characters maximum, write_file for empty files)");
+      lines.push(path + (source.workspacePath ? "" : source.edit.file) + " (edit_file, " + source.edit.maxLength + " characters maximum, write_file for empty files)");
       if (source.lesson) {
         const { body } = await documents(async () => ({ ...grant, collectionRoot: source.root })).read(source.edit.file);
         lines.push("Role lessons. Keep reusable verified corrections only. Merge duplicates.", body.slice(0, 2500));

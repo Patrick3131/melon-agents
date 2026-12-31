@@ -6,6 +6,9 @@ import { documentPath, DocumentError } from "./documents";
 export type Collection = {
   id: string;
   label: string;
+  workspacePath?: string;
+  documentFile?: string;
+  paths?: string[];
   writable: boolean;
   root?: string;
   fixed?: string[];
@@ -38,7 +41,7 @@ export async function collections(
     const access = source.access(request);
     return access === "read" || access === "write" ? [{ source, access }] : [];
   });
-  return Promise.all(authorized.map(async ({ source, access }): Promise<Collection> => {
+  const result = await Promise.all(authorized.map(async ({ source, access }): Promise<Collection> => {
     const { id, label } = source;
     if (indexOnly) return { id, label, writable: false };
     try {
@@ -64,13 +67,29 @@ export async function collections(
         ...(editor && source.lesson && { lesson: true }),
         ...(editor && document && { edit: { file: document.file, maxLength: document.maxLength } }),
         ...(storage.kind === "snapshot" && {
-          revision: storage.revision, syncedAt: storage.syncedAt, stale: storage.stale,
+          paths: storage.paths, revision: storage.revision, syncedAt: storage.syncedAt, stale: storage.stale,
         }),
       };
     } catch {
       return { id, label, writable: false, unavailable: true };
     }
   }));
+  return result.map((item, index) => {
+    const source = authorized[index].source;
+    return { ...item, workspacePath: source.workspacePath, documentFile: source.document?.file };
+  });
+}
+
+// Use the same published path for model hints, file reads and protected edits.
+export function location(source: Collection, team: boolean) {
+  if (!source.workspacePath) return (team ? "/agent/" : "/workspace/knowledge/") + source.id + "/";
+  return "/workspace/" + source.workspacePath + (source.documentFile ? "" : "/");
+}
+
+export function fileAt(source: Collection, path: string, team: boolean) {
+  const base = location(source, team);
+  if (source.workspacePath && source.documentFile) return path === base ? source.documentFile : undefined;
+  return path.startsWith(base) ? path.slice(base.length) : undefined;
 }
 
 export async function readProjection(source: NonNullable<Collection["projection"]>, path: string) {
@@ -87,5 +106,5 @@ export async function readProjection(source: NonNullable<Collection["projection"
 }
 
 export function mounted(sources: Collection[] = []) {
-  return sources.flatMap(({ id, root, writable }) => root ? [{ id, root, writable }] : []);
+  return sources.flatMap(({ id, root, writable, workspacePath }) => root && !workspacePath ? [{ id, root, writable }] : []);
 }

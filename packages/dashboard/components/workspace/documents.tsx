@@ -90,7 +90,7 @@ function request<T>(
 }
 type TeamFolderView = {
   move: ReturnType<typeof import("./file-move").useFileMove>;
-  chat?: { team:string; recipients:{id:string;name:string}[] };
+  chat?: { team:string; workspacePath?:string; singleFile?:string; recipients:{id:string;name:string}[] };
   directory?:string;
   asset?: string;
   destination?: Destination;
@@ -110,7 +110,9 @@ function FileQuestion({chat, folder, path, fail}: {
   const router = useRouter();
   function ask(agent:string) {
     document.getElementById(id)?.hidePopover();
-    try { router.push(fileQuestion(agent, chat.team, folder, path)); }
+    const connected = chat.workspacePath;
+    try { router.push(connected ? fileQuestion(agent, chat.team, "team", chat.singleFile ? connected : connected + "/" + path)
+      : fileQuestion(agent, chat.team, folder, path)); }
     catch { fail("Couldn’t open a draft. Allow browser storage and try again."); }
   }
   const single = chat.recipients.length === 1;
@@ -272,6 +274,8 @@ function Collection({
   const [path, name] = useState(saved?.path ?? team?.file ?? (team?.directory ? team.directory+"/" : ""));
   const [raw, source] = useState(false);
   const [busy, wait] = useState(false);
+  const connected = team?.chat?.workspacePath;
+  const displayPath = connected ? team?.chat?.singleFile ? connected : connected + "/" + path : path;
   const dirty = draft !== undefined && (!current || draft !== current.body);
   useEffect(() => {
     if (dirty) {
@@ -461,9 +465,9 @@ function Collection({
                   <ArrowLeft size={17} />
                 </button>}
                 <div className={s.fileTitle}>
-                  <h3 title={path}>{team ? path.split("/").at(-1) : path}</h3>
-                  {team ? <small className={s.location} title={path}>
-                    {[folder?.label, ...path.split("/").slice(0,-1)].filter(Boolean).join(" / ")}
+                  <h3 title={displayPath}>{team ? displayPath.split("/").at(-1) : path}</h3>
+                  {team ? <small className={s.location} title={displayPath}>
+                    {[connected ? undefined : folder?.label, ...displayPath.split("/").slice(0,-1)].filter(Boolean).join(" / ")}
                     {!writable && " · Read only"}
                   </small> :
                   folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>
@@ -483,7 +487,7 @@ function Collection({
                 {team && current.asset && writable && <FileActions agent={session.agent}
                   folder={view.slice("knowledge/".length)} href={team.href} fixed={folder?.fixed?.includes(path)}
                   file={{path,asset:current.asset,revision:current.revision}}/>}
-                {team && <Pin kind="file" href={resourceHref(team.href(path),current.asset)} label={path.split("/").pop() ?? path} />}
+                {team && <Pin kind="file" href={resourceHref(team.href(path),current.asset)} label={displayPath.split("/").pop() ?? path} />}
                 {team && !folder?.paths && (folder?.archive ? <Downloads agent={session.agent}
                   folder={view.slice("knowledge/".length)} path={path} helpers={!!folder.archive.support}/> :
                   <IconAction label="Download original">
@@ -531,7 +535,7 @@ function Collection({
                 {current.body && <pre>{current.body}</pre>}
               </> : current.body || path !== defaultFile || team
                 ? <TextPreview name={raw ? "" : path} text={current.body} workspaceHref={team?.workspaceHref}
-                    fileHref={team ? relative => documentLink(path, relative, team.href) : undefined} />
+                    fileHref={team ? relative => documentLink(path, relative, next => view === "knowledge/team" ? team.workspaceHref("/workspace/" + next) ?? team.href(next) : team.href(next)) : undefined} />
                 : <p>{session.hint}</p>}
             </>
           ) : (
@@ -666,7 +670,7 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   const scope = team.href();
   const drop = team.move.pending;
   const dirty = (path:string) => [...edits.values()].some(e => e.agent === agent && e.view === view && e.path === path);
-  return <div className={s.tree}>
+  return <div className={s.tree} data-root={folder === "team" && !directory || undefined}>
     {!directory && writable && drop?.scope === scope &&
       <FileActions agent={agent} folder={folder} href={team.href}
         drop={{...drop,dirty,close:team.move.close}}/>}

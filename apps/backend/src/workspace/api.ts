@@ -266,7 +266,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       return {...file,...link,...await fileSources(request)(last ?? {})};
     }
     function checkDestination(path?: string | null) {
-      if (shared?.teamFiles && source === "team" && typeof path === "string" && path.split("/")[0] === "knowledge")
+      if (shared?.teamFiles && source === "team" && typeof path === "string" && ["knowledge", shared.teamFiles.connected?.folder].includes(path.split("/")[0]))
         throw new DocumentError(403);
     }
     if (params.has("upload")) {
@@ -396,6 +396,11 @@ export async function workspaceRequest(request: Request, agent: string) {
         if (asset!==null && (!("asset" in result) || result.asset!==asset)) throw new DocumentError(404);
       } catch (error) {
         if (asset!==null) throw error;
+        if (source && params.has("preview") && error instanceof DocumentError && error.status === 404) {
+          const moved = shared?.movedFolder?.(source, path);
+          if (moved?.folder === source && moved.path && moved.path !== path)
+            return json({ relocated: documentPath.parse(moved.path) });
+        }
         if (managed && params.has("preview") && error instanceof DocumentError && error.status===404 &&
             /\.(md|txt|csv|json)$/i.test(path)) {
           try {

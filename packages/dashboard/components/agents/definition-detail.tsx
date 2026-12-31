@@ -319,6 +319,8 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
   const roleHref = (actor?: AgentRole) => teamLink(team ?? "", "members", {
     agent: def.id, role: actor?.kind === "lead" ? undefined : actor?.id,
   });
+  const teamFiles = def.resources?.some(r => r.folder === "team");
+  const lesson = teamFiles && def.resources?.find(r => r.folder === "lessons_" + (role?.id ?? "coordinator"));
   const [documents, showDocuments] = useState(panel === "documents");
   const reader = sections.some(([key]) => key === panel) ? panel : "overview";
   const inspector = {
@@ -388,7 +390,7 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
         target={panel === "connections" ? target : undefined} />
       <section className={styles.access} tabIndex={-1} data-active={panel === "access" || panel === "permissions" || undefined}>
         <Access def={def} team={team} role={role} />
-        {!delegated && (def.sharedWorkspace || def.workspace) && <div className={styles.conditions}>
+        {!teamFiles && !delegated && (def.sharedWorkspace || def.workspace) && <div className={styles.conditions}>
           <button type="button" aria-expanded={documents} aria-controls={id + "documents"}
             data-active={panel === "documents" || undefined} onClick={() => showDocuments(!documents)}>
             <Folder size={14} aria-hidden /> Agent documents
@@ -401,6 +403,10 @@ function Profile({ def, role, team, defs, action, panel, target, discovery, memo
     </div>}
     {reader === "instructions" && <section className={styles.page}>
       <div className={styles.reading}><Instructions def={def} role={role} /></div>
+      {lesson && <section data-workspace="" className={styles.documents}>
+        <h3>Lessons</h3>
+        <Documents agent={def.id} folder={lesson.folder} />
+      </section>}
     </section>}
     {reader === "tools" && <Tools def={def} role={role} catalog={catalog} {...inspector} />}
     {reader === "skills" && <Skills def={def} role={role} team={team} {...inspector}

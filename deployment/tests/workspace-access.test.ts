@@ -459,19 +459,28 @@ test("one team mount serves shell, dashboard, connected sources and old bookmark
   entry.access = () => ({ ...scope, writable: true });
   entry.sharedWorkspace = provisionTeam({ ...entry, sharedWorkspace: {
     id:"shared", label:"Books", audience:scope.audience,
-    teamFiles:{ id:"books", agreements:"Use references.", allow:()=>allowed },
-    knowledge:[roleLessons("reviewer", "Reviewer", () => join(dir,"book-lesson"), () => true)],
+    teamFiles:{ id:"books", connected:{folder:"Publisher",sources:{library:""}}, agreements:"Use references.", allow:()=>allowed },
+    knowledge:[roleLessons("reviewer", "Reviewer", () => join(dir,"book-lesson"), () => true),
+      {id:"library",label:"Publisher",access:()=>allowed ? "read" : null,
+        open:async ()=>(await import("@melon/agent-runtime/document-root")).openMarkdownSnapshot(join(dir,"publisher"),{"Brief.md":"Read me"})}],
     movedFolder: (folder,path) => folder === "research" ? {folder:"team",path:path ? "Reviews/" + path : "Reviews"} : undefined,
     movedDocument: path => ({folder:"team", path:path ? "Reviews/" + path : "Reviews"}),
   }}).sharedWorkspace;
   const resolve = roleGrant("reviewer");
   const grant = (await resolve(child))!;
   const root = grant.teamRoot!;
+  const { connectedFolder } = await import("../../apps/backend/src/workspace/tools");
   const run = (command:string) => withDocuments(root, () => shell.exec(command),
-    mounted(grant.knowledge).filter(s=>s.root!==root),true,undefined,true);
+    mounted(grant.knowledge).filter(s=>s.root!==root),true,undefined,true,connectedFolder(grant));
   assert.match((await lessonContext(resolve,child))!, /Use references/);
   assert.equal((await run("mkdir Reviews && echo verified > Reviews/a.md")).exitCode,0);
-  assert.equal((await run("cat knowledge/lessons_reviewer/lessons.md")).exitCode,0);
+  assert.equal((await run("cat /agent/lessons_reviewer/lessons.md")).exitCode,0);
+  assert.doesNotMatch((await run("ls")).stdout,/knowledge|lessons/);
+  assert.match((await lessonContext(resolve,child))!,/\/workspace\/Publisher\//);
+  assert.equal((await request("view=knowledge/team",{path:"Publisher/Brief.md",body:"x",parent:null})).status,403);
+  assert.equal((await run("cat Publisher/Brief.md")).stdout,"Read me");
+  await assert.rejects(run("echo no > Publisher/Brief.md"),/EROFS/);
+  assert.equal((await (await request("view=knowledge/library&file=Brief.md")).json()).body,"Read me");
   assert.notEqual((await run("cat knowledge/team/Reviews/a.md")).exitCode,0);
   assert.equal((await (await request("view=knowledge/team&file=Reviews/a.md")).json()).body,"verified\n");
   assert.equal((await request("view=shared&file=Reviews/a.md")).status,403);

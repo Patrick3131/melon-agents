@@ -26,6 +26,7 @@ export type KnowledgeSource = {
   recover?(read:(id:string)=>Promise<import("eve/events").SessionView | undefined>): Promise<void>;
   /** Include this source as optional support material in exports from the named folder. */
   archiveSupportFor?: string;
+  workspacePath?: string;
   explorer?: WorkspaceResource["explorer"];
   collection?: WorkspaceResource["collection"];
   /** Single role note. Sandbox reads only, updates use the document revision. */
@@ -43,7 +44,7 @@ type KnowledgeStorage =
   | { kind: "local"; root: string; fixed?: string[] }
   /** Authorize at open. Load a single named file only when explicitly requested. */
   | { kind: "on-demand"; paths: readonly string[]; scope: string; read(path: string): Promise<string> }
-  | { kind: "snapshot"; root: string; revision: string; syncedAt: string; stale?: boolean };
+  | { kind: "snapshot"; paths?: string[]; root: string; revision: string; syncedAt: string; stale?: boolean };
 
 export type ResolveConversation = (agent: string, session: string) =>
   Promise<{ conversationId: string; readOnly?: boolean } | undefined>;
@@ -70,6 +71,7 @@ export function workspaceFolders(entry: Installation, mode: "local" | "private" 
     if (grant !== "read" && grant !== "write") return [];
     return [{
       id: "folder-" + source.id, folder: source.id, name: source.label,
+      ...(source.workspacePath && { workspacePath: source.workspacePath }),
       ...(source.explorer && { explorer: source.explorer }),
       ...(source.document && { singleFile: source.document.file }),
       audience: source.audience ?? entry.sharedWorkspace!.label,

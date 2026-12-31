@@ -235,7 +235,7 @@ export function coordination(root: string) {
     id: "coordination",
     label: filename,
     audience: "Local operator",
-    document: { file: filename, maxLength: 1024 * 1024, inExplorer: true },
+    document: { file: filename, maxLength: 1024 * 1024 },
     collection: { id: "shared-files", name: "Shared files", shared: true },
     access: (caller) => (caller.kind === "dashboard" && caller.mode === "local" ? "read" : null),
     async recover(read) {

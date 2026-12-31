@@ -390,6 +390,8 @@
   .layout[data-team=true] .fileHeader small { margin-inline-end: auto; }
 }
 .tree { margin-left: 12px; padding-left: 3px; border-left: 1px solid var(--border); min-width: 0; }
+.tree[data-root] { margin-left: 0; padding-left: 0; border-left: none; }
+.tree[data-root] > .actions { opacity: 1 !important; pointer-events: auto !important; top: -8px; }
 .subdirectory { position: relative; min-width: 0; }
 .subdirectory > button { width: 100%; }
 .subdirectory > button[aria-expanded=true] svg:first-child { transform: rotate(90deg); }

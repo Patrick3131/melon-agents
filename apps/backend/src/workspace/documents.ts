@@ -17,6 +17,7 @@ import { storage } from "../config";
 export type DocumentGrant = {
   team?: string;
   teamRoot?: string | null;
+  connected?: string;
   actor?: string;
   database?: string;
   binding?: string;
