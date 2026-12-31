@@ -1,6 +1,6 @@
 {
   "name": "@melon/host",
-  "version": "0.1.66",
+  "version": "0.1.67",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Melon Agents dashboard and Eve backend for a local agent installation",
@@ -26,7 +26,7 @@
     "pg": "8.23.1",
     "zod": "4.6.7",
     "@types/pg": "^8.23.1",
-    "@melon/dashboard": "0.1.80",
+    "@melon/dashboard": "0.1.81",
     "@tailwindcss/postcss": "^4.3.5",
     "geist": "^1.10.0",
     "next": "16.5.1",

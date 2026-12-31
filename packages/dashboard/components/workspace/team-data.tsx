@@ -143,6 +143,13 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+  function importDestination(entry: typeof resources[number]) {
+    const scope = members.find(member => member.id === entry.agent)?.databaseScope;
+    const store = stores[owners.findIndex(member => member.databaseScope === scope)];
+    if (!scope || !entry.resource.folder || !store?.data || store.isError) return;
+    return { team, agent:entry.agent, folder:entry.resource.folder,
+      databases:store.data.databases, deleted:store.data.deleted ?? [] };
+  }
   const folderProps = (entry: typeof resources[number]) => ({
     workspaceHref: (value: string) => workspaceFileHref(team, members, entry.agent, value),
     movedHref: (target: { view: string; file: string }) => teamLink(team, "files", { agent: entry.agent, ...target }),
@@ -285,7 +292,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       </header>}
       {resource.folder ?
         <div className={s.files} data-workspace="">
-          <TeamFolder agent={active.agent} folder={resource.folder} team={folderProps(active)} />
+          <TeamFolder agent={active.agent} folder={resource.folder} team={{...folderProps(active), destination:importDestination(active)}} />
         </div> :
         <ChatResults key={href} agent={active.agent} resource={resource} href={href} team={{ name: team, members }}
           target={record} draft={draft} />}

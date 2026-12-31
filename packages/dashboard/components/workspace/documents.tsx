@@ -2,6 +2,9 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import type { Destination } from "./table-import";
+const TableImport = dynamic(() => import("./table-import"));
 import { useRouter } from "next/navigation";
 import {
   ChevronRight, Folder, FolderOpen, LoaderCircle, FileText,
@@ -77,6 +80,7 @@ function request<T>(
   });
 }
 type TeamFolderView = {
+  destination?: Destination;
   workspaceHref: (value: string) => string | undefined;
   movedHref: (target: { view: string; file: string }) => string;
   selected: boolean;
@@ -460,6 +464,12 @@ function Collection({
                   </IconAction>
                 )}
               </div>
+              {team?.destination && !current.preview && /\.(csv|json)$/i.test(path) &&
+                <TableImport key={JSON.stringify([path,current.revision])} target={team.destination}
+                  path={path} text={current.body} verify={async () => {
+                    const latest = await request<Doc>(session, { view, file:path, preview:"1" });
+                    return latest.revision === current.revision;
+                  }} />}
               {current.preview ? <>
                 <p role="status">{current.bytes?.toLocaleString()} bytes · {current.preview === "binary"
                   ? "Download the original to open this file." : "Showing the first 64 KB. Download the original for the full file."}</p>

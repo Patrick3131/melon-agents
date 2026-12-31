@@ -15,3 +15,14 @@
 .json summary { cursor:pointer; }
 .json details > div { margin-left:6px; border-left:1px solid var(--border); padding-left:14px; }
 .json strong { color:var(--muted); }
+.transfer { font-size:13px; margin-bottom:12px; overflow-wrap:anywhere; }
+.transfer fieldset { border:1px solid var(--border); border-radius:var(--control-radius); padding:12px; min-width:0; }
+.transfer legend { font-weight:600; padding:0 4px; }
+.transfer fieldset > div { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.transfer label { display:grid; gap:4px; min-width:0; max-width:100%; }
+.transfer :is(input,select) { max-width:min(100%,260px); min-width:0; }
+.transfer small { color:var(--muted); font-size:12px; }
+.types { max-height:130px; overflow:auto; }
+.types span { padding:3px 6px; background:var(--soft); border-radius:4px; }
+.transfer [role=alert] { margin-bottom:8px; font-weight:550; }
+.transfer fieldset button:first-of-type:enabled { color:var(--card); background:var(--ink); margin-right:6px; }
