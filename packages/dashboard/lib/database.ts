@@ -62,7 +62,7 @@ export function rowChange(relation: Relation, columns: string[], original: DataP
     " WHERE " + keys.map(k => identifier(k.name) + "=?").join(" AND "), params };
 }
 
-export async function exportRows(agent: string, name: string, request: object, format: "csv" | "json", table: string) {
+export async function exportRows(agent: string, name: string, request: object, format: "csv" | "json" | "xlsx", table: string) {
   const response = await fetch("/api/" + endpoint(agent) + attached(name) + "&download=" + encodeURIComponent(databaseName(name)), {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...request, format }),
   });

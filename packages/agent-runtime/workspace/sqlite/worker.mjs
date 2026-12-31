@@ -72,7 +72,7 @@ function queryPage(db, input) {
   return { columns, rows, ...(more && { next: input.offset + rows.length }) };
 }
 
-function exportRows(db, input) {
+function exportRows(db, input, workbook) {
   const q = statement(db, input);
   const names = q.columns().map(c => c.name);
   if (!names.length || new Set(names).size !== names.length) throw Error("Use unique result column names");
@@ -96,6 +96,7 @@ function exportRows(db, input) {
     }).join(",") + "\r\n";
   }
   try {
+    if (workbook) return workbook(fd,names,q.iterate(...input.params),scalar);
     const json = input.format === "json";
     append(json ? "[" : csv(names));
     for (const raw of q.iterate(...input.params)) {
@@ -134,7 +135,7 @@ function project(file, { source, fields }) {
   } finally { input.close(); }
 }
 
-function run({ file, request }) {
+function run({ file, request }, workbook) {
   if (request.action === "project") return project(file, request);
   const write = request.action === "write" || request.action === "create";
   const db = new DatabaseSync(file, {
@@ -157,16 +158,17 @@ function run({ file, request }) {
     }
     db.exec("PRAGMA query_only=ON");
     if (request.action === "validate") check(db);
-    if (request.action === "export") { db.setAuthorizer(authorize(false)); return exportRows(db, request); }
+    if (request.action === "export") { db.setAuthorizer(authorize(false)); return exportRows(db, request, workbook); }
     if (request.action !== "query") return { objects: schema(db) };
     db.setAuthorizer(authorize(false));
     return queryPage(db, request);
   } finally { db.close(); }
 }
 
-process.once("message", job => {
+process.once("message", async job => {
   try {
-    const result = run(job);
+    const excel = job.request.action === "export" && job.request.format === "xlsx";
+    const result = run(job, excel ? (await import("./workbook.mjs")).workbook : undefined);
     if (Buffer.byteLength(JSON.stringify(result)) > 2 * 1024 * 1024) throw Error("Response exceeds limit");
     process.send({ result });
   } catch (error) {

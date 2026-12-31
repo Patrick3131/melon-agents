@@ -30,7 +30,7 @@ export const databaseInput = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("restore"), name, revision: revision.nullable(), snapshot: revision }),
 ]);
 export type DatabaseRequest = z.infer<typeof databaseInput>;
-const selection = z.strictObject({ ...statement, format: z.enum(["csv","json"]), revision });
+const selection = z.strictObject({ ...statement, format: z.enum(["csv","json","xlsx"]), revision });
 export type Projection = { source: string; fields: Record<string, readonly string[]> };
 type Request = DatabaseRequest | { action: "validate" } | ({ action: "project" } & Projection) |
   (z.infer<typeof selection> & { action: "export"; destination: string });

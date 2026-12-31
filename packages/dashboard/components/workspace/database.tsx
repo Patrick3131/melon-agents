@@ -178,7 +178,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
   });
   const columns = useId();
   const formats = useId();
-  const download = useMutation({ mutationFn: (format: "csv" | "json") => exportRows(agent, name, {
+  const download = useMutation({ mutationFn: (format: "csv" | "json" | "xlsx") => exportRows(agent, name, {
     sql: statement.sql, params: statement.params, revision,
   }, format, relation.name) });
   const page = query.data;
@@ -232,6 +232,9 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
         </button>
         <button type="button" popoverTarget={formats} popoverTargetAction="hide" onClick={() => download.mutate("json")}>
           <FileJson size={15} aria-hidden />JSON
+        </button>
+        <button type="button" popoverTarget={formats} popoverTargetAction="hide" onClick={() => download.mutate("xlsx")}>
+          <FileSpreadsheet size={15} aria-hidden />Excel
         </button>
       </div>
       {download.isError && <p role="alert">{download.error.message}</p>}

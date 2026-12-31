@@ -2,7 +2,7 @@
   "name": "@melon/agent-runtime",
   "license": "Apache-2.0",
   "description": "Shared Eve execution, tools, sessions, scheduling and Slack integration",
-  "version": "0.1.47",
+  "version": "0.1.48",
   "private": true,
   "type": "module",
   "exports": {
@@ -54,6 +54,7 @@
     "cron-parser": "^5.10.7",
     "eve": "1.30.0",
     "eventsource-parser": "3.1.1",
+    "fflate": "0.8.4",
     "just-bash": "3.6.4",
     "modern-tar": "0.7.7",
     "zod": "4.6.7"

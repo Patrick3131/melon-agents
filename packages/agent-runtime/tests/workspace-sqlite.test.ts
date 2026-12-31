@@ -203,3 +203,23 @@ test("renaming a field preserves data and linked views, with a recoverable origi
   assert.deepEqual(restored.columns, ["name"]);
   assert.deepEqual(restored.rows, result.rows);
 });
+
+test("Excel exports full filtered results with literal strings and no executable formulas", async t => {
+  const { db, dir, revision } = await fixture(t);
+  const { buffer } = await import("node:stream/consumers");
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const query = { revision, format:"xlsx", params:["=1+1"],
+    sql:"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<800) " +
+      "SELECT i, ? AS literal, NULL AS missing, 'Grün <&>' AS place, 9007199254740993 AS id FROM n WHERE i>100 ORDER BY i DESC" };
+  const output = await db.download("ads",query);
+  assert.equal(output.filename,"ads.xlsx");
+  const archive = unzipSync(await buffer(output.stream));
+  const xml = strFromU8(archive["xl/worksheets/sheet1.xml"]);
+  assert.equal(xml.match(/<row /g)?.length,701);
+  assert.match(xml,/<c r="A2"><v>800<\/v>/);
+  assert.match(xml,/<c r="A701"><v>101<\/v>/);
+  assert.ok(xml.includes("Grün &lt;&amp;&gt;") && xml.includes("=1+1") && !xml.includes("<f>"));
+  assert.ok(xml.includes('r="E2" t="inlineStr"') && xml.includes("9007199254740993") && !xml.includes('r="C2"'));
+  await assert.rejects(db.download("ads",{ ...query,sql:"SELECT ? AS long",params:["x".repeat(32768)] }),/character limit/);
+  assert.deepEqual((await readdir(dir)).filter(f => f.endsWith(".export")),[]);
+});
