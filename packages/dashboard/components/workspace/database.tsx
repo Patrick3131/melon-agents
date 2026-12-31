@@ -239,15 +239,15 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
     {record && <form className={s.record} onSubmit={event => { event.preventDefault(); mutation.mutate(undefined); }}>
       <header><strong>{record.row ? "Record" : "New row"}</strong>
         <button type="button" onClick={() => select(undefined)}>Close</button></header>
-      {record.row && !canEdit && <p>{!writable ? "Read-only view" : "Read only · No primary key"}</p>}
-      {record.row && source.tables?.find(t => t.name === relation.name)?.links?.map(link => {
+      {record.row && !canEdit && !name.startsWith("@") && <p>{!writable ? "Read-only view" : "Read only · No primary key"}</p>}
+      <div className={s.references}>{record.row && source.tables?.find(t => t.name === relation.name)?.links?.map(link => {
         const value = record.row?.[record.columns.indexOf(link.from)];
         if (typeof value !== "string" && typeof value !== "number") return null;
         return <Link className={s.reference} key={link.table} prefetch={false}
           href={databaseLink(source.team, agent, name, link.table, {field:link.to, value:String(value)})}>
           {source.tables?.find(t => t.name === link.table)?.label ?? link.table}
         </Link>;
-      })}
+      })}</div>
       {record.columns.map((column,i) => {
         const c = relation.columns.find(col => col.name === column);
         const initial = record.row?.[i];

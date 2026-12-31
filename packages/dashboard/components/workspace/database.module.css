@@ -135,3 +135,6 @@
   .database nav .all { min-width:32px; justify-content:center; }
   .database nav a { padding-inline:5px; }
 }
+
+.references { display:flex; flex-wrap:wrap; gap:6px 16px; }
+.references:empty { display:none; }
