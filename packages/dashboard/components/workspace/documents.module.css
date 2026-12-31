@@ -407,7 +407,7 @@
   display: flex; position: absolute; right: 0; top: 0;
   background: var(--card); border-radius: var(--control-radius);
 }
-.tree .actions :is(button, a) {
+.tree .actions > :is(button, a) {
   display: inline-flex; min-width: 32px; justify-content: center; align-items: center;
   color: var(--muted); padding: 0;
 }
@@ -423,7 +423,7 @@
 @media (prefers-reduced-motion: reduce) { .pending { animation: none; } }
 @media (pointer: coarse) {
   div:has(> .tree > .actions) > button { padding-right: 88px; }
-  .tree .actions :is(a, button), .tree .folder :is(button, a), .fileHeader button,
+  .tree .actions > :is(a, button), .tree .folder :is(button, a), .fileHeader button,
   .layout[data-team=true] .bar button { min-width: 44px; min-height: 44px; align-items: center; }
   .layout[data-team=true] :is(input, textarea) { font-size: 16px; }
 }
