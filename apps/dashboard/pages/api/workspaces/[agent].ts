@@ -1,4 +1,4 @@
-import { pipeline } from "node:stream/promises";
+import { once } from "node:events";
 import { Readable } from "node:stream";
 import { privateWorkbench } from "../../../config";
 import { operatorAccess } from "../../../operator";
@@ -53,12 +53,22 @@ export default async function workspace(
       res.setHeader("X-Content-Type-Options", "nosniff");
       const size = response.headers.get("content-length");
       if (size) res.setHeader("Content-Length", size);
-      await pipeline(Readable.fromWeb(response.body as import("node:stream/web").ReadableStream), res);
+      // Next already tracks the response lifecycle. Wait for backpressure only
+      // when needed and abort both the fetch and any blocked write on disconnect.
+      for await (const chunk of Readable.fromWeb(response.body as import("node:stream/web").ReadableStream)) {
+        if (!res.write(chunk)) await once(res, "drain", { signal: controller.signal });
+      }
+      res.end();
       return;
     }
     res.status(response.status).json(await response.json());
   } catch {
-    if (!res.destroyed && !res.headersSent) res.status(503).json({ error: "Workspace unavailable" });
+    if (res.destroyed) return;
+    if (res.headersSent) return res.destroy();
+    res.removeHeader("Content-Disposition");
+    res.removeHeader("Content-Length");
+    res.removeHeader("Content-Type");
+    res.status(503).json({ error: "Workspace unavailable" });
   } finally {
     res.off("close", cancel);
   }

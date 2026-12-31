@@ -3,7 +3,7 @@ import { DatabaseError } from "@melon/agent-runtime/workspace-sqlite";
 import { databaseScope, workspaceDatabases } from "./databases";
 import { searchWorkspace } from "./search";
 import { explorerInstallation } from "./explorer";
-import { workspaceResources } from "@melon/agent-runtime/host";
+import { workspaceFolders, workspaceResources } from "@melon/agent-runtime/host";
 import { collections, readProjection } from "./knowledge";
 import { createHash } from "node:crypto";
 import { workspaceGuides } from "./guides";
@@ -236,7 +236,20 @@ export async function workspaceRequest(request: Request, agent: string) {
           throw error;
         }
       }
-      result = params.has("preview") ? await previewFile(store,path) : await store.read(path);
+      try {
+        result = params.has("preview") ? await previewFile(store,path) : await store.read(path);
+      } catch (error) {
+        // Old bookmarks may outlive an offline migration. The destination goes
+        // through a normal, independently authorized read under its own cache key.
+        if (!(error instanceof DocumentError && error.status === 404) || mode !== "local" ||
+            !params.has("preview") || source !== "working_documents" || !entry) throw error;
+        const moved = shared?.movedDocument?.(path);
+        if (!moved || moved.folder === source || !documentPath.safeParse(moved.path).success) throw error;
+        const targets = workspaceFolders(entry, mode).filter(resource => resource.folder === moved.folder &&
+          (!resource.singleFile || resource.singleFile === moved.path));
+        if (targets.length !== 1) throw error;
+        result = { moved: { view: targets[0]!.id, file: moved.path } };
+      }
     } else {
       let usage: { count: number; bytes: number } | undefined;
       if (restricted && grant.writable) await store.initialize({[restricted.file]: ""});

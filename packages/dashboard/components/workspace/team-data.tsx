@@ -142,6 +142,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     return () => media.removeEventListener("change", update);
   }, []);
   const folderProps = (entry: typeof resources[number]) => ({
+    movedHref: (target: { view: string; file: string }) => teamLink(team, "files", { agent: entry.agent, ...target }),
     selected: current === link(entry),
     file,
     creating: creating && file === undefined,

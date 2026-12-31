@@ -152,6 +152,8 @@ export type Installation = {
     participantText?(text: string): string | undefined;
   };
   sharedWorkspace?: {
+    /** Optional navigation hint for a missing working document. Never used for writes. */
+    movedDocument?(path: string): { folder: string; path: string } | undefined;
     /** Shared installations may explicitly use one team database namespace. */
     databaseScope?: string | false;
     /** Operator-visible, read-only application data. Never mount the live database. */

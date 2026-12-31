@@ -378,6 +378,7 @@ test("the dashboard and Eve resolve the same authorized sources, without exposin
       access: session => session.id === id ? grant : null,
       sharedWorkspace: {
         id: "shared", audience: grant.audience, label: "Fixture",
+        movedDocument: path => path.startsWith("research/") ? { folder: "library", path: "project.md" } : undefined,
         knowledge: [{
           id: "library", label: "Library",
           access: caller => id === "hidden" || (caller.kind === "agent" && !!caller.session.parent)
@@ -411,6 +412,12 @@ test("the dashboard and Eve resolve the same authorized sources, without exposin
   const branch = await (await request("editor", alias + "&directory=research/2027/01/advertisers")).json();
   assert.deepEqual(branch.files, [{ path: oldPath, directory: false }]);
   assert.equal((await (await request("editor", alias + "&file=" + oldPath)).json()).body, file.body);
+  const moved = alias + "&file=research/moved.md";
+  assert.deepEqual(await (await request("editor", moved + "&preview=1")).json(),
+    { moved: { view: "folder-library", file: "project.md" } });
+  assert.equal((await request("hidden", moved + "&preview=1")).status, 404);
+  assert.equal((await request("editor", moved + "&download=1")).status, 404);
+  assert.equal((await request("editor", moved)).status, 404);
   const original = await request("editor", alias + "&file=" + oldPath + "&download=1");
   assert.match(original.headers.get("content-disposition") ?? "", /^attachment;/);
   assert.equal(await original.text(), file.body);

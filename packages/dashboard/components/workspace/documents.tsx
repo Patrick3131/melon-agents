@@ -77,6 +77,7 @@ function request<T>(
   });
 }
 type TeamFolderView = {
+  movedHref: (target: { view: string; file: string }) => string;
   selected: boolean;
   file?: string;
   creating: boolean;
@@ -630,6 +631,7 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
 }
 
 function Reader({ agent, folder, team }: FolderProps) {
+  const router = useRouter();
   const client = useQueryClient();
   const access = useQuery({
     queryKey: ["folder", agent, folder],
@@ -663,13 +665,20 @@ function Reader({ agent, folder, team }: FolderProps) {
     queryKey: fileKey(file),
     enabled: !!file && !!view && !view.unavailable && !denied(pages.error),
     ...(view?.paths && { gcTime: 0, staleTime: 0, refetchOnMount: "always" as const, refetchOnWindowFocus: false }),
-    queryFn: ({ signal }) => request<Doc>({ agent }, { view: view!.id, file: file!, preview:"1" }, undefined, signal),
+    queryFn: ({ signal }) => request<Doc | { moved: { view: string; file: string } }>({ agent }, { view: view!.id, file: file!, preview:"1" }, undefined, signal),
     retry: false,
   });
   const revoked = denied(access.error) || denied(pages.error) || denied(document.error);
   useEffect(() => {
     if (revoked) revoke();
   }, [revoked, revoke]);
+
+  const moved = document.data && "moved" in document.data ? document.data.moved : undefined;
+  const destination = moved && session && view && !view.unavailable && !revoked && !document.error &&
+    !document.isFetching && team.selected && !team.creating ? team.movedHref(moved) : undefined;
+  useEffect(() => {
+    if (destination) router.replace(destination, { scroll: false });
+  }, [destination, router]);
 
   if (access.isPending) return <p role="status">Opening folder…</p>;
   if (!session || !view || view.unavailable || revoked)
@@ -688,6 +697,7 @@ function Reader({ agent, folder, team }: FolderProps) {
         !files ? "Reading folder…" : pages.data?.pages[0]?.files.length ? "Select a file" : "No files yet."}</p> :
       file && document.isPending ? <p role="status">Opening file…</p> :
       file && document.error ? <p role="alert">File unavailable. <button onClick={() => void document.refetch()}>Retry</button></p> :
+      document.data && "moved" in document.data ? <p role="status">Opening moved file…</p> :
       <Collection key={JSON.stringify([session.viewer, agent, folder, file, team.creating])} session={session}
         view={view.id} folders={[view]} refreshSources={refresh}
         team={{ ...team, file, document: view.paths && document.isFetching ? undefined : document.data,
