@@ -63,7 +63,10 @@ export function assignmentStore(root:string) {
           scope=excluded.scope, work=excluded.work, messageId=excluded.messageId, isolated=excluded.isolated`);
       for (const row of rows) {
         const id = digest(JSON.stringify([ticket,branch,row.callId]));
-        old.delete(id);
+        // A final Eve projection can contain results whose individual hooks
+        // were missed. Apply those results and retire them in one transaction.
+        if (options.ended) old.add(id);
+        else old.delete(id);
         const ended = row.status==="working" || row.status==="waiting" ? null : row.endedAt ?? at;
         save.run(id,ticket,branch,digest(ticket+row.scope).slice(0,10),row.actor,row.parent ?? options.lead ?? null,
           row.responsibility,row.status,row.startedAt ?? at,ended ?? at,ended,row.scope,+!!row.isolated,row.callId,row.messageId ?? null);

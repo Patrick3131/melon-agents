@@ -358,3 +358,21 @@ test("history survives restart, late hooks and 40 concurrent specialists without
   assert.equal(count("history"),41);
   assert.equal(db.prepare("SELECT count(*) AS n FROM history WHERE status='cancelled'").get()?.n,1);
 });
+
+test("repair a missed settlement from a final Eve view without reopening the assignment",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"assignment-recover-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const calls = [{callId:"id",kind:"agent",name:"expert",state:"running"}];
+  const view=()=>projectAssignments(calls as unknown as Parameters<typeof projectAssignments>[0],{});
+  await coordination(dir).publish("ticket",view(),{position:1});
+  calls[0].state="completed";
+  const restarted=coordination(dir);
+  await restarted.publish("ticket",view(),{position:5,ended:"unknown"});
+  calls[0].state="running";
+  await restarted.publish("ticket",view(),{position:2});
+  const db=new DatabaseSync(restarted.activity.source(),{readOnly:true});
+  try {
+    assert.equal(db.prepare("SELECT count(*) AS n FROM active").get()?.n,0);
+    assert.deepEqual(db.prepare("SELECT status FROM history").all().map(row=>row.status),["completed"]);
+  } finally { db.close(); }
+});
