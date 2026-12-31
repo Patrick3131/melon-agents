@@ -12,7 +12,7 @@ import { DatabaseView, databaseLink } from "./database";
 import { endpoint } from "../../lib/database";
 import { api } from "../../lib/api";
 import { revealFolder, tableGroups } from "../../lib/collections";
-import { teamLink, teamMarkdown } from "../../lib/teams";
+import { teamLink, teamMarkdown, workspaceFileHref } from "../../lib/teams";
 import { explorerLayout, workspaceSelection, type WorkspaceScope } from "./workspace-selection";
 import { ChatResults } from "../chat/chat-results";
 import { Markdown } from "../markdown";
@@ -142,6 +142,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     return () => media.removeEventListener("change", update);
   }, []);
   const folderProps = (entry: typeof resources[number]) => ({
+    workspaceHref: (value: string) => workspaceFileHref(team, members, entry.agent, value),
     movedHref: (target: { view: string; file: string }) => teamLink(team, "files", { agent: entry.agent, ...target }),
     selected: current === link(entry),
     file,

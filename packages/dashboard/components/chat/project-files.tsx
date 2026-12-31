@@ -11,9 +11,9 @@ const DataPreview = dynamic(() => import("../workspace/data-preview"));
 type FileEntry = { name: string; href: string };
 type Revision = { revision: string; files: FileEntry[] };
 
-export function TextPreview({name,text,fileHref}:{name:string;text:string;fileHref?:(path:string)=>string|undefined}) {
+export function TextPreview({name,text,fileHref,workspaceHref}:{name:string;text:string;workspaceHref?:(path:string)=>string|undefined;fileHref?:(path:string)=>string|undefined}) {
   if (/\.(csv|json)$/i.test(name)) return <DataPreview key={name} name={name} text={text}/>;
-  return /\.md$/i.test(name) ? <Markdown text={text} fileHref={fileHref}/> : <pre>{text}</pre>;
+  return /\.md$/i.test(name) ? <Markdown text={text} fileHref={fileHref} workspaceHref={workspaceHref}/> : <pre>{text}</pre>;
 }
 
 function FilePreview({ file, back }: { file: FileEntry; back: () => void }) {

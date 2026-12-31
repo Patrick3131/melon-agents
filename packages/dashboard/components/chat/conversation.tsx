@@ -9,7 +9,7 @@ import { refreshHistory } from "../runs/use-activity-page";
 import { refreshAfterWork, useTranscript, type Transcript } from "./chat-queries";
 import { useConversationEvents } from "./use-conversation-events";
 import { ToolRow } from "../../compact/tool-activity";
-import { Markdown } from "../markdown";
+import { linkedText, Markdown } from "../markdown";
 import { ChannelActivity, UsageHint } from "./activity-inspector";
 import type { Definition, InspectedConversation } from "@melon/agent-contract";
 import {
@@ -28,7 +28,7 @@ import { scheduleExample } from "../../lib/schedules";
 import { ScheduleChat } from "./schedule-chat";
 import { chatTitle } from "../../lib/chat-navigation";
 import { agentLabels, canChat, chatDraft } from "../../lib/directory";
-import { scopedPath, teamLink } from "../../lib/teams";
+import { scopedPath, teamLink, workspaceFileHref } from "../../lib/teams";
 import { useLinkedRecord } from "./result-item";
 import { ChatSurface } from "./chat";
 import { ChatComposer } from "./chat-composer";
@@ -122,6 +122,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
   const params = useSearchParams();
   const draft = !id && params ? chatDraft(agent, params) : undefined;
   const client = useQueryClient();
+  const workspaceHref = (path: string) => workspaceFileHref(team ?? "", [agent], agent.id, path);
   const inspection = Array.isArray(data) ? undefined : data;
   const turns = Array.isArray(data) ? data : [];
   const last = turns.at(-1);
@@ -281,14 +282,14 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
           if (tool) {
             const failed = tool.state === "failed" || tool.state === "rejected" || tool.state === "blocked";
             return failed && tool.serviceId && agent.hasProviderTools && !inspection.scheduled
-              ? <div key={i}><ToolRow tool={tool} />
+              ? <div key={i}><ToolRow tool={tool} summary={tool.summary && linkedText(tool.summary, workspaceHref)} />
                   <Link prefetch={false} className="result-link"
                     href={(team ? teamLink(team, "members", { agent: agent.id }) : "/agents/" + encodeURIComponent(agent.id)) +
                       "#connections/" + encodeURIComponent(tool.serviceId)}>
                     Check {agent.name}’s dashboard connection
                   </Link>
                 </div>
-              : <ToolRow key={i} tool={tool} />;
+              : <ToolRow key={i} tool={tool} summary={tool.summary && linkedText(tool.summary, workspaceHref)} />;
           }
           const user = author !== "agent";
           return (
@@ -301,9 +302,9 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
                 {author === "operator" ? "Dashboard operator" : user ? source + " participant" : agent.name}
               </div>
               {user ? (
-                <p className="chat-user-text">{text}</p>
+                <p className="chat-user-text">{linkedText(text, workspaceHref)}</p>
               ) : (
-                <Markdown text={text} />
+                <Markdown text={text} workspaceHref={workspaceHref} />
               )}
             </article>
           );

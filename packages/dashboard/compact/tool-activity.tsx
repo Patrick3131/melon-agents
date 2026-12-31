@@ -8,7 +8,7 @@ export type ToolActivity = {
   summary?: string;
 };
 
-export function ToolRow({ tool }: { tool: ToolActivity }) {
+export function ToolRow({ tool, summary }: { tool: ToolActivity; summary?: React.ReactNode }) {
   const done = tool.state === "completed";
   const failed = ["failed", "cancelled", "rejected"].includes(tool.state);
   const waiting = ["blocked", "approval"].includes(tool.state);
@@ -18,7 +18,7 @@ export function ToolRow({ tool }: { tool: ToolActivity }) {
     <div className={s.tool} data-state={failed ? "failed" : done ? "done" : "active"}>
       <Icon aria-hidden size={15} />
       <span>{tool.label}</span>
-      <span>{done && tool.summary ? tool.summary : status}</span>
+      <span>{done && tool.summary ? summary ?? tool.summary : status}</span>
     </div>
   );
 }

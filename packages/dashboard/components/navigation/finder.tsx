@@ -50,7 +50,7 @@ function suggestions(items: Destination[], query: string, team: string, mode: Fi
 function useWorkSearch(members: Definition[], team: string, input: string) {
   const [delayed, setDelayed] = useState("");
   useEffect(() => {
-    const t = setTimeout(()=>setDelayed(input),260);
+    const t = setTimeout(()=>setDelayed(input),180);
     return ()=>clearTimeout(t);
   },[input]);
   const enabled = delayed.length >= 2 && input === delayed;

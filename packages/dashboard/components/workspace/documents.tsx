@@ -77,6 +77,7 @@ function request<T>(
   });
 }
 type TeamFolderView = {
+  workspaceHref: (value: string) => string | undefined;
   movedHref: (target: { view: string; file: string }) => string;
   selected: boolean;
   file?: string;
@@ -464,7 +465,7 @@ function Collection({
                   ? "Download the original to open this file." : "Showing the first 64 KB. Download the original for the full file."}</p>
                 {current.body && <pre>{current.body}</pre>}
               </> : current.body || path !== defaultFile || team
-                ? <TextPreview name={raw ? "" : path} text={current.body}
+                ? <TextPreview name={raw ? "" : path} text={current.body} workspaceHref={team?.workspaceHref}
                     fileHref={team ? relative => documentLink(path, relative, team.href) : undefined} />
                 : <p>{session.hint}</p>}
             </>

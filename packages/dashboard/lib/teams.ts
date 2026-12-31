@@ -54,13 +54,35 @@ export function teamMarkdown(name: string, agents: Definition[]) {
   return renderTeam(name, members, teamResources(members).map(({ resource }) => resource));
 }
 
+// Recognize explicit workspace references only. Keep punctuation outside the link
+// and never treat part of an external URL as an agent document.
+export function workspaceReferences(text: string, resolve: (value: string) => string | undefined) {
+  const pattern = /(?<![^\s("'\x60])(?:\/workspace\/)?(?:documents|knowledge\/[a-z0-9_-]+)\/[\p{L}\p{M}\p{N}_.~%+\/-]*[\p{L}\p{N}_~-](?=$|[\s'",;:!?)\x60]|\.(?:\s|$))/gu;
+  const parts: (string | { href: string; label: string })[] = [];
+  let start = 0;
+  for (const match of text.matchAll(pattern)) {
+    const href = resolve(match[0]);
+    if (!href) continue;
+    parts.push(text.slice(start, match.index), { href, label: match[0] });
+    start = match.index + match[0].length;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
 // Resolve a legacy workspace reference only within the original contributor's
 // catalog. Sharing a finding does not make its canonical reader the file owner.
 export function workspaceFileHref(team: string, members: Definition[], agent: string | undefined, value: string) {
   const owner = members.find(member => member.id === agent);
   const match = /^(?:\/workspace\/)?(documents|knowledge\/([a-z0-9_-]+))\/(.+)$/.exec(value);
   if (!owner || !match) return;
-  const [, , source, file] = match;
+  const [, , source, raw] = match;
+  let file: string;
+  try {
+    if (/%(?:2f|5c)/i.test(raw)) return;
+    file = decodeURIComponent(raw);
+  } catch { return; }
+  if (/[\x00-\x1f]/.test(file)) return;
   if (file.split("/").some(part => !part || part === "." || part === ".." || part.includes("\\"))) return;
   const resource = owner.resources?.find(r => r.folder === (source ?? "working_documents"));
   if (!resource || (resource.singleFile && resource.singleFile !== file)) return;

@@ -1,4 +1,4 @@
-import { workspaceFileHref } from "../lib/teams";
+import { workspaceFileHref, workspaceReferences } from "../lib/teams";
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
@@ -153,4 +153,19 @@ test("one table entry retains separate report links and only groups registered v
   assert.equal(selectedResource(members, false, "lead", "funnel")?.resource, funnel);
   assert.equal(selectedResource(members, false, "peer", "funnel"), undefined);
   assert.equal(tableGroups([agent("solo", campaign)])[0].name, campaign.label);
+});
+
+test("chat references retain their owner, surrounding punctuation and source grants", () => {
+  const members = [agent("research", { ...view, id: "folder-working_documents", folder: "working_documents" },
+    { ...view, id: "folder-research", folder: "research" })];
+  const resolve = (path: string) => workspaceFileHref("Engineering", members, "research", path);
+  const a = "documents/research/2027/01/advertisers/plan.md";
+  const b = "/workspace/knowledge/research/Überblick.md";
+  const rest = ". See https://example.org/documents/a.md and knowledge/other/file.md";
+  assert.deepEqual(workspaceReferences("See "+a+", then "+b+rest, resolve),
+    ["See ", {label:a,href:resolve(a)}, ", then ", {label:b,href:resolve(b)}, rest]);
+  assert.equal(new URL(resolve(b)!, "https://example.test").searchParams.get("file"),"Überblick.md");
+  assert.equal(new URL(resolve("documents/one%20two.md")!, "https://example.test").searchParams.get("file"),"one two.md");
+  for (const bad of ["%2e%2e/test", "nested%2ffile", "not%5csafe", "%00", "%xy"])
+    assert.equal(resolve("documents/" + bad),undefined);
 });
