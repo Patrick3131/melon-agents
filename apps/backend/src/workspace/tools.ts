@@ -183,7 +183,8 @@ export function fileResolver(
       ...(grant.database && { [toolName("workspace_database")]: databaseTool((request, context) =>
           checked(resolve, context.session, grant.binding, context.abortSignal, async current => {
             if (!current.database) throw new DocumentError(403);
-            const db=workspaceDatabases(current.database);
+            const editor=workspaceEditor(current,context);
+            const db=workspaceDatabases(current.database,undefined,undefined,editor);
             if (request.action!=="export") return db.run(request,current.writable,context.abortSignal);
             const {path,name,revision,format,sql,params}=request;
             const location=/^\/workspace\/(documents|knowledge\/([a-z0-9_-]+))\/(.+)$/.exec(path);
@@ -196,7 +197,6 @@ export function fileResolver(
             const signal=context.abortSignal;
             const output=await db.download(name,{sql,params,format,revision},signal);
             try {
-              const editor=workspaceEditor(current,context);
               const result=await receiveFile(output.stream,{root,path:target,author:editor.author,signal,
                 origin:await editor.source(folder ?? "working_documents"),
                 check:async()=>{

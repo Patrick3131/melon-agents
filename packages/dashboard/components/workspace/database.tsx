@@ -6,12 +6,21 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, Pencil, ListFilter, Database, Download, History, FileJson, FileSpreadsheet, Search } from "lucide-react";
 import { database, databaseName, endpoint, exportRows, parseRecordKey, recordKey, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
+import { SourceLink, type Source as Origin } from "./file-history";
 import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
 
 type Source = { team: string; agent: string; scope: string; name: string; label?: string; initialSearch?:string; rowKey?: string; tables?: readonly DatabaseTable[]; match?: {field:string; value:string} };
-type Schema = { revision: string; objects: Relation[] };
+type Change = { action:string; author:string; source?:Origin; saved:string; revision:string|null };
+type Schema = { revision: string; objects: Relation[]; change?:Change };
+function Credit({change}:{change:Change}) {
+  const author = change.author==="dashboard" ? "Studio" : change.author;
+  const action = ({create:"Created",write:"Updated",import:"Imported",restore:"Restored",delete:"Deleted"} as Record<string,string>)[change.action];
+  return <small className={s.credit} title={new Date(change.saved).toLocaleString()}>
+    {action} by {author}{change.source!==undefined && <> · <SourceLink source={change.source}/></>}
+  </small>;
+}
 export function databaseLink(team: string, agent: string, name: string, table?: string, match?: Source["match"]) {
   return teamLink(team, "tables", { agent, view: "database", database: name, table, ...match });
 }
@@ -37,6 +46,7 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
   }
   return <section className={s.database}>
     <header><Database size={18} aria-hidden /><h2 title={name}>{source.label ?? filename}</h2>
+      {!missing && schema.isSuccess && schema.data.change && <Credit change={schema.data.change}/>}
       {name.startsWith("@") ? <span>Read only</span> : missing ? <span>Deleted</span> :
         <button className={s.backup} aria-pressed={history} aria-label="Backups and recovery" title="Backups and recovery"
           onClick={() => showHistory(!history)}><History size={16} aria-hidden /></button>}
@@ -78,8 +88,9 @@ function Recovery({source, revision, close}: {source: Source; revision: string |
   const base = ["workspace-db", scope, agent, name];
   const [selected, select] = useState("");
   const [confirming, confirm] = useState(false);
-  const history = useQuery({queryKey: [...base, "history", revision], staleTime: 0, retry: false,
-    queryFn: ({signal}) => database<{snapshots: Snapshot[]}>(agent,name,{action:"history"},signal)});
+  const [offset,setOffset] = useState(0);
+  const history = useQuery({queryKey: [...base, "history", revision, offset], staleTime: 0, retry: false,
+    queryFn: ({signal}) => database<{snapshots: Snapshot[];changes?:Change[];next?:number}>(agent,name,{action:"history"},signal,offset)});
   const options = history.data?.snapshots.filter(item => item.revision !== revision) ?? [];
   const snapshot = options.find(item => item.revision === selected);
   const preview = useQuery({queryKey: [...base, "snapshot", selected], enabled: !!snapshot, retry: false,
@@ -99,6 +110,16 @@ function Recovery({source, revision, close}: {source: Source; revision: string |
       {revision && <button disabled={restore.isPending} onClick={close}>Back to tables</button>}
     </header>
     <small>{name}.sqlite</small>
+    {(offset>0 || !!history.data?.changes?.length) && <details className={s.changes}>
+      <summary>Change history</summary>
+      {history.data?.changes?.map((change,i)=><div key={i}>
+        <time>{new Date(change.saved).toLocaleString()}</time><Credit change={change}/>
+      </div>)}
+      <footer>
+        {offset>0 && <button onClick={()=>setOffset(offset-50)}>Newer changes</button>}
+        {history.data?.next!==undefined && <button onClick={()=>setOffset(offset+50)}>Older changes</button>}
+      </footer>
+    </details>}
     {revision && <a href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
       download={name.split("/").at(-1) + ".sqlite"}><Download size={15} aria-hidden />Back up all tables (.sqlite)</a>}
     {history.isError ? <p role="alert">{history.error.message}</p> :

@@ -68,7 +68,20 @@ export async function workspaceRequest(request: Request, agent: string) {
         } });
       }
       const input = write ? await request.json() : { action: "list" };
-      return json(await db.run(input, write, request.signal));
+      const result = await db.run(input, write, request.signal);
+      if (!attached && !params.has("attached") && !input.snapshot && (input.action==="schema" || input.action==="history")) {
+        const history = input.action==="history";
+        const offset = history ? z.coerce.number().int().min(0).max(10000000).parse(params.get("offset") ?? 0) : 0;
+        const changes = await sql(`SELECT action,revision,author,saved,conversation,source_turn
+          FROM melon_database_changes WHERE scope=$1 AND name=$2 ORDER BY position DESC LIMIT $3 OFFSET $4`,
+          [key,input.name,history ? 51 : 1,offset]);
+        const source = fileSources(request);
+        if (history) return json({...result,changes:await Promise.all(changes.slice(0,50).map(source)),
+          next:changes.length>50 ? offset+50 : undefined});
+        if ("revision" in result && changes[0]?.revision===result.revision)
+          return json({...result,change:await source(changes[0])});
+      }
+      return json(result);
     }
     if (params.has("search")) {
       if (!entry || write) throw new DocumentError(400);

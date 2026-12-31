@@ -4,6 +4,7 @@ import { sql } from "../store";
 import { documents, DocumentError } from "./documents";
 import { explorerInstallation } from "./explorer";
 import { collections } from "./knowledge";
+import { databaseScope } from "./databases";
 import { locate, scopeFor } from "./timeline";
 
 type Row = Record<string,unknown>;
@@ -31,13 +32,17 @@ export async function conversationFiles(request:Request,installation:Installatio
   if (!chat || !await visibleChannel(request,chat)) throw new DocumentError(404);
   const shared = entry.sharedWorkspace;
   if (!shared) return {files:[]};
+  const scope = databaseScope(agent,shared);
   // One entry per asset. A script belongs only to its most recent writer.
   const rows = await sql(`SELECT scope,source_folder,path,asset,digest FROM melon_file_edits e
     WHERE conversation=$1 AND pending=0 AND NOT EXISTS (
       SELECT 1 FROM melon_file_edits n WHERE n.scope=e.scope AND n.asset=e.asset
       AND n.conversation=e.conversation AND n.pending=0 AND n.position>e.position)
     UNION ALL SELECT scope,source_folder,path,NULL,digest FROM melon_script_authors
-    WHERE conversation=$1 ORDER BY source_folder,path,asset LIMIT 51 OFFSET $2`,[id,offset]);
+    WHERE conversation=$1
+    UNION ALL SELECT DISTINCT scope,':database',name,NULL,NULL FROM melon_database_changes
+    WHERE conversation=$1 AND scope=$3
+    ORDER BY source_folder,path,asset LIMIT 51 OFFSET $2`,[id,offset,scope ?? ""]);
   const folders = workspaceFolders(entry,"local");
   const sources = shared.knowledge?.filter(source=>!source.document &&
     rows.some(row=>row.source_folder===source.id) && folders.some(f=>f.folder===source.id && !f.singleFile));
@@ -46,6 +51,10 @@ export async function conversationFiles(request:Request,installation:Installatio
   const files = [];
   for (const row of rows.slice(0,50)) {
     request.signal.throwIfAborted();
+    if (row.source_folder===":database" && row.scope===scope) {
+      files.push({view:"database",database:row.path,label:"Tables",path:row.path+".sqlite",unavailable:false});
+      continue;
+    }
     const grant = grants.find(g=>g.id===row.source_folder);
     if (!grant?.root || !grant.writable || scopeFor(grant.root)!==row.scope) continue;
     const resource = folders.find(item=>item.folder===grant.id && !item.singleFile)!;

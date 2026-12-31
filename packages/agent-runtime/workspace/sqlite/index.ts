@@ -124,7 +124,14 @@ async function serialized<T>(file: string, operation: () => Promise<T>) {
   }
 }
 
-export function databases(directory: string, projection?: Projection) {
+type Change = { name:string; action:"create"|"write"|"delete"|"restore"|"import"; revision:string|null };
+export function databases(directory: string, projection?: Projection, changed?: (change:Change)=>Promise<void>) {
+  // Notify under the writer lock, after publication. A logging outage must
+  // never turn a committed change into a retried write or undo an import.
+  async function notify(change:Change) {
+    try { await changed?.(change); }
+    catch { console.warn("Workspace database change history unavailable"); }
+  }
   const fileFor = (id: string) => join(directory, diskName(id) + ".sqlite");
   const history = (id: string) => join(directory, "history", diskName(id));
   async function checkHistory(id: string, create = false) {
@@ -229,6 +236,7 @@ export function databases(directory: string, projection?: Projection) {
       if (request.action === "delete") {
         signal?.throwIfAborted();
         await unlink(file);
+        await notify({name:id,action:"delete",revision:null});
         return { deleted: id, snapshot: current };
       }
       const stage = join(directory, randomUUID() + ".stage");
@@ -245,6 +253,7 @@ export function databases(directory: string, projection?: Projection) {
         try { await handle.chmod(0o600); await handle.sync(); } finally { await handle.close(); }
         signal?.throwIfAborted();
         await rename(stage, file);
+        await notify({name:id,action:request.action,revision:next});
         return { ...result, revision: next };
       } finally {
         await Promise.all(["", "-journal", "-wal", "-shm"].map(suffix => rm(stage + suffix, { force: true })));
@@ -289,7 +298,12 @@ export function databases(directory: string, projection?: Projection) {
           installed.push(dest);
         }
         signal?.throwIfAborted();
-        return await publish();
+        const result = await publish();
+        if (changed) for (const {id,dest} of sorted) {
+          const revision = await hash(dest).catch(()=>null);
+          await notify({name:id,action:"import",revision});
+        }
+        return result;
       } catch (error) {
         for (const file of installed) await unlink(file);
         throw error;

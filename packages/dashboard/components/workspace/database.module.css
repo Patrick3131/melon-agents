@@ -153,3 +153,7 @@
   .controls .search label:has(span) { background:var(--tint); color:var(--accent); }
   .controls .search label span { display:none; }
 }
+
+.credit, .changes time { font-size:12px; color:var(--muted); }
+.changes > div { display:flex; flex-wrap:wrap; gap:4px 12px; padding:6px; border-top:1px solid var(--border); }
+.changes .credit a { display:inline; }

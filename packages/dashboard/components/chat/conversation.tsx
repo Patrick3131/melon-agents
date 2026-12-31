@@ -45,7 +45,7 @@ type Props = {
   views?: ReadonlyMap<string, AgentView>;
 };
 
-type ChatFile = {label:string;view:string;path:string;asset?:string;unavailable:boolean};
+type ChatFile = {database?:string;label:string;view:string;path:string;asset?:string;unavailable:boolean};
 function ChangedFiles({agent,id,team,busy}: {agent:string;id:string;team:string;busy:boolean}) {
   const [offset,setOffset] = useState(0);
   const {data,isError} = useChatRead<{files:ChatFile[];next?:number}>(
@@ -65,10 +65,10 @@ function ChangedFiles({agent,id,team,busy}: {agent:string;id:string;team:string;
     {Array.from(folders,([directory,files])=>
       <div key={directory} className={styles.outputs}>
         <strong>{directory}</strong>
-        {files.map(({view,path,asset,unavailable})=>
+        {files.map(({view,path,asset,unavailable,database})=>
           unavailable ? <span key={asset}>{path.split("/").at(-1)} · Unavailable</span> :
             <Link key={asset ?? view+"/"+path} className="result-link" prefetch={false}
-              href={teamLink(team,"files",{agent,view,file:path,asset})}>{path.split("/").at(-1)}</Link>)}
+              href={database ? teamLink(team,"tables",{agent,view,database}) : teamLink(team,"files",{agent,view,file:path,asset})}>{path.split("/").at(-1)}</Link>)}
       </div>)}
     {offset>0 && <button onClick={()=>setOffset(offset-50)}>Previous files</button>}
     {data.next!==undefined && <button onClick={()=>setOffset(data.next!)}>More files</button>}

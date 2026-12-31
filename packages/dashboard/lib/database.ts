@@ -9,8 +9,8 @@ export const endpoint = (agent: string) => "workspaces/" + encodeURIComponent(ag
 // Connected sources use a separate namespace from user-created databases.
 const attached = (name: string) => name.startsWith("@") ? "&attached=" + encodeURIComponent(name.slice(1)) : "";
 export const databaseName = (name: string) => name.startsWith("@") ? name.slice(1) : name;
-export function database<T>(agent: string, name: string, request: object, signal?: AbortSignal) {
-  return api<T>(endpoint(agent) + attached(name), { method: "POST", signal, headers: { "content-type": "application/json" },
+export function database<T>(agent: string, name: string, request: object, signal?: AbortSignal, offset=0) {
+  return api<T>(endpoint(agent) + attached(name) + (offset ? "&offset="+offset : ""), { method: "POST", signal, headers: { "content-type": "application/json" },
     body: JSON.stringify({ ...request, name: databaseName(name) }) });
 }
 export function identifier(name: string) {
