@@ -62,7 +62,7 @@ export function connectedFolder(grant: DocumentGrant) {
   if (!grant.connected) return;
   const tree = new InMemoryFs();
   for (const source of grant.knowledge ?? []) {
-    if (!source.workspacePath || source.unavailable) continue;
+    if (!source.workspacePath || source.unavailable || source.workspacePath.split("/")[0] !== grant.connected) continue;
     const prefix = source.workspacePath.slice(grant.connected.length);
     const disk = source.root && new OverlayFs({ root: source.root, mountPoint: "/", readOnly: true });
     const files = source.documentFile ? [source.documentFile] : source.paths ?? source.projection?.paths ?? [];
@@ -74,10 +74,30 @@ export function connectedFolder(grant: DocumentGrant) {
       });
     }
   }
+  return readOnlyMount(grant.connected, tree);
+}
+
+function readOnlyMount(name: string, tree: InMemoryFs) {
   const deny = async (): Promise<never> => { throw Error("EROFS: read-only connected folder"); };
   Object.assign(tree, { writeFile: deny, appendFile: deny, mkdir: deny, createExclusive: deny, rm: deny,
     cp: deny, mv: deny, chmod: deny, link: deny, symlink: deny, utimes: deny });
-  return { mountPoint: "/" + grant.connected, filesystem: tree };
+  return { mountPoint: "/" + name, filesystem: tree };
+}
+
+export function workspaceMounts(grant: DocumentGrant) {
+  const connected = connectedFolder(grant);
+  const mounts = connected ? [connected] : [];
+  if (grant.teamRoot && grant.references) {
+    const agents = new InMemoryFs(grant.references.agents);
+    for (const source of grant.knowledge ?? []) {
+      if (!source.lesson || !source.root || !source.workspacePath?.startsWith("Agents/") || !source.documentFile) continue;
+      const disk = new OverlayFs({ root: source.root, mountPoint: "/", readOnly: true });
+      agents.writeFileLazy(source.workspacePath.slice("Agents".length), () => disk.readFile("/" + source.documentFile));
+    }
+    mounts.push(readOnlyMount("Agents", agents),
+      readOnlyMount("TEAM.md", new InMemoryFs({ "/": grant.references.roster })));
+  }
+  return mounts;
 }
 
 // Exact read_file requests only. No shell, glob, search or sandbox persistence.
@@ -192,9 +212,9 @@ export function fileResolver(
           }
           if (!grant.writable) throw new DocumentError(403);
         }
-        const connected = connectedFolder(current);
+        const mounts = workspaceMounts(current);
         if (current.teamRoot === null) return withConnectedSources(operation, mounted(current.knowledge), true,
-          connected && new MountableFs({ mounts: [connected] }));
+          new MountableFs({ mounts }));
         const root = directoryFor(current);
         const editor = changes ? workspaceEditor(current,context) : undefined;
         const writes = editor && observeWrites(editor.author, directory => editor.source(
@@ -205,7 +225,7 @@ export function fileResolver(
             await writes?.flush();
           }
         }, mounted(current.knowledge).filter(s => s.root !== current.teamRoot), current.writable,
-          writes?.observe, !!current.teamRoot, connected);
+          writes?.observe, !!current.teamRoot, mounts);
       });
     const mutate = <T>(context: ToolContext, operation: () => Promise<T>) => run(context, operation, undefined, true);
     const files = Object.fromEntries(
@@ -236,7 +256,7 @@ export function fileResolver(
               : /^\/workspace\/(?:documents|knowledge\/(?<folder>[a-z0-9_-]+))\/(?<target>.+)$/.exec(path);
             if (!location || !path.endsWith("."+format)) throw new DocumentError(400);
             const target=documentPath.parse(location.groups?.target);
-            if (current.connected && target.split("/")[0] === current.connected) throw new DocumentError(403);
+            if (current.teamRoot && ["Agents", "TEAM.md", current.connected].includes(target.split("/")[0])) throw new DocumentError(403);
             const folder=location.groups?.folder;
             const source=folder ? current.knowledge?.find(item=>item.id===folder) : undefined;
             const root=folder ? source?.root : directoryFor(current);

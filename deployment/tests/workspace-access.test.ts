@@ -505,9 +505,9 @@ test("one team mount serves shell, dashboard, connected sources and old bookmark
   const resolve = roleGrant("reviewer");
   const grant = (await resolve(child))!;
   const root = grant.teamRoot!;
-  const { connectedFolder } = await import("../../apps/backend/src/workspace/tools");
+  const { workspaceMounts } = await import("../../apps/backend/src/workspace/tools");
   const run = (command:string) => withDocuments(root, () => shell.exec(command),
-    mounted(grant.knowledge).filter(s=>s.root!==root),true,undefined,true,connectedFolder(grant));
+    mounted(grant.knowledge).filter(s=>s.root!==root),true,undefined,true,workspaceMounts(grant));
   assert.match((await lessonContext(resolve,child))!, /Use references/);
   assert.equal((await run("mkdir Reviews && echo verified > Reviews/a.md")).exitCode,0);
   assert.equal((await run("cat /agent/lessons_reviewer/lessons.md")).exitCode,0);
@@ -549,4 +549,41 @@ test("one team mount serves shell, dashboard, connected sources and old bookmark
   assert.equal(reviewer?.database,undefined);
   assert.equal(reviewer?.writable,false);
   assert.deepEqual(reviewer?.knowledge?.map(s=>s.id), ["lessons_reviewer"]);
+});
+
+test("standard team leads and specialists share the dashboard roster and published role files", async t => {
+  const { attachGuides, provisionTeam } = await import("../../apps/backend/src/workspace/guide-source");
+  const { mountDocuments, withDocuments } = await import("@melon/agent-runtime/document-mount");
+  const { workspaceMounts } = await import("../../apps/backend/src/workspace/tools");
+  const justBash = await import("just-bash");
+  const fs = await mountDocuments({
+    justBash, defaultFilesystem: new justBash.InMemoryFs(), resolveProjectPath: path => path, storagePath: dir,
+  });
+  const shell = new justBash.Bash({ fs, cwd: "/workspace" });
+  const member = (id: string, name: string, team = "writers") => provisionTeam({
+    agent: { ...entry.agent, definition: { ...base.definition, id, name, groups: ["Books"], teamGuides: { Books: "Edit together" } } },
+    access: () => ({ ...scope, writable: true }),
+    teamWorkspace: { id: team, audience: scope.audience, lessons: true,
+      files: { "agent.md": name, "subagents/reviewer/agent.md": "Review for " + name } },
+  });
+  const [installed] = attachGuides([member(agent, "Writer"), member("editor", "Book Editor"), member("outside", "Other", "other")]);
+  const index = installations.indexOf(entry);
+  installations[index] = installed;
+  t.after(() => { installations[index] = entry; });
+  const roster = await (await request("view=knowledge/roster&file=TEAM.md")).json();
+  assert.match(roster.body, /Book Editor/);
+  assert.doesNotMatch(roster.body, /Other/);
+  for (const grant of [await roleGrant()(lead), await roleGrant("reviewer")(child)]) {
+    assert.ok(grant?.teamRoot);
+    const run = (command: string) => withDocuments(grant.teamRoot!, () => shell.exec(command),
+      [], true, undefined, true, workspaceMounts(grant));
+    assert.equal((await run("cat TEAM.md")).stdout, roster.body);
+    assert.equal((await run("cat 'Agents/Book Editor/subagents/reviewer/agent.md'")).stdout, "Review for Book Editor");
+    assert.equal((await run("cat Agents/Writer/agent.md")).stdout, "Writer");
+    assert.notEqual((await run("cat Agents/Other/agent.md")).exitCode, 0);
+    await assert.rejects(run("echo no > TEAM.md"), /EROFS/);
+    await assert.rejects(run("echo no > Agents/Writer/agent.md"), /EROFS/);
+  }
+  assert.equal(await roleGrant("isolated")(child), null);
+  assert.equal((await request("view=knowledge/team", { path: "TEAM.md", body: "duplicate", parent: null })).status, 403);
 });

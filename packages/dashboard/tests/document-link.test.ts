@@ -37,15 +37,19 @@ import type { Definition } from "@melon/agent-contract";
 
 test("the team root, profile and connected sources have one location each", () => {
   const members = [{ id:"lead", resources:[
-    { id:"folder-team",folder:"team" }, { id:"folder-instructions",folder:"instructions" },
-    { id:"folder-lessons",folder:"lessons", explorer:{parent:"instructions"} },
+    { id:"folder-team",folder:"team" }, { id:"folder-instructions",folder:"instructions",workspacePath:"Agents/Lead" },
+    { id:"folder-lessons",folder:"lessons", workspacePath:"Agents/Lead/lessons.md",singleFile:"lessons.md",explorer:{parent:"instructions"} },
+    { id:"folder-roster",folder:"roster",workspacePath:"TEAM.md",singleFile:"TEAM.md" },
     { id:"folder-book",folder:"book",workspacePath:"Book" },
     { id:"folder-style",folder:"style",workspacePath:"Book/Style.md",singleFile:"voice.md" },
     { id:"folder-notes",folder:"notes",workspacePath:"Book/Examples" },
   ] }] as unknown as Definition[];
   const { roots, children } = explorerLayout(members,teamResources(members));
-  assert.deepEqual(roots.map(r=>r.resource.folder),["team","book"]);
-  assert.deepEqual(children.get(roots[1])?.map(c=>c.path),["Style.md","Examples/"]);
+  assert.deepEqual(roots.map(r=>r.resource.folder),["team","instructions","roster","book"]);
+  assert.equal(children.get(roots[1])?.[0].path, "lessons.md");
+  assert.match(workspaceFileHref("Authors",members,"lead","/workspace/Agents/Lead/agent.md")!, /view=folder-instructions&file=agent.md/);
+  assert.match(workspaceFileHref("Authors",members,"lead","/workspace/TEAM.md")!, /view=folder-roster&file=TEAM.md/);
+  assert.deepEqual(children.get(roots[3])?.map(c=>c.path),["Style.md","Examples/"]);
   const href = (path:string) => workspaceFileHref("Authors",members,"lead","/workspace/Book/"+path);
   assert.match(href("Style.md")!, /view=folder-style&file=voice.md/);
   assert.match(href("Examples/a.md")!, /view=folder-notes&file=a.md/);

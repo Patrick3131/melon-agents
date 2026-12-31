@@ -1,4 +1,5 @@
 import { documentRoot } from "@melon/agent-runtime/document-root";
+import type { Installation } from "@melon/agent-runtime/host";
 import type { Collection } from "./knowledge";
 import { isUtf8 } from "node:buffer";
 import {scriptPath,scriptAuthor,timeline,alias,locate,deletedFile,settle,trash} from "./timeline";
@@ -18,6 +19,7 @@ export type DocumentGrant = {
   team?: string;
   teamRoot?: string | null;
   connected?: string;
+  references?: NonNullable<Installation["sharedWorkspace"]>["references"];
   actor?: string;
   database?: string;
   binding?: string;

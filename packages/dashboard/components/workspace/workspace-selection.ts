@@ -19,12 +19,14 @@ export function workspaceSelection({ team, members, tab }: WorkspaceScope, param
   // The agent identifies the workspace on a standalone landing, and the reader on a deep link.
   const scopeOnly = team ? agent === null : members.length === 1 && agent === members[0].id;
   const root = scopeOnly && view === null && record === undefined && draft === undefined && !creating;
-  const generated = !!team && root && tab === "files" && file === "TEAM.md";
+  const roster = !!team && root && tab === "files" && file === "TEAM.md";
+  const installed = roster && folders.find(v => v.resource.folder === "roster");
+  const generated = roster && !installed;
   const landing = root && file === undefined;
   const validTarget = tab === "files" ? record === undefined && draft === undefined : file === undefined && !creating;
   const firstFolder = folders.find(v => v.resource.folder === "team") ?? folders.find(v => v.resource.folder === "guide") ?? folders.find(v => !v.resource.singleFile) ?? folders[0];
-  const active = landing ? (tab === "files" ? firstFolder ?? sheets[0] : sheets[0])
-    : agent && view && validTarget ? selectedResource(members, tab === "files", agent, view) : undefined;
+  const active = installed || (landing ? (tab === "files" ? firstFolder ?? sheets[0] : sheets[0])
+    : agent && view && validTarget ? selectedResource(members, tab === "files", agent, view) : undefined);
   return { key, resources, folders, sheets, file: file ?? active?.resource.singleFile, record, draft, creating, generated, landing, active };
 }
 
@@ -34,14 +36,12 @@ type Entry = ReturnType<typeof teamResources>[number];
 // a shared folder whose canonical reader may be a different team member.
 export function explorerLayout(members: Definition[], folders: Entry[]) {
   const roots: Entry[] = [];
-  const team = folders.some(f => f.resource.folder === "team");
   const children = new Map<Entry, { entry: Entry; path: string }[]>();
   for (const entry of folders) {
-    const { explorer, singleFile, name, workspacePath, folder } = entry.resource;
-    if (team && (folder === "instructions" || explorer?.parent === "instructions")) continue;
+    const { explorer, singleFile, name, workspacePath } = entry.resource;
     const owner = members.find(m => m.id === entry.agent);
-    const target = workspacePath?.includes("/") ? owner?.resources?.find(r => r.workspacePath === workspacePath.split("/")[0])
-      : explorer && owner?.resources?.find(r => r.folder === explorer.parent);
+    const target = explorer ? owner?.resources?.find(r => r.folder === explorer.parent)
+      : workspacePath?.includes("/") && owner?.resources?.find(r => r.workspacePath === workspacePath.split("/")[0]);
     const parent = target && folders.find(f => f.resource === target ||
       (target.collection?.shared && f.resource.collection?.shared &&
         target.collection.id === f.resource.collection.id && target.id === f.resource.id));
@@ -49,7 +49,7 @@ export function explorerLayout(members: Definition[], folders: Entry[]) {
       roots.push(entry);
       continue;
     }
-    const path = workspacePath ? workspacePath.split("/").at(-1)! + (singleFile ? "" : "/") : (explorer?.directory ? explorer.directory + "/" : "") + (singleFile ?? name + "/");
+    const path = workspacePath && !explorer ? workspacePath.split("/").at(-1)! + (singleFile ? "" : "/") : (explorer?.directory ? explorer.directory + "/" : "") + (singleFile ?? name + "/");
     const items = children.get(parent) ?? [];
     items.push({ entry, path });
     children.set(parent, items);

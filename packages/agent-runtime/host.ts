@@ -158,6 +158,8 @@ export type Installation = {
   /** Standard shared files and tables for an installed team. The installation authenticates callers. */
   teamWorkspace?: import("./workspace/team").TeamWorkspace;
   sharedWorkspace?: {
+    /** Published definitions only. Never copy a member's working files or private notes here. */
+    references?: { roster: string; agents: Record<string, string> };
     teamFiles?: import("./workspace/root").TeamFiles & {
       allow?(session: Extract<KnowledgeCaller, { kind: "agent" }>["session"]): boolean;
     };

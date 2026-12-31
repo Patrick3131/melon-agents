@@ -42,7 +42,7 @@ export type RoleDocument = Member & { instructions: string; good?: string };
 type TeamDocument = { name: string; instructions: string };
 
 /** Keep the role first. The full guide and installed roster belong in the workspace. */
-export function roleContext(role: RoleDocument, team?: TeamDocument, options: { principles?: string; specialist?: string; workspace?: boolean } = {}) {
+export function roleContext(role: RoleDocument, team?: TeamDocument, options: { principles?: string; specialist?: string; workspace?: boolean; lead?: string } = {}) {
   const sections = [role.instructions, options.principles];
   if (team) {
     // The standards validator requires these headings in this order.
@@ -51,7 +51,7 @@ export function roleContext(role: RoleDocument, team?: TeamDocument, options: { 
   }
   const folder = options.specialist ? "subagents/" + options.specialist + "/" : "";
   if (options.workspace && role.good)
-    sections.push("When available, worked cases are in " + (team ? "/agent/" : "/workspace/knowledge/") + "instructions/" + folder + "good.md.");
+    sections.push("When available, worked cases are in " + (team ? "/workspace/Agents/" + (options.lead ?? role.name) + "/" : "/workspace/knowledge/instructions/") + folder + "good.md.");
   const files: Record<string, string> = {
     "agent.md": "# " + role.name + "\n\n" + role.description + "\n\n" +
       role.instructions.replaceAll(/\]\(references\/good\.md(?=[#)])/g, "](good.md"),
@@ -76,7 +76,7 @@ export function teamContext<K extends string = never>(
   const files: Record<string, string> = { ...context.files };
   const specialists: Record<string, TeamSpecialist> = {};
   for (const [id, role] of Object.entries<RoleDocument>(roles ?? {})) {
-    const child = roleContext(role, team, { specialist: id, workspace: true });
+    const child = roleContext(role, team, { specialist: id, workspace: true, lead: lead.name });
     for (const [name, content] of Object.entries(child.files)) files["subagents/" + id + "/" + name] = content;
     specialists[id] = {
       name: role.name, description: role.description, systemInstructions: child.systemInstructions,

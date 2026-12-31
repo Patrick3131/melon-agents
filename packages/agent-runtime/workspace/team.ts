@@ -74,7 +74,7 @@ export function provisionTeam(entry: Installation, directory: (agent: string, au
   };
   const connected = files.connected;
   const valid = (name: string) => /^[\w][\w .-]*$/.test(name);
-  if (connected && (!valid(connected.folder) || Object.values(connected.sources).some(p => p && !valid(p))))
+  if (connected && (["Agents", "TEAM.md"].includes(connected.folder) || !valid(connected.folder) || Object.values(connected.sources).some(p => p && !valid(p))))
     throw Error("Invalid connected workspace path");
   const sources = (shared.knowledge ?? []).map(item => {
     if (!connected || !Object.hasOwn(connected.sources, item.id)) return item;
@@ -96,7 +96,7 @@ export function workspaceAccess({ agent, sharedWorkspace: shared }: Installation
       const writer = document?.writerRoles?.includes(role);
       if (lesson && !writer) continue;
       if (!lesson && !workspacePath && id !== "team" && id !== "instructions") continue;
-      const path = id === "instructions" ? (shared.teamFiles ? "/agent/instructions" : "/workspace/knowledge/instructions")
+      const path = id === "instructions" ? (shared.teamFiles ? "/workspace/Agents" : "/workspace/knowledge/instructions")
         : workspacePath ? "/workspace/" + workspacePath : "/workspace";
       rows.push({
         actor, resourceId: "folder-" + id,

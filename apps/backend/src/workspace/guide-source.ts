@@ -31,14 +31,59 @@ function navigation(team: string | undefined, folders: WorkspaceResource[], layo
   ].filter(Boolean).join("\n\n");
 }
 
+function rosterMember({ agent, conversations }: Pick<Installation, "agent" | "conversations">) {
+  return { ...agent.definition, dashboardChat: !!conversations?.dashboardChat,
+    roles: Object.entries(agent.eve?.subagents ?? {}).map(([id, role]) => ({
+      id, kind: "delegate" as const, name: role.name ?? id, description: role.description ?? "", activation: "",
+    })) };
+}
+
+// Share only the role files published by installations on the same team root.
+// Never impersonate another installation to open its documents.
+function teamReferences(entries: Installation[], team: string, id: string) {
+  const members = entries.filter(e => teamOf(e.agent) === team && e.teamWorkspace?.id === id);
+  const agents: Record<string, string> = {};
+  const names = new Set<string>();
+  const roster = renderTeam(team, members.map(({ agent, teamWorkspace, conversations }) => {
+    const { name } = agent.definition;
+    if (!name || name === "." || name === ".." || (/[/\\]/.test(name) || name.includes("\0")) || names.has(name))
+      throw Error("Invalid or duplicate team member directory");
+    names.add(name);
+    for (const [file, body] of Object.entries(teamWorkspace!.files)) {
+      if (!/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.md$/.test(file)) throw Error("Invalid team role file");
+      agents["/" + name + "/" + file] = body;
+    }
+    return rosterMember({ agent, conversations });
+  }), []);
+  return { roster, agents };
+}
+
 // The dashboard can list several authorized members. Never use its grants for an agent.
 export function attachGuides(entries: Installation[]): Installation[] {
   return entries.map(entry => {
     const shared = entry.sharedWorkspace;
     const sources = shared?.knowledge;
     const instructions = sources?.find(s => s.id === "instructions");
-    if (!shared || shared.teamFiles || !sources || !instructions || sources.some(s => s.id === "guide")) return entry;
+    if (!shared || !sources || !instructions || sources.some(s => s.id === "guide")) return entry;
     const team = teamOf(entry.agent);
+    if (shared.teamFiles) {
+      if (!team || !entry.teamWorkspace) return entry;
+      const references = teamReferences(entries, team, shared.teamFiles.id);
+      const roster: KnowledgeSource = {
+        id: "roster", label: "TEAM.md", workspacePath: "TEAM.md",
+        collection: { id: shared.teamFiles.id, name: team, shared: true },
+        document: { file: "TEAM.md", maxLength: 65536, inExplorer: true },
+        access: caller => caller.kind === "dashboard" && instructions.access(caller) ? "read" : null,
+        open: () => openMarkdownSnapshot(root(entry.agent), { "TEAM.md": references.roster }),
+      };
+      const directory = "Agents/" + entry.agent.definition.name;
+      const knowledge = sources.map(source => {
+        if (source.id === "instructions") return { ...source, workspacePath: directory };
+        if (!source.lesson) return source;
+        return { ...source, workspacePath: [directory, source.explorer?.directory, source.document!.file].filter(Boolean).join("/") };
+      });
+      return { ...entry, sharedWorkspace: { ...shared, references, knowledge: [...knowledge, roster] } };
+    }
     const guide: KnowledgeSource = {
       id: "guide", label: "AGENTS.md",
       document: { file: "AGENTS.md", maxLength: 65536, inExplorer: true },
@@ -72,12 +117,7 @@ export async function agentGuide(entries: Installation[], agent: Agent, knowledg
     "AGENTS.md": navigation(team, folders, own?.layout ? [own.layout] : [], writable),
   };
   if (team) {
-    const members = entries.filter(e => teamOf(e.agent) === team).map(({ agent: member }) => ({
-      ...member.definition,
-      roles: Object.entries(member.eve?.subagents ?? {}).map(([id, role]) => ({
-        id, kind: "delegate" as const, name: role.name ?? id, description: role.description ?? "", activation: "",
-      })),
-    }));
+    const members = entries.filter(e => teamOf(e.agent) === team).map(rosterMember);
     files["TEAM.md"] = renderTeam(team, members, folders);
   }
   const snapshot = await openMarkdownSnapshot(root(agent), files);

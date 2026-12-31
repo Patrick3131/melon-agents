@@ -32,7 +32,11 @@ export function chatHref(agent: Definition, hint?: Pick<Hint, "role" | "skill">)
 }
 
 export function fileRecipients(members: Definition[], owner: string, file: WorkspaceResource) {
-  return members.filter(m => canChat(m) && (m.id === owner || (file.collection?.shared &&
+  const team = file.workspacePath && file.folder === "instructions"
+    ? members.find(m => m.id === owner)?.resources?.find(r => r.folder === "team")?.collection : undefined;
+  return members.filter(m => canChat(m) && (m.id === owner ||
+    (team?.shared && m.resources?.some(r => r.folder === "team" && r.collection?.shared && r.collection.id === team.id)) ||
+    (file.collection?.shared &&
     m.resources?.some(r => r.collection?.shared && r.collection.id === file.collection?.id &&
       r.id === file.id && r.folder === file.folder))));
 }

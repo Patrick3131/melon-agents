@@ -174,7 +174,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   useEffect(() => {
     if (parent) expand(previous => {
       const next = revealFolder(previous, parent, reveal);
-      return grouped ? revealFolder(next, "agents") : next;
+      return grouped ? revealFolder(next, home ? link(home) + "#Agents/" : "agents") : next;
     });
   }, [parent, reveal, grouped]);
   useEffect(() => {
@@ -252,13 +252,16 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   }
   function folderView(entry: typeof folders[number], prefix = link(entry) + "#"): ReactNode {
     const mounts = (children.get(entry) ?? []).map(({ entry: child, path }) => ({
-      path, node: child.resource.singleFile ? fileLink(child, <span>{child.resource.workspacePath ? path : child.resource.singleFile}</span>)
+      path, node: child.resource.singleFile ? fileLink(child, <span>{child.resource.workspacePath && !child.resource.explorer ? path : child.resource.singleFile}</span>)
         : folderView(child, prefix + path),
     }));
     if (home && entry === home) for (const child of roots) {
-      if (child.resource.workspacePath && !child.resource.singleFile)
-        mounts.push({ path: child.resource.workspacePath, node: folderButton(link(child), resourceName(child), folderView(child)) });
+      const path = child.resource.workspacePath;
+      if (!path || agents.includes(child)) continue;
+      mounts.push({ path, node: child.resource.singleFile ? fileLink(child, <span>{path}</span>)
+        : folderButton(link(child), resourceName(child), folderView(child)) });
     }
+    if (entry === home && agents.length) mounts.push({ path: "Agents/", node: agentFolders() });
     const attachedFiles = home ? [] : attachments.filter(a => contains(entry, a)).map(a => ({
       path: a.id + ".sqlite", node: <Link key={a.name} prefetch={false}
         href={databaseLink(team,a.member.id,a.name)} aria-current={a === attached ? "page" : undefined}>
@@ -278,14 +281,16 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       branch={{ isOpen: path => expanded.has(prefix + path), toggle: path => toggle(prefix + path) }} />;
   }
   const agentName = (entry: typeof folders[number]) => members.find(m => m.id === entry.agent)?.name ?? entry.agent;
+  function agentFolders() {
+    return <div key="agents" className={s.agents}>{agents.toSorted((a,b) => alphabetical(agentName(a), agentName(b))).map(entry =>
+      folderButton(link(entry), <span>{agentName(entry)}</span>, folderView(entry)))}</div>;
+  }
   const entries = [
     ...(team && !roots.some(e => e.resource.folder === "team") ? [{ name: "TEAM.md", folder: false, node:
       <Link key={rosterLink} prefetch={false} href={rosterLink} aria-current={generated ? "page" : undefined}>
         <FileText size={15} aria-hidden /> <span>TEAM.md</span>
       </Link> }] : []),
-    ...(agents.length ? [{ name: "Agents", folder: true, node: folderButton("agents", <span>Agents</span>,
-      <div className={s.agents}>{agents.sort((a,b) => alphabetical(agentName(a), agentName(b))).map(entry =>
-        folderButton(link(entry), <span>{agentName(entry)}</span>, folderView(entry)))}</div>) }] : []),
+    ...(!home && agents.length ? [{ name: "Agents", folder: true, node: folderButton("agents", <span>Agents</span>, agentFolders()) }] : []),
     ...roots.filter(e => !agents.includes(e) && e !== home && !(home && e.resource.workspacePath)).map(entry => ({
       name: label(entry.resource), folder: !entry.resource.singleFile,
       node: entry.resource.singleFile ? fileLink(entry, resourceName(entry))

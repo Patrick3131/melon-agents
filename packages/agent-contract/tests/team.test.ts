@@ -37,8 +37,8 @@ test("worked cases stay on demand and resolve relative to the installed role", (
   assert.match(context.files["subagents/editor/agent.md"], /\]\(good\.md#contrast\)/);
   assert.equal(context.files["good.md"], lead.good);
   assert.equal(context.files["subagents/editor/good.md"], child.good);
-  assert.ok(context.systemInstructions.includes("/agent/instructions/good.md"));
-  assert.ok(context.specialists.editor.systemInstructions.includes("/instructions/subagents/editor/good.md"));
+  assert.ok(context.systemInstructions.includes("/workspace/Agents/Writer/good.md"));
+  assert.ok(context.specialists.editor.systemInstructions.includes("/workspace/Agents/Writer/subagents/editor/good.md"));
   const updated = teamContext({ name: "Publishing", instructions: "Help writers" }, { ...lead, good: "Revised" }, { editor: child });
   assert.equal(context.systemInstructions, updated.systemInstructions);
   assert.doesNotMatch(JSON.stringify([context.catalog, context.systemInstructions, context.specialists]), /writing case|editing case/);

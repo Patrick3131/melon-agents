@@ -266,7 +266,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       return {...file,...link,...await fileSources(request)(last ?? {})};
     }
     function checkDestination(path?: string | null) {
-      if (shared?.teamFiles && source === "team" && typeof path === "string" && ["knowledge", shared.teamFiles.connected?.folder].includes(path.split("/")[0]))
+      if (shared?.teamFiles && source === "team" && typeof path === "string" && ["knowledge", "Agents", "TEAM.md", shared.teamFiles.connected?.folder].includes(path.split("/")[0]))
         throw new DocumentError(403);
     }
     if (params.has("upload")) {

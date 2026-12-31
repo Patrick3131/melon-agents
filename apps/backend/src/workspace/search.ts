@@ -19,7 +19,6 @@ function readers(entries: readonly Installation[], mode: Mode, team: string) {
       if (!shared) return [];
       return workspaceFolders(entry, mode).flatMap(resource => {
         const { collection, folder } = resource;
-        if (shared.teamFiles && (folder === "instructions" || resource.explorer?.parent === "instructions")) return [];
         const key = JSON.stringify([collection?.shared ? null : agent, collection?.id, folder]);
         if (seen.has(key)) return [];
         seen.add(key);

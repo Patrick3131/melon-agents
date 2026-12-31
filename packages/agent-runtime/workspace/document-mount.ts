@@ -36,7 +36,7 @@ export function withDocuments<T>(
   writable = true,
   observe?: (root: string, fs: ReadWriteFs) => IFileSystem,
   team = false,
-  connected?: { mountPoint: string; filesystem: IFileSystem },
+  connected: { mountPoint: string; filesystem: IFileSystem }[] = [],
 ) {
   // Stable ordering prevents deadlocks for installations sharing collections.
   const roots = [...new Set([root, ...sources.map(source => source.root)])].sort();
@@ -53,7 +53,7 @@ export function withDocuments<T>(
       })),
     });
     const documents = writable ? mount(root,fs) : reader(root);
-    const mounted = connected ? new MountableFs({ base: documents, mounts: [connected] }) : documents;
+    const mounted = connected.length ? new MountableFs({ base: documents, mounts: connected }) : documents;
     return active.run({ team, documents: mounted, knowledge }, operation, fs);
   }
   return acquire(0);
