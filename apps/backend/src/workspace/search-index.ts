@@ -3,9 +3,9 @@ import { watch } from "node:fs";
 import { join } from "node:path";
 import type { ReadWriteFs } from "just-bash";
 
-type Entry = { path: string; size: number; text: string };
+type Entry = { path: string; size: number; text: string; modified: number };
 type Page = { children: string[]; files: Entry[] };
-type Slot = { root: string; page: Page; expire: () => void };
+type Slot = { root: string; page: Page; cursor: number; checked: number; modified: number; expire: () => void };
 const pages = new Map<string, Slot>();
 let used = 0;
 const budget = 64 * 1024 * 1024;
@@ -32,7 +32,27 @@ export async function searchFiles(fs: ReadWriteFs, root: string, needle: string,
     signal?.throwIfAborted();
     const prefix = pending.pop()!;
     const key = JSON.stringify([root, prefix, only]);
-    const cached = pages.get(key);
+    let cached = pages.get(key);
+    // Filesystem notifications can be coalesced or dropped. Check directory
+    // membership and rotate through file metadata without re-reading bodies.
+    if (cached && Date.now() - cached.checked >= 500) {
+      const slot = cached;
+      const files = slot.page.files;
+      const stat = await fs.lstat(prefix || "/");
+      const changed = !stat.isDirectory || stat.isSymbolicLink || stat.mtime.getTime() !== slot.modified;
+      if (changed) invalidateSearch(root);
+      else if (files.length) {
+        const batch = files.slice(slot.cursor,slot.cursor+8);
+        slot.cursor = (slot.cursor+batch.length)%files.length;
+        const same = await Promise.all(batch.map(async file => {
+          const info = await fs.lstat(file.path).catch(() => undefined);
+          return info?.isFile && !info.isSymbolicLink && info.size === file.size && info.mtime.getTime() === file.modified;
+        }));
+        if (same.includes(false) && pages.get(key) === slot) slot.expire();
+      }
+      slot.checked = Date.now();
+      cached = pages.get(key);
+    }
     if (cached) {
       pending.push(...cached.page.children);
       cached.page.files.forEach(collect);
@@ -56,6 +76,7 @@ export async function searchFiles(fs: ReadWriteFs, root: string, needle: string,
       watcher.on("error", expire);
     } catch { dirty = true; } // No watch support or descriptor capacity. Scan normally.
     try {
+      const modified = (await fs.lstat(prefix || "/")).mtime.getTime();
       const entries = await fs.readdirWithFileTypes(prefix || "/");
       for (let i = 0; i < entries.length; i += 16) {
         signal?.throwIfAborted();
@@ -75,7 +96,7 @@ export async function searchFiles(fs: ReadWriteFs, root: string, needle: string,
             const data = await fs.readFileBuffer(path);
             if (isUtf8(data) && !data.includes(0)) text = Buffer.from(data).toString("utf8").toLowerCase();
           }
-          return { path, size: stat.size, text };
+          return { path, size: stat.size, text, modified: stat.mtime.getTime() };
         }));
         for (const file of batch) {
           if (!file) continue;
@@ -89,7 +110,7 @@ export async function searchFiles(fs: ReadWriteFs, root: string, needle: string,
       while (pages.size >= 512 || used + weight > budget) pages.values().next().value!.expire();
       const handle = watcher;
       const timer = setTimeout(expire, 120_000).unref();
-      pages.set(key, { root, page, expire() {
+      pages.set(key, { root, page, modified, cursor: 0, checked: Date.now(), expire() {
         pages.delete(key);
         used -= weight;
         clearTimeout(timer);
