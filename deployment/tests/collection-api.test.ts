@@ -119,7 +119,7 @@ test("folder grants are projected without opening other mounts, including on fil
   installations.push(entry);
   await writeFile(join(root, "guide.md"), "Instructions");
   const project = () => catalogEntry(entry.agent.definition, entry, true);
-  assert.deepEqual(project().resources?.map(r => r.folder), ["guides", "catalogues"]);
+  assert.deepEqual(project().resources?.map(r => r.folder), ["guides", "catalogues", "working_documents"]);
   const views = await workspaceRequest(request({ documents: "1" }), "reference");
   assert.deepEqual((await views.json()).views, [{ id: "notes", label: "Personal notes" }]);
   assert.equal(opens.length, 0);
@@ -129,6 +129,6 @@ test("folder grants are projected without opening other mounts, including on fil
   assert.equal((await (await workspaceRequest(request(file), "reference")).json()).body, "Instructions");
   assert.deepEqual([...new Set(opens)], ["guides"]);
   granted = false;
-  assert.equal(project().resources, undefined);
+  assert.deepEqual(project().resources?.map(r => r.folder), ["working_documents"]);
   assert.equal((await workspaceRequest(request(file), "reference")).status, 403);
 });

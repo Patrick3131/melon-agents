@@ -66,7 +66,7 @@ test("summary uses published search metadata and live grants without opening pri
   assert.deepEqual(summary.skills, ["lookup", "receiving"]);
   assert.equal(summary.roles?.[0].name, "Staff");
   assert.deepEqual(summary.roles?.[0].skills, ["parcel-triage"]);
-  assert.deepEqual(summary.resources?.map(r => r.name), ["Local list", "Local files"]);
+  assert.deepEqual(summary.resources?.map(r => r.name), ["Local list", "Local files", "Reader documents"]);
   assert.doesNotMatch(JSON.stringify(summaries), /profile-only/);
   assert.equal(checks, 1);
   const selected = await readCatalog(request("agent=reader"), installed);
@@ -78,10 +78,10 @@ test("summary uses published search metadata and live grants without opening pri
   assert.equal(await readCatalog(request("summary=bad"), installed), undefined);
   assert.equal(await readCatalog(request("summary=1&summary=0"), installed), undefined);
   for (const search of ["summary=1", "agent=reader"]) {
-    assert.doesNotMatch(JSON.stringify(await readCatalog(request(search, false), installed)), /Local list|Local files/);
+    assert.doesNotMatch(JSON.stringify(await readCatalog(request(search, false), installed)), /Local list|Local files|Reader documents|working_documents/);
   }
   allow = false;
-  assert.equal((await readCatalog(request("summary=1"), installed))?.[0].resources, undefined);
+  assert.deepEqual((await readCatalog(request("summary=1"), installed))?.[0].resources?.map(r => r.folder), ["working_documents"]);
   assert.equal(reads, 0);
 });
 
