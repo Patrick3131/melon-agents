@@ -46,6 +46,7 @@ type Viewer = {
   }[];
 };
 type Doc = {
+  author?: string;
   asset?: string;
   preview?: "partial" | "binary";
   bytes?: number;
@@ -435,6 +436,7 @@ function Collection({
                   <h3 title={path}>{team ? path.split("/").at(-1) : path}</h3>
                   {team ? <small className={s.location} title={path}>
                     {[folder?.label, ...path.split("/").slice(0,-1)].filter(Boolean).join(" / ")}
+                    {current.author && " · Last edited by " + (current.author === "dashboard" ? "Studio" : current.author)}
                     {!writable && " · Read only"}
                   </small> :
                   folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>

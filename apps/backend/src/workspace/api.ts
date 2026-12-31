@@ -1,3 +1,4 @@
+import {scriptAuthor,scriptPath} from "./timeline";
 import { receiveFile } from "./receive";
 import { folderArchive, restoreFolder } from "./archive";
 import { Readable } from "node:stream";
@@ -206,6 +207,8 @@ export async function workspaceRequest(request: Request, agent: string) {
     if (!grant) throw new DocumentError(403);
     const managed=mode==="local" && !!initial?.writable && !restricted;
     async function identity(file:{path:string;revision?:string}) {
+      if (managed && initial?.root && file.revision && scriptPath(file.path))
+        return {...file,author:await scriptAuthor(initial.root,file.path,file.revision)};
       if (!managed || !file.revision || !/\.(md|txt|csv|json)$/i.test(file.path)) return file;
       const link=await store.manage({kind:"identify",path:file.path,parent:file.revision});
       return {...file,...link};

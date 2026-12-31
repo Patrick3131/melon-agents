@@ -34,6 +34,7 @@ export function withDocuments<T>(
   operation: (fs: ReadWriteFs) => Promise<T>,
   sources: readonly Source[] = [],
   writable = true,
+  observe?: (root: string, fs: ReadWriteFs) => IFileSystem,
 ) {
   // Stable ordering prevents deadlocks for installations sharing collections.
   const roots = [...new Set([root, ...sources.map(source => source.root)])].sort();
@@ -42,13 +43,14 @@ export function withDocuments<T>(
   async function perform() {
     await mkdir(root, { recursive: true });
     const fs = new ReadWriteFs({ root });
+    const mount = (root:string, disk = new ReadWriteFs({root})) => observe?.(root,disk) ?? disk;
     const knowledge = new MountableFs({
       mounts: sources.map(({ id, root, writable }) => ({
         mountPoint: "/" + id,
-        filesystem: writable ? new ReadWriteFs({ root }) : reader(root),
+        filesystem: writable ? mount(root) : reader(root),
       })),
     });
-    return active.run({ documents: writable ? fs : reader(root), knowledge }, operation, fs);
+    return active.run({ documents: writable ? mount(root,fs) : reader(root), knowledge }, operation, fs);
   }
   return acquire(0);
 }

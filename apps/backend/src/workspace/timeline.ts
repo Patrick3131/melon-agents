@@ -65,6 +65,15 @@ export async function timeline(root:string,path:string,current:FileState|null) {
   if (current && (!existing || current.revision!==last?.digest)) await record(current,"Unknown",0);
   return {
     asset,
+    async observed(file: FileState | null, author: string) {
+      if (file) return record(file,author,0);
+      // The old body is already in the timeline. Copy it within the database
+      // so large shell batches only keep paths and digests in memory.
+      await sql(`INSERT INTO melon_file_edits(event,scope,asset,path,author,saved,digest,body,pending,kind)
+        SELECT $1,scope,asset,path,$2,$3,digest,body,0,'trash' FROM melon_file_edits
+        WHERE scope=$4 AND asset=$5 AND path=$6 AND pending=0 ORDER BY position DESC LIMIT 1`,
+        [randomUUID(),author,new Date().toISOString(),scope,asset,path]);
+    },
     async replace(body:string,author:string,publish:()=>Promise<void>,kind="edit",target=path,id=asset) {
       const event=await record({body,revision:hash(body),saved:new Date().toISOString()},author,1,kind,target,id);
       await publish();
@@ -79,4 +88,18 @@ export async function timeline(root:string,path:string,current:FileState|null) {
       return row && hash(String(row.body))===row.digest ? {body:String(row.body)} : null;
     },
   };
+}
+
+// A script has one current owner and no saved source or revision history.
+export const scriptPath=(path:string)=>/\.(sh|bash|js|mjs|cjs|py)$/i.test(path);
+export async function scriptAuthor(root:string,path:string,revision:string,author?:string) {
+  const scope=scopeFor(root);
+  if (author) {
+    if (!revision) await sql("DELETE FROM melon_script_authors WHERE scope=$1 AND path=$2",[scope,path]);
+    else await sql(`INSERT INTO melon_script_authors(scope,path,digest,author) VALUES ($1,$2,$3,$4)
+      ON CONFLICT(scope,path) DO UPDATE SET digest=excluded.digest,author=excluded.author`,[scope,path,revision,author]);
+    return author;
+  }
+  const [row]=await sql("SELECT author FROM melon_script_authors WHERE scope=$1 AND path=$2 AND digest=$3",[scope,path,revision]);
+  return row ? String(row.author) : undefined;
 }

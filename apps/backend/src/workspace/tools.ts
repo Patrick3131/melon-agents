@@ -1,3 +1,4 @@
+import { observeWrites } from "./observed";
 import { receiveFile } from "./receive";
 import { invalidateSearch } from "./search-index";
 import { workspaceDatabases } from "./databases";
@@ -121,17 +122,20 @@ export function fileResolver(
         const file = read && await fixedFile(current, read);
         if (file) return file as T;
         const root = directoryFor(current);
+        const actor = current.actor && current.actor !== "coordinator" ? current.actor : current.agent;
+        const writes = changes ? observeWrites(actor.replace(/[-_]/g," ").replace(/\b\w/g,c=>c.toUpperCase())) : undefined;
         return withDocuments(root, async () => {
           try { return await operation(); }
           finally {
             // A shell call may update several mounts before an OS notification arrives.
-            if (changes) {
+            if (writes) {
+              await writes.flush();
               invalidateSearch(root);
               for (const source of current.knowledge ?? [])
                 if (source.root && source.writable) invalidateSearch(source.root);
             }
           }
-        }, mounted(current.knowledge), current.writable);
+        }, mounted(current.knowledge), current.writable,writes?.observe);
       });
     const mutate = <T>(context: ToolContext, operation: () => Promise<T>) => run(context, operation, undefined, true);
     const files = Object.fromEntries(

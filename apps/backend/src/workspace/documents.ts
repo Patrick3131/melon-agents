@@ -1,7 +1,7 @@
 import { documentRoot } from "@melon/agent-runtime/document-root";
 import type { Collection } from "./knowledge";
 import { isUtf8 } from "node:buffer";
-import {timeline,alias,locate,deletedFile,settle,trash} from "./timeline";
+import {scriptPath,scriptAuthor,timeline,alias,locate,deletedFile,settle,trash} from "./timeline";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
@@ -16,6 +16,7 @@ import { storage } from "../config";
 // product and audience. No document operation accepts an agent or workspace ID.
 export type DocumentGrant = {
   team?: string;
+  actor?: string;
   database?: string;
   binding?: string;
   knowledge?: Collection[];
@@ -78,7 +79,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown) {
   return result.data;
 }
 
-const tracked = (path:string) => /\.(md|txt|csv|json)$/i.test(path);
+export const tracked = (path:string) => /\.(md|txt|csv|json)$/i.test(path);
 const managedPath=documentPath.refine(tracked);
 const source={path:managedPath,parent:revisionId,asset:z.uuid().optional()};
 const fileAction=z.discriminatedUnion("kind",[
@@ -120,7 +121,7 @@ async function publishFile(fs:ReadWriteFs,root:string,path:string,body:string,ac
 }
 
 const limit = 1024 * 1024;
-async function readFile(fs: ReadWriteFs, path: string) {
+export async function readFile(fs: ReadWriteFs, path: string) {
   if (!(await fs.exists(path))) throw new DocumentError(404);
   const stat = await fs.lstat(path);
   if (!stat.isFile || stat.isSymbolicLink) throw new DocumentError(404);
@@ -381,7 +382,10 @@ export function documents(authorize: Authorize) {
         await access(true);
         const publish=()=>publishFile(fs,root,path,body,access,!!current);
         if (log) await log.replace(body,author,publish);
-        else await publish();
+        else {
+          await publish();
+          if (scriptPath(path)) await scriptAuthor(root,path,createHash("sha256").update(body).digest("hex"),author);
+        }
         invalidateSearch(root);
         return readFile(fs, path);
       });

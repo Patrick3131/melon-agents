@@ -32,7 +32,7 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
         const database = !lessonsOnly && sharedWorkspace?.audience === grant.audience
           ? databaseScope(id, sharedWorkspace) : undefined;
         if (!sharedWorkspace?.knowledge || grant.audience !== sharedWorkspace.audience)
-          return { ...grant, writable, agent: id, database };
+          return { ...grant, writable, agent: id, database, actor };
         const sources = lessonsOnly ? sharedWorkspace.knowledge.filter(source => source.lesson) : sharedWorkspace.knowledge;
         const knowledge = await collections(sources, {
           kind: "agent", session, role: actor, author: grant.author, audience: grant.audience, query: sql,
@@ -49,7 +49,7 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
           }
           knowledge.push(await agentGuide(installations, agent, knowledge, writable));
         }
-        return { ...grant, writable, agent: id, team: teamOf(agent), database, knowledge };
+        return { ...grant, writable, agent: id, team: teamOf(agent), database, knowledge, actor };
       }
       if ("audience" in scope) return authorize(scope);
       const run = await readRun(scope.run);

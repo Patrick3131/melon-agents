@@ -47,3 +47,42 @@ test("reused sandbox runs current shell, Python and JavaScript sources against o
   const sqlite = await run("sqlite3 :memory: 'select 1;'");
   assert.equal(sqlite.stdout.trim(), "1", sqlite.stderr);
 });
+
+test("the shell attributes completed writes, preserves replaced text and stores only current script metadata",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"observed-edits-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  process.env.WORKFLOW_LOCAL_DATA_DIR=root;
+  process.env.MELON_WORLD="local";
+  const {observeWrites}=await import("../../apps/backend/src/workspace/observed");
+  const {documents}=await import("../../apps/backend/src/workspace/documents");
+  const {scriptAuthor}=await import("../../apps/backend/src/workspace/timeline");
+  const {sql}=await import("../../apps/backend/src/store");
+  const folder=join(root,"research");
+  await mkdir(folder);
+  await writeFile(join(folder,"note.md"),"Original");
+  const store=documents(async()=>({author:"dashboard",agent:"reviewer",audience:"members",writable:true,collectionRoot:folder}));
+  const fs=await mountDocuments({justBash:await import("just-bash"),defaultFilesystem:new InMemoryFs(),
+    resolveProjectPath:p=>p,storagePath:root});
+  const shell=new Bash({fs,cwd:"/workspace",python:true});
+  async function run(command:string,actor="Writer") {
+    const writes=observeWrites(actor);
+    return withDocuments(join(root,"files"),async()=>{
+      try { return await shell.exec("cd /workspace/knowledge/research && "+command); }
+      finally {await writes.flush();}
+    },[{id:"research",root:folder,writable:true}],true,writes.observe);
+  }
+  const created=await run("echo First > note.md; echo Next >> note.md; echo 'print(12)' > score.py; python3 score.py > report.tmp; mv report.tmp report.txt");
+  assert.equal(created.exitCode,0,created.stderr);
+  const rows=await store.edits("note.md") as {author:string;event:string}[];
+  assert.deepEqual(rows.map(row=>row.author),["Writer","Unknown"]);
+  assert.deepEqual(await store.edits("note.md",0,rows[1].event),{body:"Original"});
+  assert.equal(((await store.edits("report.txt")) as {author:string}[])[0].author,"Writer");
+  const first=await store.read("score.py");
+  assert.equal(await scriptAuthor(folder,"score.py",first.revision),"Writer");
+  await run("echo 'print(18)' > score.py; rm note.md","Researcher");
+  assert.equal(await scriptAuthor(folder,"score.py",first.revision),undefined);
+  assert.equal(await scriptAuthor(folder,"score.py",(await store.read("score.py")).revision),"Researcher");
+  assert.equal((await sql("SELECT * FROM melon_script_authors")).length,1);
+  assert.equal((await sql("SELECT * FROM melon_file_edits WHERE path='score.py'")).length,0);
+  assert.equal((await sql("SELECT * FROM melon_file_edits WHERE kind='trash' AND author='Researcher'")).length,1);
+});
