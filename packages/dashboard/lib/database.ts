@@ -17,14 +17,53 @@ export function identifier(name: string) {
   return '"' + name.replaceAll('"', '""') + '"';
 }
 
-export function tableQuery(relation: Relation, search: string, sort: string, descending: boolean, filter = "", match?: { field:string; value:string }) {
+type Key = [string, string | number][];
+function primary(relation: Relation) {
+  return relation.type === "table" ? relation.columns.filter(c=>c.pk).sort((a,b)=>a.pk-b.pk) : [];
+}
+function scalar(value: unknown): value is string | number {
+  return typeof value === "string" || (typeof value === "number" && Number.isFinite(value) &&
+    (!Number.isInteger(value) || Number.isSafeInteger(value)));
+}
+
+// Links carry typed primary-key values, never a page offset or a SQL fragment.
+export function recordKey(relation:Relation,columns:string[],row:DataPage["rows"][number]) {
+  const keys = primary(relation);
+  if (!keys.length) return;
+  const pairs: Key = [];
+  for (const column of keys) {
+    const value = row[columns.indexOf(column.name)];
+    if (!scalar(value)) return;
+    pairs.push([column.name,value]);
+  }
+  const key = JSON.stringify(pairs);
+  if (key.length <= 2048) return key;
+}
+
+export function parseRecordKey(relation:Relation,raw:string): Key | undefined {
+  if (!raw || raw.length > 2048) return;
+  try {
+    const values:unknown = JSON.parse(raw);
+    const keys = primary(relation);
+    if (keys.length && Array.isArray(values) && values.length === keys.length &&
+        values.every((pair,i)=>Array.isArray(pair) && pair.length===2 &&
+          pair[0]===keys[i].name && scalar(pair[1]))) return values;
+  } catch { return; }
+}
+
+export function tableQuery(relation: Relation, search: string, sort: string, descending: boolean, filter = "", match?: { field:string; value:string }, key?: Key) {
   const columns = relation.columns.filter(c => c.hidden !== 1);
   const fields = columns.map(c => c.name);
   const selected = fields.includes(filter) ? [filter] : fields;
   const keys = columns.filter(c => c.pk).sort((a,b) => a.pk-b.pk).map(c => c.name);
   const order = [...new Set([...(fields.includes(sort) ? [sort] : []), ...(keys.length ? keys : fields)])];
   const clauses = [];
-  const params: string[] = [];
+  const params: (string|number)[] = [];
+  for (const [field,value] of key ?? []) {
+    if (!fields.includes(field)) throw Error("Unknown key column");
+    clauses.push(identifier(field) + " = ?");
+    params.push(value);
+  }
   if (match) {
     if (!fields.includes(match.field)) throw Error("Unknown related column");
     clauses.push(identifier(match.field) + " = ?");

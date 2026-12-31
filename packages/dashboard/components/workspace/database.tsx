@@ -5,12 +5,12 @@ import type { DatabaseTable } from "@melon/agent-contract";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, Pencil, ListFilter, Database, Download, History, FileJson, FileSpreadsheet, Search } from "lucide-react";
-import { database, databaseName, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
+import { database, databaseName, endpoint, exportRows, parseRecordKey, recordKey, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
 import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
 
-type Source = { team: string; agent: string; scope: string; name: string; label?: string; tables?: readonly DatabaseTable[]; match?: {field:string; value:string} };
+type Source = { team: string; agent: string; scope: string; name: string; label?: string; rowKey?: string; tables?: readonly DatabaseTable[]; match?: {field:string; value:string} };
 type Schema = { revision: string; objects: Relation[] };
 export function databaseLink(team: string, agent: string, name: string, table?: string, match?: Source["match"]) {
   return teamLink(team, "tables", { agent, view: "database", database: name, table, ...match });
@@ -28,6 +28,7 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
   const selected = table ? relations.find(o => o.name === table) : tabs[0];
   const title = (o:Relation) => source.tables?.find(t => t.name === o.name)?.label ?? o.name;
   const all = useId();
+  const key = selected && table && source.rowKey !== undefined ? parseRecordKey(selected,source.rowKey) : undefined;
   const valid = !source.match || selected?.columns.some(c => c.name === source.match?.field && c.hidden !== 1);
   function link(o:Relation) {
     return <Link key={o.name} aria-current={o === selected ? "page" : undefined} prefetch={false}
@@ -58,8 +59,13 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
           <span>{source.match.field} = {source.match.value}</span>
           <Link href={databaseLink(team,agent,name,selected.name)} prefetch={false}>Clear filter</Link>
         </div>}
-        {!valid ? <p role="alert">This column is unavailable.</p> :
-          selected ? <Grid key={JSON.stringify([name, selected.name, selected.columns, source.match])} source={source} relation={selected} revision={schema.data.revision} /> :
+        {selected && key && <div className={s.related}>
+          <span>Linked record</span>
+          <Link href={databaseLink(team,agent,name,selected.name)} prefetch={false}>Show all rows</Link>
+        </div>}
+        {source.rowKey !== undefined && !key ? <p role="alert">This record link does not match the current table.</p> :
+          !valid ? <p role="alert">This column is unavailable.</p> :
+          selected ? <Grid key={JSON.stringify([name, selected.name, selected.columns, source.match, source.rowKey])} source={source} recordId={key} relation={selected} revision={schema.data.revision} /> :
           <p>{table ? "Table unavailable. Select another table." : "This database has no tables yet."}</p>}
       </>}
   </section>;
@@ -130,7 +136,7 @@ function Recovery({source, revision, close}: {source: Source; revision: string |
   </section>;
 }
 
-function Grid({ source, relation, revision }: { source: Source; relation: Relation; revision: string }) {
+function Grid({ source, relation, revision, recordId }: { source: Source; recordId?: ReturnType<typeof parseRecordKey>; relation: Relation; revision: string }) {
   const { agent, name, scope } = source;
   const client = useQueryClient();
   const [offsets, setOffsets] = useState([0]);
@@ -150,7 +156,8 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
     mutation.reset();
     editField(undefined);
   }
-  const statement = tableQuery(relation, filter.text, sort.field, sort.desc, filter.field, source.match);
+  const statement = tableQuery(relation, filter.text, sort.field, sort.desc, filter.field, source.match, recordId);
+  const selectedKey = record?.row && recordKey(relation,record.columns,record.row);
   const base = ["workspace-db", scope, agent, name];
   const query = useQuery({ queryKey: [...base, revision, statement, offset],
     queryFn: ({ signal }) => database<DataPage>(agent, name, { action: "query", sql: statement.sql,
@@ -236,7 +243,12 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
       <header><strong>{record.row ? "Record" : "New row"}</strong>
         <button type="button" onClick={() => select(undefined)}>Close</button></header>
       {record.row && !canEdit && !name.startsWith("@") && <p>{!writable ? "Read-only view" : "Read only · No primary key"}</p>}
-      <div className={s.references}>{record.row && source.tables?.find(t => t.name === relation.name)?.links?.map(link => {
+      <div className={s.references}>
+        {selectedKey && !source.rowKey && <Link className={s.reference} prefetch={false} target="_blank" rel="noopener"
+          href={teamLink(source.team,"tables",{agent,view:"database",database:name,table:relation.name,row:selectedKey})}>
+          Open record in new tab
+        </Link>}
+        {record.row && source.tables?.find(t => t.name === relation.name)?.links?.map(link => {
         const value = record.row?.[record.columns.indexOf(link.from)];
         if (typeof value !== "string" && typeof value !== "number") return null;
         return <Link className={s.reference} key={link.table} prefetch={false}
@@ -295,7 +307,7 @@ function Grid({ source, relation, revision }: { source: Source; relation: Relati
           {visible.map(i => <td key={i}>{row[i] === null ? <em>NULL</em> :
             typeof row[i] === "object" ? <em>Binary</em> : String(row[i])}</td>)}
         </tr>)}</tbody></table>
-        {!page.rows.length && <p>{filter.text ? "No matching rows." : "No rows yet."}</p>}
+        {!page.rows.length && <p>{filter.text ? "No matching rows." : source.rowKey ? "This record is no longer available." : "No rows yet."}</p>}
       </div>
       <footer>
         <span>{page.rows.length ? offset + 1 : 0}–{offset + page.rows.length}

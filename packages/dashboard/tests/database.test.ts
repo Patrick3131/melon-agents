@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { rowChange, tableQuery } from "../lib/database";
+import { parseRecordKey, recordKey, rowChange, tableQuery } from "../lib/database";
 
 test("the grid binds search text, quotes unusual names and orders ties by the key", () => {
   const db = new DatabaseSync(":memory:");
@@ -46,4 +46,32 @@ test("linked records, counts and exports use the exact company key even with ext
     assert.equal(db.prepare(q.countSql).get(...q.params)?.["count(*)"],1);
     assert.throws(() => tableQuery(relation, "", "", false, "", {field:"secret",value:"acme"}));
   } finally { db.close(); }
+});
+
+test("record links retain every primary key component across inserts and reject stale keys", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE scores(a TEXT,b INTEGER,note TEXT, PRIMARY KEY(b,a))");
+    const columns = ["a","b","note"];
+    const relation = { name:"scores", type:"table" as const, references:[], sql:"",
+      columns: columns.map((name,i) => ({ name, pk:[2,1,0][i], required:0, hidden:0, type:"TEXT" })) };
+    const value = "O’Reilly & Co / #1 ? 東京";
+    const key = recordKey(relation,columns,[value,7,"do not include"]);
+    assert.ok(key && !key.includes("do not include"));
+    const url = new URL("https://example.test/workspace");
+    url.searchParams.set("row",key);
+    const parsed = parseRecordKey(relation,new URL(url.href).searchParams.get("row")!);
+    assert.deepEqual(parsed,[["b",7],["a",value]]);
+    const insert = db.prepare("INSERT INTO scores VALUES (?,?,?)");
+    insert.run(value,7,"wanted");
+    insert.run(value,1,"other");
+    insert.run("other",7,"other");
+    const query = tableQuery(relation,"","note",true,"",undefined,parsed);
+    assert.deepEqual(db.prepare(query.sql).all(...query.params).map(r=>r.note),["wanted"]);
+    assert.equal(db.prepare(query.countSql).get(...query.params)?.["count(*)"],1);
+    for (const raw of ["", "[]","oops",'[["b",7]]','[["x",7],["a","value"]]','[["b",7],["a",{}]]'])
+      assert.equal(parseRecordKey(relation,raw),undefined);
+    assert.equal(recordKey(relation,columns,[null,1,""]),undefined);
+    assert.equal(recordKey({...relation,type:"view"},columns,[value,1,""]),undefined);
+  } finally {db.close();}
 });
