@@ -1,3 +1,4 @@
+import { searchTables } from "./search-tables";
 import { conversationFiles, fileSources } from "./origins";
 import {scriptDetails,scriptPath,scopeFor} from "./timeline";
 import { receiveFile } from "./receive";
@@ -71,6 +72,7 @@ export async function workspaceRequest(request: Request, agent: string) {
     }
     if (params.has("search")) {
       if (!entry || write) throw new DocumentError(400);
+      if (params.has("tables")) return json(await searchTables(request,installations));
       return json(await searchWorkspace(request, installations, mode));
     }
     const id = params.get("view");

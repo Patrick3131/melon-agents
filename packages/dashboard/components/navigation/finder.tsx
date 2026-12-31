@@ -71,6 +71,20 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
     getNextPageParam: last => last.next,
     retry: false, gcTime: 0,
   });
+  type Tables = {
+    tables: { agent:string; database:string; label:string; table?:string; title?:string; field?:string }[];
+    next?:string; unavailable:string[];
+  };
+  const reader = members.find(m=>m.databaseScope);
+  const schemas = useInfiniteQuery({
+    queryKey:["search-tables",members.map(m=>m.id),team,delayed],
+    enabled:enabled && !!reader,
+    initialPageParam:"0:0",
+    queryFn:({signal,pageParam})=>api<Tables>("workspaces/"+encodeURIComponent(reader!.id)+"?"+
+      new URLSearchParams({team,search:delayed,tables:"1",cursor:pageParam}),{signal,redirect:"error"}),
+    getNextPageParam:last=>last.next,
+    retry:false,gcTime:0,refetchOnWindowFocus:false,
+  });
   const labels = agentLabels(members);
   const owner = (id: string) => team || members.find(a => a.id === id)?.groups?.[0] || "";
   const chats: Hit[] = !enabled ? [] : recentChats(rows,new Set(labels.keys())).map(row=>({
@@ -85,12 +99,20 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
     icon: FileText, title: path, detail: "File · " + label,
     href: teamLink(owner(agent), "files", { agent, view, file: path }), pin: "file" as const,
   })));
-  const unavailable = [...new Set(pages.flatMap(p => p.unavailable))];
+  const schemaPages = enabled && reader ? schemas.data?.pages ?? [] : [];
+  const tables:Hit[] = schemaPages.flatMap(list=>list.tables.map(({agent,database,label,table,title,field})=>({
+    icon:Table2, title:title ?? label.split("/").at(-1)!,
+    detail:[field ? "Field · "+field : table ? "Table" : "Database", label, !team && owner(agent)].filter(Boolean).join(" · "),
+    href:teamLink(owner(agent),"tables",{agent,view:"database",database,table}),pin:"table" as const,
+  })));
+  const unavailable = [...new Set([...pages,...schemaPages].flatMap(p => p.unavailable))];
+  if (enabled && reader && schemas.isError) unavailable.push("Tables");
   if (enabled && listings.isError) unavailable.push("Files");
   if (enabled && page.isError) unavailable.unshift("Chats");
-  return { hits:[...chats,...files],
+  return { hits:[...chats,...tables,...files],
+    moreTables:enabled && reader && schemas.hasNextPage ? ()=>void schemas.fetchNextPage() : undefined,
     more: enabled && listings.hasNextPage ? () => void listings.fetchNextPage() : undefined,
-    loading:input.length>=2 && (!enabled||page.isPending||listings.isFetching),
+    loading:input.length>=2 && (!enabled||page.isPending||listings.isFetching||schemas.isFetching),
     unavailable:unavailable.join(", ") };
 }
 
@@ -189,11 +211,12 @@ export function Finder({ mode, items, agents, activeTeam, close, opener }: {
                 {pin&&<Pin href={href} label={title+" · "+detail} kind={pin}/>}
               </div>}
             </li>)}
-          {work.loading ? <li className={s.empty}>Searching chats and files…</li> :
-            !matches.length && <li className={s.empty}>
+          {work.loading ? <li className={s.empty}>Searching workspace…</li> :
+            !matches.length && !work.moreTables && <li className={s.empty}>
               <span>{query.trim() ? "No matches" : "No available agents"}{team ? " in " + team : ""}.{query.trim() && " Try a name or fewer words."}</span>
               {team && <button className={s.widen} onClick={()=>{filter("");reset();input.current?.focus();}}>Search all agents</button>}
             </li>}
+          {work.moreTables && !work.loading && <li><button className={s.widen} onClick={work.moreTables}>Search more tables</button></li>}
           {work.more && !work.loading && <li><button className={s.widen} onClick={work.more}>More files</button></li>}
           {work.unavailable && <li className={s.empty}>Couldn’t search {work.unavailable}.</li>}
         </ul>
