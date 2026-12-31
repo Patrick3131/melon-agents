@@ -5,13 +5,13 @@ import { operatorAccess } from "../../../../operator";
 
 const slug = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,100}$/.test(v);
 
-export default async function connection(req: NextApiRequest, res: NextApiResponse) {
+export default async function connection(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   const {id, action, state, code, iss} = req.query;
-  if (!slug(id) || !slug(action)) return res.status(404).end();
+  if (!slug(id) || !slug(action)) return void res.status(404).end();
   const {local, sameSite} = operatorAccess(req);
-  if (!local || !sameSite) return res.status(403).end();
+  if (!local || !sameSite) return void res.status(403).end();
   const secure = ownerMode();
   const cookie = (secure ? "__Host-" : "") + "mcp-" + id;
   const write = (value: string) => res.setHeader("Set-Cookie", cookie + "=" + value +
@@ -21,16 +21,16 @@ export default async function connection(req: NextApiRequest, res: NextApiRespon
     [browser, agent, role] = (req.cookies[cookie] ?? "").split(".");
     if (req.method !== "GET" || !browser || !slug(agent) || typeof state !== "string" ||
         (code !== undefined && typeof code !== "string") || (iss !== undefined && typeof iss !== "string"))
-      return res.redirect(303, "/");
+      return void res.redirect(303, "/");
   } else {
     if (!["connect", "disconnect"].includes(action) || req.method !== "POST" || !req.headers.origin ||
         req.headers["x-melon-workbench"] !== "dashboard" || req.headers["content-type"] !== "application/json" ||
-        !slug(req.body?.agent)) return res.status(403).end();
+        !slug(req.body?.agent)) return void res.status(403).end();
     agent = req.body.agent;
     role = req.body.role;
     if (action === "connect") browser = randomBytes(32).toString("base64url");
   }
-  const redirect = (status: string) => res.redirect(303, "/agents/" + agent + "?connection=" + status +
+  const redirect = (status: string) => void res.redirect(303, "/agents/" + agent + "?connection=" + status +
     (slug(role) ? "#role/" + role + "/" : "#") + "connections/" + id);
   const url = new URL("/api/connections/" + id, backendOrigin);
   try {
@@ -49,9 +49,9 @@ export default async function connection(req: NextApiRequest, res: NextApiRespon
     if (response.ok && action === "connect" && data.status === "redirect")
       write([browser, agent, slug(role) ? role : ""].join("."));
     if (action === "disconnect") write("");
-    return res.status(response.status).json(data);
+    return void res.status(response.status).json(data);
   } catch {
     if (action === "callback") return redirect("failed");
-    return res.status(503).json({error: "Connection unavailable"});
+    return void res.status(503).json({error: "Connection unavailable"});
   }
 }

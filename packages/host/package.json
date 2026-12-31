@@ -1,6 +1,6 @@
 {
   "name": "@melon/host",
-  "version": "0.1.115",
+  "version": "0.1.116",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Melon Agents dashboard and Eve backend for a local agent installation",
