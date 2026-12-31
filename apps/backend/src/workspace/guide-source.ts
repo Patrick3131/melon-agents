@@ -1,50 +1,14 @@
 import { renderTeam, type Agent, type WorkspaceResource } from "@melon/agent-contract";
-import { documentRoot, openTeamFolder, openMarkdownSnapshot, roleDocuments } from "@melon/agent-runtime/document-root";
+import { documentRoot, openMarkdownSnapshot } from "@melon/agent-runtime/document-root";
 import { workspaceFolders, type Installation, type KnowledgeSource } from "@melon/agent-runtime/host";
+import { provisionTeam as provision, teamOf } from "@melon/agent-runtime/team-workspace";
 import { storage } from "../config";
 import type { Collection } from "./knowledge";
 
-export function teamOf({ definition }: Agent) {
-  const memberships = definition.groups?.filter(name => Object.hasOwn(definition.teamGuides ?? {}, name));
-  if (memberships && memberships.length > 1) throw Error("Ambiguous workspace team");
-  return memberships?.[0];
-}
-
-/** Standard installation. The storage ID is independent of the team's display name. */
-export function provisionTeam(entry: Installation): Installation {
-  const config = entry.teamWorkspace;
-  const directory = (owner: string, folder: string) =>
-    documentRoot(storage.directory, storage.postgres ? "postgres" : "local", owner, folder);
-  const team = teamOf(entry.agent);
-  if (config) {
-    if (!team || entry.sharedWorkspace) throw Error("Invalid team workspace installation");
-    entry = { ...entry, sharedWorkspace: {
-      id: "shared", audience: config.id, label: team, teamFiles: { id: config.id },
-      knowledge: [roleDocuments(() => directory(entry.agent.definition.id, "instructions"), config.files, () => true)],
-    } };
-  }
-  const shared = entry.sharedWorkspace;
-  const files = shared?.teamFiles;
-  if (!files) return entry;
-  if (!entry.access || !/^[a-z0-9][a-z0-9-]*$/.test(files.id) || shared.document ||
-      shared.knowledge?.some(s => s.id === "team" || s.id === "guide" || s.id === "working_documents"))
-    throw Error("Invalid team workspace installation");
-  const source: KnowledgeSource = {
-    id: "team", label: "Workspace", audience: team ?? shared.label,
-    collection: { id: files.id, name: team ?? shared.label, shared: true },
-    access: caller => caller.kind === "dashboard" && caller.mode !== "local" ? null : "write",
-    open: () => openTeamFolder(directory("team/" + files.id, "team"), files),
-  };
-  const connected = files.connected;
-  const valid = (name: string) => /^[\w][\w .-]*$/.test(name);
-  if (connected && (!valid(connected.folder) || Object.values(connected.sources).some(p => p && !valid(p))))
-    throw Error("Invalid connected workspace path");
-  const sources = (shared.knowledge ?? []).map(item => {
-    if (!connected || !Object.hasOwn(connected.sources, item.id)) return item;
-    const path = connected.sources[item.id];
-    return { ...item, workspacePath: connected.folder + (path ? "/" + path : "") };
-  });
-  return { ...entry, sharedWorkspace: { ...shared, knowledge: [source, ...sources] } };
+export { teamOf };
+export function provisionTeam(entry: Installation) {
+  return provision(entry, (owner, folder) =>
+    documentRoot(storage.directory, storage.postgres ? "postgres" : "local", owner, folder));
 }
 
 function root(agent: Agent) {

@@ -1,4 +1,5 @@
 import { databaseScope } from "./workspace/databases";
+import { workspaceAccess } from "@melon/agent-runtime/team-workspace";
 import { toolLabel } from "@melon/agent-runtime/inspection";
 import { roleSettings } from "@melon/agent-runtime";
 import { workspaceFolders, workspaceResources, type Installation } from "@melon/agent-runtime/host";
@@ -139,8 +140,10 @@ export function catalogEntry(
 ): Definition {
   // Static scheduler adapters belong to dashboard channels, regardless of which agent registered them.
   const transports = new Set(installed.flatMap(i => [i.scheduleTool, i.workspaceSchedules?.adapter]));
+  const files = access === true ? workspaceAccess(entry) : [];
   return {
     ...definition,
+    ...(files.length > 0 && { access: [...files, ...(definition.access ?? [])] }),
     capabilities: definition.capabilities?.filter(tool => !transports.has(tool.name)).map(tool => {
       const label = toolLabel(tool.name, entry.agent.eve?.mount, entry.conversations?.toolLabels);
       return label ? { ...tool, label } : tool;

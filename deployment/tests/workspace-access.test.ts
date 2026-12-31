@@ -445,6 +445,42 @@ test("standard team storage follows the installation ID across members and isola
   assert.notEqual(first.database, other.database);
 });
 
+test("the team catalog follows connected files, lesson owners and participating roles", async () => {
+  const { provisionTeam } = await import("../../apps/backend/src/workspace/guide-source");
+  const { catalogEntry } = await import("../../apps/backend/src/eve-catalog");
+  const { collections } = await import("../../apps/backend/src/workspace/knowledge");
+  const agent = {
+    ...entry.agent,
+    definition: { ...base.definition, id: "editors", groups: ["Books"], teamGuides: { Books: "Edit" } },
+    eve: { mount, subagents: { reviewer: { id: "editor" }, isolated: { workspace: "none" as const } } },
+  };
+  const installed = provisionTeam({
+    agent, access: () => ({ ...scope, writable: true }),
+    teamWorkspace: {
+      id: "books", files: { "agent.md": "Edit" }, lessons: true,
+      connected: { folder: "Library", sources: { style: "Style.md" } },
+      knowledge: [{
+        id: "style", label: "Editorial style",
+        document: { file: "style.md", maxLength: 100, writerRoles: ["reviewer"], inExplorer: true },
+        access: caller => caller.kind === "agent" && caller.role === "reviewer" ? "write" : "read",
+        open: () => openLocalFolder(join(dir, "editorial-style")),
+      }],
+    },
+  });
+  const rows = catalogEntry(agent.definition, installed, true).access!;
+  assert.deepEqual(rows.filter(r => r.resourceId === "folder-style").map(r => [r.actor, r.actions, r.scope]), [
+    ["coordinator", "Read only", "/workspace/Library/Style.md"],
+    ["editor", "Read and write", "/workspace/Library/Style.md"],
+  ]);
+  assert.ok(!rows.some(r => r.actor === "isolated"));
+  assert.equal(catalogEntry(agent.definition, installed, false).access, agent.definition.access);
+  const sources = installed.sharedWorkspace!.knowledge!.filter(s => s.lesson);
+  assert.deepEqual(sources.map(s => s.id), ["lessons_coordinator", "lessons_reviewer"]);
+  const notes = await collections(sources, { kind: "agent", session: child, role: "reviewer", ...scope });
+  assert.deepEqual(notes.map(n => n.id), ["lessons_reviewer"]);
+  assert.ok(notes[0].edit);
+});
+
 test("one team mount serves shell, dashboard, connected sources and old bookmarks", async () => {
   const { provisionTeam } = await import("../../apps/backend/src/workspace/guide-source");
   const { lessonContext } = await import("../../apps/backend/src/workspace/lessons");

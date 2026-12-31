@@ -156,7 +156,7 @@ export type Installation = {
     participantText?(text: string): string | undefined;
   };
   /** Standard shared files and tables for an installed team. The installation authenticates callers. */
-  teamWorkspace?: { id: string; files: Record<string, string> };
+  teamWorkspace?: import("./workspace/team").TeamWorkspace;
   sharedWorkspace?: {
     teamFiles?: import("./workspace/root").TeamFiles & {
       allow?(session: Extract<KnowledgeCaller, { kind: "agent" }>["session"]): boolean;
