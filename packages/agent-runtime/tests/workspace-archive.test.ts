@@ -69,3 +69,33 @@ test("reject corrupt archives, traversal, extra members, aliases and invalid dat
   await assert.rejects(writeArchive(join(root,"partial"),entries(),[],abort),{name:"AbortError"});
   assert.deepEqual((await readdir(root)).sort(),["bad.zip","investigation.zip"]);
 });
+
+test("oversized entries and links are rejected from the central directory before extraction",async t=>{
+  const {root,archive,target}=await setup(t);
+  await writeArchive(archive,entries());
+  const original=await readFile(archive);
+  const marker=original.indexOf(Buffer.from([0x50,0x4b,0x01,0x02]));
+  assert.ok(marker>0);
+  for (const [offset,value] of [[24,257*1024*1024],[38,0xa0000000]]) {
+    const changed=Buffer.from(original);
+    changed.writeUInt32LE(value,marker+offset);
+    await writeFile(archive,changed);
+    await assert.rejects(restoreArchive(archive,target),/size limit|Unsupported archive member/);
+    assert.deepEqual(await readdir(root),["investigation.zip"]);
+  }
+});
+
+test("managed restore rolls back all new database names when publication fails",async t=>{
+  const {root}=await setup(t);
+  const store=databases(join(root,"managed"));
+  const file=join(root,"valid.sqlite");
+  const db=new DatabaseSync(file);
+  db.exec("CREATE TABLE cases(id INTEGER PRIMARY KEY)");
+  db.close();
+  const copies=["a","b"].map(id=>({file,id}));
+  await assert.rejects(store.importCopies(copies,async()=>{throw Error("Access revoked");}),/Access revoked/);
+  assert.deepEqual(await store.run({action:"list"},false),{databases:[]});
+  await store.run({action:"create",name:"b",statements:[{sql:"CREATE TABLE original(id)"}]},true);
+  await assert.rejects(store.importCopies(copies,async()=>{}),{status:409});
+  assert.deepEqual(await store.run({action:"list"},false),{databases:["b"]});
+});
