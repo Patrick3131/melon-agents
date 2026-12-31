@@ -76,8 +76,8 @@ export async function timeline(root:string,path:string,current:FileState|null) {
         WHERE scope=$4 AND asset=$5 AND path=$6 AND pending=0 ORDER BY position DESC LIMIT 1`,
         [randomUUID(),author,new Date().toISOString(),scope,asset,path,...fields(origin)]);
     },
-    async replace(body:string,author:string,publish:()=>Promise<void>,kind="edit",target=path,id=asset) {
-      const event=await record({body,revision:hash(body),saved:new Date().toISOString()},author,1,kind,target,id);
+    async replace(body:string,author:string,publish:()=>Promise<void>,kind="edit",target=path,id=asset,origin?:Origin) {
+      const event=await record({body,revision:hash(body),saved:new Date().toISOString()},author,1,kind,target,id,origin);
       await publish();
       await confirm(event);
     },

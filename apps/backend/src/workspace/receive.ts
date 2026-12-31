@@ -9,11 +9,12 @@ import {withDocuments} from "@melon/agent-runtime/document-mount";
 import {storage} from "../config";
 import type {workspaceDatabases} from "./databases";
 import {DocumentError,documentPath} from "./documents";
-import {scriptAuthor,scriptPath,timeline} from "./timeline";
+import {type Origin,scriptAuthor,scriptPath,timeline} from "./timeline";
 import {invalidateSearch} from "./search-index";
 
 type Destination={
   root:string;path:string;author:string;signal:AbortSignal;
+  origin?:Origin;
   check:()=>Promise<void>;
   database?:{folder:string;store:ReturnType<typeof workspaceDatabases>};
 };
@@ -75,7 +76,7 @@ export async function receiveFile(input:Readable,options:Destination) {
       const data=bytes<=1024*1024 && /\.(md|txt|csv|json)$/i.test(path) ? await readFile(file) : undefined;
       if (data && isUtf8(data) && !data.includes(0)) {
         const history=await timeline(root,path,null);
-        await history.replace(data.toString("utf8"),author,publish,"import");
+        await history.replace(data.toString("utf8"),author,publish,"import",path,history.asset,options.origin);
       } else {
         await publish();
         if (scriptPath(path)) await scriptAuthor(root,path,revision,author);

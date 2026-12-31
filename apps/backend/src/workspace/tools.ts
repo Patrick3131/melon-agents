@@ -94,6 +94,23 @@ async function fixedFile(grant: DocumentGrant, input: FileRead) {
     ...(truncated && { nextOffset: start + page.length + 1 }) };
 }
 
+// Shell writes and exports use the same public conversation and actor.
+function workspaceEditor(grant: DocumentGrant, context: ToolContext) {
+  const actor = grant.actor && grant.actor !== "coordinator" ? grant.actor : grant.agent;
+  const author = actor.replace(/[-_]/g," ").replace(/\b\w/g,c=>c.toUpperCase());
+  const {parent,id,turn} = context.session;
+  let conversation: Promise<string> | undefined;
+  async function source(folder?:string) {
+    if (!folder || !id) return;
+    conversation ??= sql("SELECT id FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2",
+      [grant.agent,parent?.rootSessionId ?? id]).then(([row])=>String(row?.id ?? "")).catch(()=>"");
+    // Deeper calls know their root session but only the immediate parent's turn.
+    const sourceTurn = parent ? parent.rootSessionId===parent.sessionId ? parent.turn?.id : "" : turn?.id;
+    return {conversation:await conversation,turn:sourceTurn ?? "",folder};
+  }
+  return {author,source};
+}
+
 export function fileResolver(
   resolve: WorkspaceResolver,
   notes?: WorkspaceResolver,
@@ -122,21 +139,9 @@ export function fileResolver(
         const file = read && await fixedFile(current, read);
         if (file) return file as T;
         const root = directoryFor(current);
-        const actor = current.actor && current.actor !== "coordinator" ? current.actor : current.agent;
-        // Bind to the registered public chat. Never persist raw Eve session IDs in file metadata.
-        const {parent,id,turn} = context.session;
-        let conversation: Promise<string> | undefined;
-        async function source(directory:string) {
-          const folder = directory===root ? "working_documents" :
-            current.knowledge?.find(item=>item.root===directory)?.id;
-          if (!folder || !id) return;
-          conversation ??= sql("SELECT id FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2",
-            [current.agent,parent?.rootSessionId ?? id]).then(([row])=>String(row?.id ?? "")).catch(()=>"");
-          // Deeper calls know their root session but only the immediate parent's turn.
-          const sourceTurn = parent ? parent.rootSessionId===parent.sessionId ? parent.turn?.id : "" : turn?.id;
-          return {conversation:await conversation,turn:sourceTurn ?? "",folder};
-        }
-        const writes = changes ? observeWrites(actor.replace(/[-_]/g," ").replace(/\b\w/g,c=>c.toUpperCase()), source) : undefined;
+        const editor = changes ? workspaceEditor(current,context) : undefined;
+        const writes = editor && observeWrites(editor.author, directory => editor.source(
+          directory===root ? "working_documents" : current.knowledge?.find(item=>item.root===directory)?.id));
         return withDocuments(root, async () => {
           try { return await operation(); }
           finally {
@@ -191,7 +196,9 @@ export function fileResolver(
             const signal=context.abortSignal;
             const output=await db.download(name,{sql,params,format,revision},signal);
             try {
-              const result=await receiveFile(output.stream,{root,path:target,author:current.author,signal,
+              const editor=workspaceEditor(current,context);
+              const result=await receiveFile(output.stream,{root,path:target,author:editor.author,signal,
+                origin:await editor.source(folder ?? "working_documents"),
                 check:async()=>{
                   if (permission(await resolve(context.session),context.session)?.binding!==grant.binding)
                     throw Error("Workspace access changed");
