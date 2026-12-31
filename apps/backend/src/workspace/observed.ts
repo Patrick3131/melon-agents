@@ -1,3 +1,4 @@
+import { invalidateSearch } from "./search-index";
 import type { ReadWriteFs } from "just-bash";
 import { documentPath, readFile, tracked } from "./documents";
 import { timeline, scriptPath, scriptAuthor } from "./timeline";
@@ -22,7 +23,9 @@ export function observeWrites(author:string) {
     }
     function capture(input:string) {
       const path = input.replace(/^\//,"");
-      if (!documentPath.safeParse(path).success || !(tracked(path) || scriptPath(path))) return;
+      if (!documentPath.safeParse(path).success) return invalidateSearch(root);
+      invalidateSearch(root,path);
+      if (!(tracked(path) || scriptPath(path))) return;
       const key = JSON.stringify([root,path]);
       let writing = changes.get(key);
       if (!writing && changes.size < 512) {
@@ -37,6 +40,11 @@ export function observeWrites(author:string) {
       get(target,key) {
         const method = Reflect.get(target,key);
         if (typeof method !== "function") return method;
+        if (["mkdir","link","symlink"].includes(String(key))) return async (...args:string[]) => {
+          const path = args[key === "mkdir" ? 0 : 1].replace(/^\//,"");
+          invalidateSearch(root,documentPath.safeParse(path).success ? path : undefined);
+          return method.apply(target,args);
+        };
         if (!["writeFile","appendFile","rm","cp","mv","createExclusive"].includes(String(key)))
           return method.bind(target);
         return async (...args:string[]) => {

@@ -187,7 +187,7 @@ export function documents(authorize: Authorize) {
             if (Buffer.byteLength(body) > limit) throw new DocumentError(413);
             await fs.mkdir(dirname(path), { recursive: true });
             await fs.writeFile(path, body);
-            invalidateSearch(root);
+            invalidateSearch(root,path);
           }
         }
       });
@@ -316,7 +316,7 @@ export function documents(authorize: Authorize) {
           if (body===undefined) throw new DocumentError(404);
           const log=await timeline(root,action.target,null);
           await log.replace(body,author,()=>publishFile(fs,root,action.target,body,access),"restore",action.target,action.asset);
-          invalidateSearch(root);
+          invalidateSearch(root,action.target);
           return {path:action.target,asset:action.asset};
         }
         const {path,parent,kind}=action;
@@ -328,7 +328,7 @@ export function documents(authorize: Authorize) {
         if (kind==="copy") {
           const copy=await timeline(root,action.target,null);
           await copy.replace(current.body,author,()=>publishFile(fs,root,action.target,current.body,access),"copy");
-          invalidateSearch(root);
+          invalidateSearch(root,action.target);
           return {path:action.target,asset:copy.asset};
         }
         if (fixed.includes(path)) throw new DocumentError(403);
@@ -345,7 +345,8 @@ export function documents(authorize: Authorize) {
             await rename(from,destination);
           }
         },kind,target);
-        invalidateSearch(root);
+        invalidateSearch(root,path);
+        if (target!==path) invalidateSearch(root,target);
         return {path:target,asset:log.asset};
       });
     },
@@ -386,7 +387,7 @@ export function documents(authorize: Authorize) {
           await publish();
           if (scriptPath(path)) await scriptAuthor(root,path,createHash("sha256").update(body).digest("hex"),author);
         }
-        invalidateSearch(root);
+        invalidateSearch(root,path);
         return readFile(fs, path);
       });
     },

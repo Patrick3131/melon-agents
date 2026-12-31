@@ -148,7 +148,7 @@ export async function restoreFolder(request:Request, root:string, folder:string,
         if (await exists()) throw new DocumentError(409);
         request.signal.throwIfAborted();
         await rename(files,destination);
-        invalidateSearch(root);
+        invalidateSearch(root,name);
         return {directory:name,files:manifest.files.length,databases:copies.map(c=>c.id),
           first:available.find(p=>p===name+"/plan.md") ?? available[0],unavailable:manifest.unavailable};
       },request.signal);

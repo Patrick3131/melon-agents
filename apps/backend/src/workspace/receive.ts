@@ -80,7 +80,7 @@ export async function receiveFile(input:Readable,options:Destination) {
         await publish();
         if (scriptPath(path)) await scriptAuthor(root,path,revision,author);
       }
-      invalidateSearch(root);
+      invalidateSearch(root,path);
       return {path,revision,bytes,reused:false};
     });
   } finally {await rm(dir,{recursive:true,force:true});}

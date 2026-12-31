@@ -5,13 +5,18 @@ import type { ReadWriteFs } from "just-bash";
 
 type Entry = { path: string; size: number; text: string; modified: number };
 type Page = { children: string[]; files: Entry[] };
-type Slot = { root: string; page: Page; cursor: number; checked: number; modified: number; expire: () => void };
+type Slot = { root: string; prefix: string; page: Page; cursor: number; checked: number; modified: number; expire: () => void };
 const pages = new Map<string, Slot>();
 let used = 0;
 const budget = 64 * 1024 * 1024;
 
-export function invalidateSearch(root: string) {
-  for (const slot of pages.values()) if (slot.root === root) slot.expire();
+export function invalidateSearch(root: string, path?: string) {
+  // Expire the path's ancestors (including newly created directories) and
+  // any moved subtree, keeping the indexed contents of sibling folders.
+  for (const slot of pages.values()) {
+    if (slot.root === root && (!path || path.startsWith(slot.prefix) || slot.prefix.startsWith(path + "/")))
+      slot.expire();
+  }
 }
 
 // A disposable index per directory. The caller resolves the current grant and
@@ -67,11 +72,11 @@ export async function searchFiles(fs: ReadWriteFs, root: string, needle: string,
       if (pages.get(key)?.page === page) pages.get(key)?.expire();
     }
     // A rename can also invalidate descendants whose watchers still point
-    // at the old inode. Drop the whole root when names change.
+    // at the old inode. Missing filenames require a full refresh.
     try {
-      watcher = watch(join(root, prefix), { persistent: false }, event => {
+      watcher = watch(join(root, prefix), { persistent: false }, (event,name) => {
         expire();
-        if (event === "rename") invalidateSearch(root);
+        if (event === "rename") invalidateSearch(root,name ? prefix+name : undefined);
       });
       watcher.on("error", expire);
     } catch { dirty = true; } // No watch support or descriptor capacity. Scan normally.
@@ -110,7 +115,7 @@ export async function searchFiles(fs: ReadWriteFs, root: string, needle: string,
       while (pages.size >= 512 || used + weight > budget) pages.values().next().value!.expire();
       const handle = watcher;
       const timer = setTimeout(expire, 120_000).unref();
-      pages.set(key, { root, page, modified, cursor: 0, checked: Date.now(), expire() {
+      pages.set(key, { root, prefix, page, modified, cursor: 0, checked: Date.now(), expire() {
         pages.delete(key);
         used -= weight;
         clearTimeout(timer);

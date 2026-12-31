@@ -674,3 +674,33 @@ test("interrupted moves reconcile from disk before resolving a link or reusing i
   await store.save({path,parent:null,body:a.body});
   assert.deepEqual(await resolve(),{path:target});
 });
+
+test("an edit refreshes ancestor listings without reading sibling evidence again", async () => {
+  const { ReadWriteFs } = await import("just-bash");
+  const { searchFiles, invalidateSearch } = await import("../../apps/backend/src/workspace/search-index");
+  const root = mkdtempSync(join(dir,"search-siblings-"));
+  const store = documents(async()=>({...grant,collectionRoot:root}));
+  await store.save({path:"evidence/input.md",parent:null,body:"persisted"});
+  const fs = new ReadWriteFs({root});
+  let reads = 0;
+  const read = fs.readFileBuffer.bind(fs);
+  fs.readFileBuffer = async path => {
+    if (path.endsWith("input.md")) reads++;
+    return read(path);
+  };
+  const query = () => searchFiles(fs,root,"persisted",undefined,()=>true,1024);
+  try {
+    assert.equal((await query()).matches.length,1);
+    assert.equal(reads,1);
+    // Drain any queued creation notifications from the setup write before
+    // counting file opens triggered by edits in a different branch.
+    await new Promise(resolve=>setTimeout(resolve,200));
+    await query();
+    reads=0;
+    const plan = await store.save({path:"new/topic/plan.md",parent:null,body:"persisted"});
+    assert.equal((await query()).matches.length,2);
+    await store.save({path:plan.path,parent:plan.revision,body:"replaced"});
+    assert.deepEqual((await query()).matches,[{path:"evidence/input.md"}]);
+    assert.equal(reads,0);
+  } finally { invalidateSearch(root); }
+});

@@ -1,6 +1,5 @@
 import { observeWrites } from "./observed";
 import { receiveFile } from "./receive";
-import { invalidateSearch } from "./search-index";
 import { workspaceDatabases } from "./databases";
 import { mountedName } from "@melon/agent-contract/eve";
 import type { defineDynamic, ToolContext } from "eve/tools";
@@ -127,13 +126,7 @@ export function fileResolver(
         return withDocuments(root, async () => {
           try { return await operation(); }
           finally {
-            // A shell call may update several mounts before an OS notification arrives.
-            if (writes) {
-              await writes.flush();
-              invalidateSearch(root);
-              for (const source of current.knowledge ?? [])
-                if (source.root && source.writable) invalidateSearch(source.root);
-            }
+            await writes?.flush();
           }
         }, mounted(current.knowledge), current.writable,writes?.observe);
       });
