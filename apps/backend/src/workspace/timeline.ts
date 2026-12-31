@@ -3,9 +3,11 @@ import {relative} from "node:path";
 import {storage} from "../config";
 import {sql} from "../store";
 
+export type Origin = {conversation:string;turn:string;folder:string};
+const fields = (origin?:Origin) => [origin?.conversation ?? "",origin?.turn ?? "",origin?.folder ?? ""];
 type FileState = {body:string; revision:string; saved:string};
 const hash = (value:string) => createHash("sha256").update(value).digest("hex");
-const scopeFor=(root:string)=>hash(JSON.stringify([storage.postgres,relative(storage.directory,root)]));
+export const scopeFor=(root:string)=>hash(JSON.stringify([storage.postgres,relative(storage.directory,root)]));
 const newest="ORDER BY position DESC LIMIT 1";
 const confirm=(event:string)=>sql("UPDATE melon_file_edits SET pending=0 WHERE event=$1",[event]);
 
@@ -56,23 +58,23 @@ export async function timeline(root:string,path:string,current:FileState|null) {
   }
   const existing=current && last && last.kind!=="trash" && (await locate(root,String(last.asset)))?.path===path;
   const asset=existing ? String(last!.asset) : randomUUID();
-  async function record(file:FileState,author:string,pending:number,kind="edit",target=path,id=asset) {
+  async function record(file:FileState,author:string,pending:number,kind="edit",target=path,id=asset,origin?:Origin) {
     const event=randomUUID();
-    await sql(`INSERT INTO melon_file_edits(event,scope,asset,path,author,saved,digest,body,pending,kind)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[event,scope,id,target,author,file.saved,file.revision,file.body,pending,kind]);
+    await sql(`INSERT INTO melon_file_edits(event,scope,asset,path,author,saved,digest,body,pending,kind,conversation,source_turn,source_folder)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''),NULLIF($12,''),NULLIF($13,''))`,[event,scope,id,target,author,file.saved,file.revision,file.body,pending,kind,...fields(origin)]);
     return event;
   }
   if (current && (!existing || current.revision!==last?.digest)) await record(current,"Unknown",0);
   return {
     asset,
-    async observed(file: FileState | null, author: string) {
-      if (file) return record(file,author,0);
+    async observed(file: FileState | null, author: string, origin?:Origin) {
+      if (file) return record(file,author,0,"edit",path,asset,origin);
       // The old body is already in the timeline. Copy it within the database
       // so large shell batches only keep paths and digests in memory.
-      await sql(`INSERT INTO melon_file_edits(event,scope,asset,path,author,saved,digest,body,pending,kind)
-        SELECT $1,scope,asset,path,$2,$3,digest,body,0,'trash' FROM melon_file_edits
+      await sql(`INSERT INTO melon_file_edits(event,scope,asset,path,author,saved,digest,body,pending,kind,conversation,source_turn,source_folder)
+        SELECT $1,scope,asset,path,$2,$3,digest,body,0,'trash',NULLIF($7,''),NULLIF($8,''),NULLIF($9,'') FROM melon_file_edits
         WHERE scope=$4 AND asset=$5 AND path=$6 AND pending=0 ORDER BY position DESC LIMIT 1`,
-        [randomUUID(),author,new Date().toISOString(),scope,asset,path]);
+        [randomUUID(),author,new Date().toISOString(),scope,asset,path,...fields(origin)]);
     },
     async replace(body:string,author:string,publish:()=>Promise<void>,kind="edit",target=path,id=asset) {
       const event=await record({body,revision:hash(body),saved:new Date().toISOString()},author,1,kind,target,id);
@@ -80,7 +82,7 @@ export async function timeline(root:string,path:string,current:FileState|null) {
       await confirm(event);
     },
     async list(offset:number) {
-      return sql(`SELECT event,author,saved,digest,path,kind FROM melon_file_edits
+      return sql(`SELECT event,author,saved,digest,path,kind,conversation,source_turn FROM melon_file_edits
         WHERE scope=$1 AND asset=$2 AND pending=0 ORDER BY position DESC LIMIT 51 OFFSET $3`,[scope,asset,offset]);
     },
     async previous(event:string) {
@@ -92,14 +94,21 @@ export async function timeline(root:string,path:string,current:FileState|null) {
 
 // A script has one current owner and no saved source or revision history.
 export const scriptPath=(path:string)=>/\.(sh|bash|js|mjs|cjs|py)$/i.test(path);
-export async function scriptAuthor(root:string,path:string,revision:string,author?:string) {
+export async function scriptAuthor(root:string,path:string,revision:string,author?:string,origin?:Origin) {
   const scope=scopeFor(root);
   if (author) {
     if (!revision) await sql("DELETE FROM melon_script_authors WHERE scope=$1 AND path=$2",[scope,path]);
-    else await sql(`INSERT INTO melon_script_authors(scope,path,digest,author) VALUES ($1,$2,$3,$4)
-      ON CONFLICT(scope,path) DO UPDATE SET digest=excluded.digest,author=excluded.author`,[scope,path,revision,author]);
+    else await sql(`INSERT INTO melon_script_authors(scope,path,digest,author,conversation,source_turn,source_folder)
+      VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,''),NULLIF($7,''))
+      ON CONFLICT(scope,path) DO UPDATE SET digest=excluded.digest,author=excluded.author,
+        conversation=excluded.conversation,source_turn=excluded.source_turn,source_folder=excluded.source_folder`,
+        [scope,path,revision,author,...fields(origin)]);
     return author;
   }
-  const [row]=await sql("SELECT author FROM melon_script_authors WHERE scope=$1 AND path=$2 AND digest=$3",[scope,path,revision]);
+  const row=await scriptDetails(root,path,revision);
   return row ? String(row.author) : undefined;
+}
+export async function scriptDetails(root:string,path:string,revision:string) {
+  const [row]=await sql("SELECT author,conversation,source_turn FROM melon_script_authors WHERE scope=$1 AND path=$2 AND digest=$3",[scopeFor(root),path,revision]);
+  return row;
 }

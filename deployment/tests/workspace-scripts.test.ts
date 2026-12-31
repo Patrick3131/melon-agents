@@ -65,7 +65,7 @@ test("the shell attributes completed writes, preserves replaced text and stores 
     resolveProjectPath:p=>p,storagePath:root});
   const shell=new Bash({fs,cwd:"/workspace",python:true});
   async function run(command:string,actor="Writer") {
-    const writes=observeWrites(actor);
+    const writes=observeWrites(actor,async()=>({conversation:"chat-"+actor,turn:"turn-1",folder:"research"}));
     return withDocuments(join(root,"files"),async()=>{
       try { return await shell.exec("cd /workspace/knowledge/research && "+command); }
       finally {await writes.flush();}
@@ -83,6 +83,15 @@ test("the shell attributes completed writes, preserves replaced text and stores 
   assert.equal(await scriptAuthor(folder,"score.py",first.revision),undefined);
   assert.equal(await scriptAuthor(folder,"score.py",(await store.read("score.py")).revision),"Researcher");
   assert.equal((await sql("SELECT * FROM melon_script_authors")).length,1);
+  const [script]=await sql("SELECT * FROM melon_script_authors");
+  assert.equal(script.conversation,"chat-Researcher");
+  assert.equal(script.source_turn,"turn-1");
+  assert.equal(script.source_folder,"research");
+  assert.deepEqual((await sql("SELECT conversation FROM melon_file_edits WHERE path='note.md' ORDER BY position"))
+    .map(row=>row.conversation),[null,"chat-Writer","chat-Researcher"]);
+  const latest=await store.read("score.py");
+  await store.save({path:"score.py",parent:latest.revision,body:"print(33)"});
+  assert.equal((await sql("SELECT conversation FROM melon_script_authors"))[0].conversation,null);
   assert.equal((await sql("SELECT * FROM melon_file_edits WHERE path='score.py'")).length,0);
   assert.equal((await sql("SELECT * FROM melon_file_edits WHERE kind='trash' AND author='Researcher'")).length,1);
 });

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { refreshHistory } from "../runs/use-activity-page";
-import { refreshAfterWork, useTranscript, type Transcript } from "./chat-queries";
+import { refreshAfterWork, useChatRead, useTranscript, type Transcript } from "./chat-queries";
 import { useConversationEvents } from "./use-conversation-events";
 import { ToolRow } from "../../compact/tool-activity";
 import { linkedText, Markdown } from "../markdown";
@@ -44,6 +44,28 @@ type Props = {
   id?: string;
   views?: ReadonlyMap<string, AgentView>;
 };
+
+type ChatFile = {label:string;view:string;path:string;asset?:string;unavailable:boolean};
+function ChangedFiles({agent,id,team,busy}: {agent:string;id:string;team:string;busy:boolean}) {
+  const [offset,setOffset] = useState(0);
+  const {data,isError} = useChatRead<{files:ChatFile[];next?:number}>(
+    ["conversation-files",agent,id,offset,busy],
+    "workspaces/"+encodeURIComponent(agent)+"?conversationFiles="+encodeURIComponent(id)+"&offset="+offset,
+    {enabled:!busy,staleTime:0},
+  );
+  if (isError || !data || (!offset && !data.files.length && !data.next)) return null;
+  return <details className={styles.assignment}>
+    <summary>Files changed in this chat</summary>
+    {data.files.map(({label,view,path,asset,unavailable})=>
+      <div key={asset ?? view+"/"+path}>
+        {unavailable ? <span>{label} / {path} · Unavailable</span> :
+          <Link className="result-link" prefetch={false}
+            href={teamLink(team,"files",{agent,view,file:path,asset})}>{label} / {path}</Link>}
+      </div>)}
+    {offset>0 && <button onClick={()=>setOffset(offset-50)}>Previous files</button>}
+    {data.next!==undefined && <button onClick={()=>setOffset(data.next!)}>More files</button>}
+  </details>;
+}
 
 function ReadOnlyChat({ inspection, agent, team }: {
   inspection: InspectedConversation; agent: Definition; team?: string;
@@ -309,6 +331,7 @@ function ConversationPane({ id, title, views, agent, data, busy, delayed, choice
             </article>
           );
         })}
+        {agent.sharedWorkspace && <ChangedFiles key={id} id={id} team={team ?? ""} agent={agent.id} busy={busy}/>}
       </ChatSurface>
     );
   }

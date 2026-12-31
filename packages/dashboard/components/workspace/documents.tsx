@@ -24,7 +24,7 @@ import { Pin } from "../navigation/team-controls";
 import { MarkdownReader } from "../markdown-reader";
 import { UploadFile } from "./upload-file";
 import { FileActions,resourceHref } from "./file-actions";
-import { FileHistory } from "./file-history";
+import { FileHistory, SourceLink, type Source } from "./file-history";
 import { Downloads, RestoreFolder } from "./archive";
 import { TextPreview } from "../chat/project-files";
 import s from "./documents.module.css";
@@ -46,6 +46,7 @@ type Viewer = {
   }[];
 };
 type Doc = {
+  source?: Source;
   author?: string;
   asset?: string;
   preview?: "partial" | "binary";
@@ -436,11 +437,12 @@ function Collection({
                   <h3 title={path}>{team ? path.split("/").at(-1) : path}</h3>
                   {team ? <small className={s.location} title={path}>
                     {[folder?.label, ...path.split("/").slice(0,-1)].filter(Boolean).join(" / ")}
-                    {current.author && " · Last edited by " + (current.author === "dashboard" ? "Studio" : current.author)}
+                    {current.author && current.author!=="Unknown" && " · Last edited by " + (current.author === "dashboard" ? "Studio" : current.author)}
                     {!writable && " · Read only"}
                   </small> :
                   folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>
                     : <small>{new Date(current.saved).toLocaleString()}</small>}
+                  {team && current.source!==undefined && <small><SourceLink source={current.source}/></small>}
                 </div>
                 {team && writable && !folder?.document && /\.(md|txt|csv|json)$/i.test(path) &&
                   <FileHistory key={current.revision} scope={[session.agent,view,path]} revision={current.revision}

@@ -1,3 +1,4 @@
+import { sql } from "../store";
 import { observeWrites } from "./observed";
 import { receiveFile } from "./receive";
 import { workspaceDatabases } from "./databases";
@@ -122,7 +123,20 @@ export function fileResolver(
         if (file) return file as T;
         const root = directoryFor(current);
         const actor = current.actor && current.actor !== "coordinator" ? current.actor : current.agent;
-        const writes = changes ? observeWrites(actor.replace(/[-_]/g," ").replace(/\b\w/g,c=>c.toUpperCase())) : undefined;
+        // Bind to the registered public chat. Never persist raw Eve session IDs in file metadata.
+        const {parent,id,turn} = context.session;
+        let conversation: Promise<string> | undefined;
+        async function source(directory:string) {
+          const folder = directory===root ? "working_documents" :
+            current.knowledge?.find(item=>item.root===directory)?.id;
+          if (!folder || !id) return;
+          conversation ??= sql("SELECT id FROM melon_channel_sessions WHERE agent=$1 AND session_id=$2",
+            [current.agent,parent?.rootSessionId ?? id]).then(([row])=>String(row?.id ?? "")).catch(()=>"");
+          // Deeper calls know their root session but only the immediate parent's turn.
+          const sourceTurn = parent ? parent.rootSessionId===parent.sessionId ? parent.turn?.id : "" : turn?.id;
+          return {conversation:await conversation,turn:sourceTurn ?? "",folder};
+        }
+        const writes = changes ? observeWrites(actor.replace(/[-_]/g," ").replace(/\b\w/g,c=>c.toUpperCase()), source) : undefined;
         return withDocuments(root, async () => {
           try { return await operation(); }
           finally {

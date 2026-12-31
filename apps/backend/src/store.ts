@@ -82,6 +82,16 @@ async function connect(): Promise<Query> {
   } else if (!(await query("PRAGMA table_info(melon_file_edits)")).some(row => row.name === "kind")) {
     await query("ALTER TABLE melon_file_edits ADD COLUMN kind TEXT NOT NULL DEFAULT 'edit'");
   }
+  for (const table of ["melon_file_edits", "melon_script_authors"]) {
+    const fields = storage.postgres ? [] : await query("PRAGMA table_info(" + table + ")");
+    for (const column of ["conversation", "source_turn", "source_folder"]) {
+      if (storage.postgres || !fields.some(field => field.name === column))
+        await query("ALTER TABLE " + table + " ADD COLUMN " +
+          (storage.postgres ? "IF NOT EXISTS " : "") + column + " TEXT");
+    }
+    await query("CREATE INDEX IF NOT EXISTS " + table + "_chat ON " + table +
+      "(conversation) WHERE conversation IS NOT NULL");
+  }
   await query("CREATE INDEX IF NOT EXISTS melon_file_pending ON melon_file_edits(scope,pending)");
   await query("CREATE INDEX IF NOT EXISTS melon_file_path ON melon_file_edits(scope,path,position)");
   await query("CREATE INDEX IF NOT EXISTS melon_file_asset ON melon_file_edits(scope,asset,position)");

@@ -1,12 +1,12 @@
 import { invalidateSearch } from "./search-index";
 import type { ReadWriteFs } from "just-bash";
 import { documentPath, readFile, tracked } from "./documents";
-import { timeline, scriptPath, scriptAuthor } from "./timeline";
+import { type Origin, timeline, scriptPath, scriptAuthor } from "./timeline";
 
 // Called only on writable sandbox mounts, while withDocuments holds the lock.
 // Observe actual destinations rather than trying to parse shell commands.
 // Coalesce successive redirects in one tool call into a single final edit.
-export function observeWrites(author:string) {
+export function observeWrites(author:string, source?:(root:string)=>Promise<Origin|undefined>) {
   const changes = new Map<string,Promise<() => Promise<void>>>();
   function observe(root:string,fs:ReadWriteFs) {
     async function prepare(path:string) {
@@ -17,8 +17,9 @@ export function observeWrites(author:string) {
       return async () => {
         const after = await current();
         if (revision === after?.revision) return;
-        if (log) await log.observed(after,author);
-        else await scriptAuthor(root,path,after?.revision ?? "",author);
+        const origin = await source?.(root);
+        if (log) await log.observed(after,author,origin);
+        else await scriptAuthor(root,path,after?.revision ?? "",author,origin);
       };
     }
     function capture(input:string) {

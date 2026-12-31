@@ -5,7 +5,16 @@ import {History} from "lucide-react";
 import {IconAction} from "../ui/icon-action";
 import s from "./archive.module.css";
 
-type Change={kind:string;path:string;event:string; author:string; saved:string; digest:string};
+import {activityChatHref} from "../../lib/chat-navigation";
+
+export type Source = {conversationId:string;turnId?:string} | null;
+export function SourceLink({source}:{source?:Source}) {
+  if (source===undefined) return null;
+  if (!source) return <small>Source chat unavailable</small>;
+  return <a className={s.source} href={activityChatHref(source)}>Source chat</a>;
+}
+
+type Change={source?:Source;kind:string;path:string;event:string; author:string; saved:string; digest:string};
 type Props={
   scope:string[];
   revision:string;
@@ -40,10 +49,10 @@ export function FileHistory({scope,revision,list,read,review}:Props) {
         <div className={s.changes}>{changes.data.slice(0,50).map((item,i)=>{
           const current=!offset && !i && item.digest===revision;
           const verb=({move:"Moved",trash:"Deleted",copy:"Duplicated",restore:"Restored"} as Record<string,string>)[item.kind];
-          return <button title={item.path} key={item.event} disabled={current} onClick={()=>select(item.event)}>
+          return <div className={s.change} key={item.event}><button title={item.path} disabled={current} onClick={()=>select(item.event)}>
             {new Date(item.saved).toLocaleString()}
             <small>{verb && verb+" · "}{item.author==="dashboard"?"Studio":item.author}{current?" · Current":""}</small>
-          </button>;
+          </button><SourceLink source={item.source}/></div>;
         })}</div>}
       <footer>
         {selected ? <button onClick={()=>select("")}>Back</button> : <>

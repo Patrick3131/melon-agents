@@ -1,4 +1,5 @@
-import {scriptAuthor,scriptPath} from "./timeline";
+import { conversationFiles, fileSources } from "./origins";
+import {scriptDetails,scriptPath,scopeFor} from "./timeline";
 import { receiveFile } from "./receive";
 import { folderArchive, restoreFolder } from "./archive";
 import { Readable } from "node:stream";
@@ -38,6 +39,11 @@ export async function workspaceRequest(request: Request, agent: string) {
     const entry = installations.find(
       ({ agent: installed }) => installed.definition.id === agent,
     );
+    if (params.has("conversationFiles")) {
+      if (mode!=="local" || !entry || write) throw new DocumentError(403);
+      return json(await conversationFiles(request,entry,z.uuid().parse(params.get("conversationFiles")),
+        z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(params.get("offset") ?? 0)));
+    }
     if (params.has("database")) {
       const key = databaseScope(agent, entry?.sharedWorkspace);
       if (!key || mode !== "local") throw new DocumentError(403);
@@ -208,10 +214,13 @@ export async function workspaceRequest(request: Request, agent: string) {
     const managed=mode==="local" && !!initial?.writable && !restricted;
     async function identity(file:{path:string;revision?:string}) {
       if (managed && initial?.root && file.revision && scriptPath(file.path))
-        return {...file,author:await scriptAuthor(initial.root,file.path,file.revision)};
+        return {...file,...await fileSources(request)(await scriptDetails(initial.root,file.path,file.revision) ?? {})};
       if (!managed || !file.revision || !/\.(md|txt|csv|json)$/i.test(file.path)) return file;
       const link=await store.manage({kind:"identify",path:file.path,parent:file.revision});
-      return {...file,...link};
+      if (!initial?.root || !("asset" in link) || !link.asset) return file;
+      const [last] = await sql("SELECT author,conversation,source_turn FROM melon_file_edits WHERE scope=$1 AND asset=$2 AND pending=0 AND digest=$3 ORDER BY position DESC LIMIT 1",
+        [scopeFor(initial.root),link.asset,file.revision]);
+      return {...file,...link,...await fileSources(request)(last ?? {})};
     }
     if (params.has("upload")) {
       if (!managed || !write || !initial?.root || !source || !request.body || initial.lesson ||
@@ -239,7 +248,12 @@ export async function workspaceRequest(request: Request, agent: string) {
     }
     if (params.has("edits")) {
       if (mode!=="local" || !initial?.writable || restricted || write) throw new DocumentError(403);
-      return json(await store.edits(params.get("edits")!,Number(params.get("offset")),params.get("event") ?? undefined));
+      const edits = await store.edits(params.get("edits")!,Number(params.get("offset")),params.get("event") ?? undefined);
+      if (!Array.isArray(edits)) return json(edits);
+      const history = await Promise.all(edits.map(fileSources(request)));
+      const current = await authorize();
+      if (!current?.writable || current.collectionRoot!==grant.collectionRoot) throw new DocumentError(403);
+      return json(history);
     }
     if (params.has("restoreFolder")) {
       const key=databaseScope(agent,shared);
