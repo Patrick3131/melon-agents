@@ -6,7 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Database, ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, RefreshCw, Table2, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { alphabetical } from "../../lib/alphabetical";
 import { DatabaseView, databaseLink } from "./database";
 import { endpoint } from "../../lib/database";
@@ -22,6 +22,33 @@ import { TeamFolder } from "./documents";
 import s from "./team-data.module.css";
 
 type Team = { team: string; members: Definition[] };
+
+// Keep native links and disclosure buttons tabbable. Arrows move focus only.
+function navigateExplorer(event: KeyboardEvent<HTMLElement>) {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.defaultPrevented) return;
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || target.closest("[popover], dialog") ||
+      !target.matches("button[aria-expanded], a:has(span)")) return;
+  const { key, currentTarget } = event;
+  if (!["ArrowDown","ArrowUp","ArrowLeft","ArrowRight","Home","End"].includes(key)) return;
+  const items = Array.from(currentTarget.querySelectorAll<HTMLElement>("button[aria-expanded], a:has(span)"))
+    .filter(item => item.getClientRects().length && !item.closest("[popover], dialog"));
+  const index = items.indexOf(target);
+  if (index < 0) return;
+  event.preventDefault();
+  const expanded = target.getAttribute("aria-expanded");
+  if (key === "ArrowRight") {
+    if (expanded === "false") target.click();
+    else if (expanded === "true" && target.parentElement?.contains(items[index+1] ?? null)) items[index+1]?.focus();
+  } else if (key === "ArrowLeft") {
+    if (expanded === "true") target.click();
+    else items.slice(0,index).reverse().find(item =>
+      item.matches("button[aria-expanded=true]") && item.parentElement?.contains(target))?.focus();
+  } else {
+    const next = key === "Home" ? 0 : key === "End" ? items.length-1 : index+(key === "ArrowUp" ? -1 : 1);
+    items[next]?.focus();
+  }
+}
 
 function Roster({ team, members, href }: Team & { href: string }) {
   // The full roster is generated only when explicitly opened.
@@ -239,7 +266,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
         : folderButton(link(entry), resourceName(entry), folderView(entry)),
     })),
   ].sort((a, b) => Number(a.folder) - Number(b.folder) || alphabetical(a.name, b.name));
-  const tree = <nav aria-label="Workspace explorer" className={s.tree} onClick={event => {
+  const tree = <nav aria-label="Workspace explorer" className={s.tree} onKeyDown={navigateExplorer} onClick={event => {
     if ((event.target as Element).closest("a")) show(false);
   }}>
     <h3>Files</h3>

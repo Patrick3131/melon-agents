@@ -7,7 +7,7 @@ import type { Destination } from "./table-import";
 const TableImport = dynamic(() => import("./table-import"));
 import { useRouter } from "next/navigation";
 import {
-  ChevronRight, Ellipsis, Folder, FolderOpen, LoaderCircle, FileText,
+  ChevronRight, Ellipsis, Folder, FolderOpen, FileText,
   ArrowLeft, Download,
   LockKeyhole,
   Plus,
@@ -617,7 +617,7 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
     (pages.error as {status?:number} | null)?.status === 404;
   if ((pages.error && !virtual) || denied(reveal.error))
     return <p role="alert">Folder unavailable. <button onClick={refresh}>Retry</button></p>;
-  if (!first && !virtual) return <LoaderCircle className={s.pending} size={15} role="status" aria-label="Opening folder" />;
+  if (!first && !virtual) return <span className={s.pending} role="status" aria-label="Opening folder" />;
   const files = [...nodes.values()].filter(item => !item.directory);
   const folders = new Set([...nodes.values()].filter(item => item.directory).map(item => item.path));
   const links: ReactNode[] = [];

@@ -415,12 +415,19 @@
   :is(div):not(:hover, :focus-within) > .tree > .actions { opacity: 0; pointer-events: none; }
   div:has(> .tree > .folder:hover):not(:focus-within) > .tree > .actions { opacity: 0; }
 }
-.pending {
-  position: absolute; top: 8px; right: 8px; color: var(--muted);
-  animation: directory-spin 1s linear infinite;
+.pending { position:absolute; width:1px; height:1px; overflow:hidden; }
+/* Keep the folder glyph for fast reads. Use its own slot on slow ones. */
+button[aria-expanded=true]:has(~ .pending) > svg:nth-child(2) {
+  box-sizing:border-box;
+  animation: directory-wait 0s 180ms forwards, directory-spin 1s 180ms linear infinite;
 }
-@keyframes directory-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .pending { animation: none; } }
+@keyframes directory-wait {
+  to { border:2px solid currentColor; border-right-color:transparent; border-radius:50%; stroke:transparent; }
+}
+@keyframes directory-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  button[aria-expanded=true]:has(~ .pending) > svg:nth-child(2) { animation:directory-wait 0s 180ms forwards; }
+}
 @media (pointer: coarse) {
   div:has(> .tree > .actions) > button { padding-right: 88px; }
   .tree .actions > :is(a, button), .tree .folder :is(button, a), .fileHeader button,
