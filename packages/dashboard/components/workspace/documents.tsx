@@ -424,7 +424,7 @@ function Collection({
                   onClick={() => { clear(); open(undefined); }}>
                   <ArrowLeft size={17} />
                 </button>}
-                <div>
+                <div className={s.fileTitle}>
                   <h3 title={path}>{team ? path.split("/").at(-1) : path}</h3>
                   {team ? <small className={s.location} title={path}>
                     {[folder?.label, ...path.split("/").slice(0,-1)].filter(Boolean).join(" / ")}
