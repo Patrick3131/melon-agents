@@ -8,7 +8,7 @@ const TableImport = dynamic(() => import("./table-import"));
 import { useRouter } from "next/navigation";
 import {
   ChevronRight, Ellipsis, Folder, FolderOpen, FileText,
-  ArrowLeft, Download,
+  ArrowLeft, Download, MessageCircleQuestion,
   LockKeyhole,
   Plus,
   RefreshCw,
@@ -16,6 +16,7 @@ import {
   CodeXml,
   Pencil,
 } from "lucide-react";
+import { fileQuestion } from "../../lib/directory";
 import { documentLink } from "../../lib/document-link";
 import { api } from "../../lib/api";
 import { FileTree, type FolderExpansion } from "./file-tree";
@@ -88,6 +89,7 @@ function request<T>(
   });
 }
 type TeamFolderView = {
+  chat?: { team:string; recipients:{id:string;name:string}[] };
   directory?:string;
   asset?: string;
   destination?: Destination;
@@ -100,6 +102,30 @@ type TeamFolderView = {
   creating: boolean;
   href: (path?: string, create?: boolean) => string;
 };
+function FileQuestion({chat, folder, path, fail}: {
+  chat: NonNullable<TeamFolderView["chat"]>; folder:string; path:string; fail:(message:string)=>void;
+}) {
+  const id = useId();
+  const router = useRouter();
+  function ask(agent:string) {
+    document.getElementById(id)?.hidePopover();
+    try { router.push(fileQuestion(agent, chat.team, folder, path)); }
+    catch { fail("Couldn’t open a draft. Allow browser storage and try again."); }
+  }
+  const single = chat.recipients.length === 1;
+  return <>
+    <IconAction label="Ask about this file">
+      <button type="button" popoverTarget={single ? undefined : id}
+        onClick={single ? () => ask(chat.recipients[0].id) : undefined}>
+        <MessageCircleQuestion size={16} aria-hidden />
+      </button>
+    </IconAction>
+    {!single && <div id={id} popover="auto" role="group" aria-label="Choose an agent" className={s.folderMenu}>
+      {chat.recipients.map(m => <button key={m.id} type="button" onClick={()=>ask(m.id)}>{m.name}</button>)}
+    </div>}
+  </>;
+}
+
 type DocumentProps = {
   fragment?: string;
   folder?: string;
@@ -446,6 +472,8 @@ function Collection({
                     {current.source!==undefined && <> · <SourceLink source={current.source}/></>}
                   </small>}
                 </div>
+                {team?.chat && team.chat.recipients.length > 0 &&
+                  <FileQuestion chat={team.chat} folder={view.slice("knowledge/".length)} path={path} fail={fail}/>}
                 {team && writable && !folder?.document && /\.(md|txt|csv|json)$/i.test(path) &&
                   <FileHistory key={current.revision} scope={[session.agent,view,path]} revision={current.revision}
                     list={(offset,signal)=>request(session,{view,edits:path,offset:String(offset)},undefined,signal)}

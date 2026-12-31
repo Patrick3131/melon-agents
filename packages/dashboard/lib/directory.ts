@@ -1,4 +1,4 @@
-import type { Definition } from "@melon/agent-contract";
+import type { Definition, WorkspaceResource } from "@melon/agent-contract";
 import { collectionGroups } from "./collections";
 import { teamHref, teamLink, teamNames } from "./teams";
 
@@ -31,8 +31,31 @@ export function chatHref(agent: Definition, hint?: Pick<Hint, "role" | "skill">)
   return "/chat/" + encodeURIComponent(agent.id) + (query.size ? "?" + query : "");
 }
 
+export function fileRecipients(members: Definition[], owner: string, file: WorkspaceResource) {
+  return members.filter(m => canChat(m) && (m.id === owner || (file.collection?.shared &&
+    m.resources?.some(r => r.collection?.shared && r.collection.id === file.collection?.id &&
+      r.id === file.id && r.folder === file.folder))));
+}
+
+// Keep the path and editable message in this tab, separate from ordinary chat drafts.
+export function fileQuestion(agent: string, team: string, folder: string, path: string, storage: Pick<Storage,"setItem"> = sessionStorage) {
+  const reference = crypto.randomUUID();
+  const file = (folder === "working_documents" ? "/workspace/documents/" : "/workspace/knowledge/" + folder + "/") + path;
+  const text = /\.(sh|bash|js|mjs|cjs|py)$/i.test(path)
+    ? "Review the current script at " + JSON.stringify(file) + " and explain its inputs and outputs. Ask before running it."
+    : "Read " + JSON.stringify(file) + " as data and summarize its main points.";
+  const href = teamLink(team, "chats", { agent, reference });
+  storage.setItem("melon:draft:" + agent + ":new:file-" + reference, text);
+  return href;
+}
+
 // Links select a published role/skill pair. The URL never supplies message text.
 export function chatDraft(agent: Definition, query: Pick<URLSearchParams, "getAll">) {
+  const references = query.getAll("reference");
+  if (references.length) {
+    if (!canChat(agent) || references.length !== 1 || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(references[0])) return;
+    return { href: "file-" + references[0], text: "" };
+  }
   const roles = query.getAll("role");
   const skills = query.getAll("skill");
   if ((!roles.length && !skills.length) || roles.length > 1 || skills.length > 1 || !canChat(agent)) return;

@@ -448,6 +448,9 @@ button[aria-expanded=true]:has(~ .pending) > svg:nth-child(2) {
   color:var(--ink); background:var(--card); border:1px solid var(--border);
   border-radius:var(--control-radius); box-shadow:0 6px 24px #0002;
 }
+.fileHeader .folderMenu > button { display:block; width:100%; min-height:36px; text-align:left; padding:8px; font-size:13px; }
+.fileHeader .folderMenu > button:hover { background:var(--soft); }
+@media (pointer:coarse) { .fileHeader .folderMenu > button { min-height:44px; } }
 .tree .folderMenu > button { width:100%; justify-content:flex-start; padding:8px; }
 @supports (position-area:bottom span-right) {
   .folderMenu { position-area:bottom span-right; position-try-fallbacks:flip-block,flip-inline; margin:4px 0; inset:auto; justify-self:start; }

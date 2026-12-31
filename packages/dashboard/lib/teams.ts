@@ -34,7 +34,7 @@ export function teamLink(team: string, tab: "members" | "files" | "tables" | "ch
   }
   if (tab === "chats") {
     if (chat) return scopedPath("/s/" + encodeURIComponent(chat), team);
-    if (agent) return scopedPath("/chat/" + encodeURIComponent(agent), team, { role, skill, intent:selection.intent === "schedule" ? "schedule" : undefined });
+    if (agent) return scopedPath("/chat/" + encodeURIComponent(agent), team, { role, skill, reference:selection.reference, intent:selection.intent === "schedule" ? "schedule" : undefined });
     return scopedPath("/activity", team, {type:"chats"});
   }
   return tab === "members" ? teamHref(team) : scopedPath("/workspace", team, { tab, ...selection });

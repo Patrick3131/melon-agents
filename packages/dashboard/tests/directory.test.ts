@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Definition } from "@melon/agent-contract";
-import { agentLabels, canChat, chatDraft, chatHref, conversationChoices, directory, directoryMembers, findDestinations, matchDestination, destinationLink, pinnedDestination } from "../lib/directory";
+import { agentLabels, canChat, fileRecipients, fileQuestion, chatDraft, chatHref, conversationChoices, directory, directoryMembers, findDestinations, matchDestination, destinationLink, pinnedDestination } from "../lib/directory";
 
 function definition(id: string): Definition {
   return { id, name: "Analyst", version: "1", description: "Service desk",
@@ -196,4 +196,39 @@ test("document pins preserve a scoped file ID and reject malformed IDs",()=>{
   assert.equal(pinnedDestination(href,[],items),undefined);
   assert.equal(pinnedDestination(path+"&asset=malformed",[member],items),undefined);
   assert.equal(pinnedDestination(href+"&asset=extra",[member],items),undefined);
+});
+
+test("file questions keep paths out of links and drafts separate from regular chats", () => {
+  const agent = { ...definition("writer"), dashboardChat: true };
+  const saved = new Map<string,string>();
+  const storage = { setItem: (key:string,value:string) => saved.set(key,value) };
+  for (const [folder, file, expected] of [
+    ["working_documents", "plan.md", "/workspace/documents/plan.md"],
+    ["research", "Scripts/score.py", "/workspace/knowledge/research/Scripts/score.py"],
+  ]) {
+    const url = new URL(fileQuestion(agent.id,"North",folder,file,storage), "https://example.test");
+    assert.equal(url.pathname, "/chat/writer");
+    assert.equal(url.searchParams.get("team"), "North");
+    assert.ok(!url.href.includes(file));
+    const draft = chatDraft(agent, url.searchParams)!;
+    const message = saved.get("melon:draft:writer:new:" + draft.href)!;
+    assert.ok(message.includes(expected));
+    if (file.endsWith(".py")) assert.match(message, /Ask before running/);
+    assert.equal(chatDraft(definition("external"), url.searchParams), undefined);
+    url.searchParams.append("reference","extra");
+    assert.equal(chatDraft(agent,url.searchParams), undefined);
+  }
+  assert.equal(saved.size, 2);
+  assert.equal(chatDraft(agent,new URLSearchParams("reference=run")), undefined);
+});
+
+test("shared file questions only offer chat agents with the same folder registration", () => {
+  const folder = { ...definition("a").resources![0], folder:"scripts",
+    collection:{id:"shared", name:"Team", shared:true} };
+  const writer = { ...definition("writer"), dashboardChat:true, resources:[folder] };
+  const members = [writer, {...writer,id:"research"}, {...writer,id:"offline",dashboardChat:false},
+    {...writer,id:"other",resources:[{...folder,folder:"other"}]},
+    {...writer,id:"local",resources:[{...folder,collection:undefined}]}];
+  assert.deepEqual(fileRecipients(members,"writer",folder).map(m=>m.id), ["writer","research"]);
+  assert.deepEqual(fileRecipients(members,"local",{...folder, collection:undefined}).map(m=>m.id), ["local"]);
 });

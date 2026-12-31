@@ -7,6 +7,7 @@ import { Database, ChevronRight, Download, FileText, Folder, FolderOpen, FolderT
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import { fileRecipients } from "../../lib/directory";
 import { alphabetical } from "../../lib/alphabetical";
 import { DatabaseView, databaseLink } from "./database";
 import { endpoint } from "../../lib/database";
@@ -341,7 +342,8 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       </header>}
       {resource.folder ?
         <div className={s.files} data-workspace="">
-          <TeamFolder agent={active.agent} folder={resource.folder} team={{...folderProps(active), destination:importDestination(active)}} />
+          <TeamFolder agent={active.agent} folder={resource.folder} team={{...folderProps(active), destination:importDestination(active),
+            chat: { team, recipients:fileRecipients(members,active.agent,resource) }}} />
         </div> :
         <ChatResults key={href} agent={active.agent} resource={resource} href={href} team={{ name: team, members }}
           target={record} draft={draft} />}
