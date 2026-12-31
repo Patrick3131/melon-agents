@@ -1,5 +1,6 @@
 import { codexModel } from "./codex";
-import { workflowDescription, workflowInput } from "../tools/workflow-help";
+import { bashDescription, scriptGuide } from "../tools/sandbox/capabilities";
+import { workflowDescription, workflowGuide, workflowInput } from "../tools/workflow-help";
 import { customProvider, gateway, wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { createHash, randomUUID } from "node:crypto";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
@@ -14,7 +15,7 @@ export function selectedModelId() {
 
 export function delegatedModel(parent: string, override?: string) {
   if (!override) return parent;
-  return openAICompatibleConfig() ? "openai-compatible/" + override : override;
+  return !override.startsWith("codex/") && openAICompatibleConfig() ? "openai-compatible/" + override : override;
 }
 
 // Eve rebuilds the Code Mode description after registration. Reflect only
@@ -24,13 +25,39 @@ function visibleTools(transports?: ReadonlySet<string>): LanguageModelMiddleware
     specificationVersion: "v4",
     async transformParams({ params }) {
       const tools = params.tools?.filter(tool => !transports?.has(tool.name));
-      const discovery = tools?.some(tool => tool.name === "eve__search");
-      return { ...params, tools: tools?.map(tool => {
-        if (tool.type !== "function" || tool.name !== "workflow") return tool;
+      // Eve's dynamic instructions run before it finalises the per-call tool list.
+      // Use that final list without making another discovery or permission request.
+      const choice = params.toolChoice;
+      const available = tools?.filter(tool => tool.type === "function" && choice?.type !== "none" &&
+        (choice?.type !== "tool" || choice.toolName === tool.name)) ?? [];
+      const names = new Set(available.map(tool => tool.name.split("__").at(-1)));
+      const discovery = available.some(tool => tool.name === "eve__search");
+      const skills = available.some(tool => tool.name === "eve__skill");
+      const delegates = available.some(tool => tool.type === "function" &&
+        (tool.name === "agent" || (tool.inputSchema.properties?.message && tool.inputSchema.properties.taskId)));
+      const scripts = available.some(tool => tool.type === "function" &&
+        tool.name.split("__").at(-1) === "bash" && tool.description?.includes(bashDescription));
+      const guidance = [
+        "Choose the simplest effective approach. Verify important results and answer concisely.",
+        names.has("read_file") && "Read relevant sections. Session scratch files are temporary.",
+        (names.has("grep") || names.has("glob")) && "Find existing work before creating a copy.",
+        scripts && scriptGuide && `Use small scripts with ${scriptGuide} for extraction or repeated checks. Inspect unfamiliar scripts first.`,
+        names.has("workflow") && workflowGuide,
+        names.has("workspace_database") && "Use managed SQLite for structured datasets.",
+        discovery && "Discover additional tools on demand.",
+        skills && "Consult relevant skills as needed.",
+        delegates && "Delegate distinct tasks when helpful. Request concise findings and evidence links, never private scratch paths.",
+      ].filter(Boolean).join(" ");
+      const prompt = [...params.prompt];
+      const first = prompt[0];
+      if (first?.role === "system") prompt[0] = { ...first, content: first.content + "\n\n" + guidance };
+      else prompt.unshift({ role: "system", content: guidance });
+      return { ...params, prompt, tools: tools?.map(tool => {
+        if (tool.type !== "function" || tool.name.split("__").at(-1) !== "workflow") return tool;
         const { properties } = tool.inputSchema;
         if (!properties?.js || typeof properties.js !== "object") return tool;
         return {
-          ...tool, description: workflowDescription(!!transports, discovery),
+          ...tool, description: workflowDescription(delegates, discovery),
           inputSchema: { ...tool.inputSchema, properties: {
             ...properties, js: { ...properties.js, description: workflowInput },
           } },
@@ -41,18 +68,16 @@ function visibleTools(transports?: ReadonlySet<string>): LanguageModelMiddleware
 }
 
 export function selectModel(sessionId: string, override?: string, transports?: ReadonlySet<string>) {
-  const selection = resolveModel(sessionId, override);
-  if (!transports && typeof selection === "string") return selection;
-  const resolved = typeof selection === "string" ? { model: gateway(selection) } : selection;
+  const resolved = resolveModel(sessionId, override);
   return { ...resolved, model: wrapLanguageModel({ model: resolved.model, middleware: visibleTools(transports) }) };
 }
 
-function resolveModel(sessionId: string, override?: string) {
+function resolveModel(sessionId?: string, override?: string) {
   if (override?.startsWith("codex/")) {
     return { model: codexModel(override.slice("codex/".length), codexEffort().value), modelContextWindowTokens: codexWindow() };
   }
   const config = openAICompatibleConfig();
-  if (!config) return override ?? gatewayModel;
+  if (!config) return { model: gateway(override ?? gatewayModel), modelContextWindowTokens: undefined };
   const modelId = override ?? config.modelId;
 
   return {
@@ -117,18 +142,17 @@ export function webCompaction(model: string) {
 // Resolve dynamic subagent IDs without redirecting unrelated Gateway models.
 export function configureProvider(overrides: (string | undefined)[] = []) {
   const config = openAICompatibleConfig();
-  if (!config) return;
-  const ids = new Set([config.modelId, ...overrides.filter((id): id is string => !!id && !id.startsWith("codex/"))]);
-  const summary = summaryId(config);
+  const ids = new Set([config?.modelId ?? gatewayModel, ...overrides.filter((id): id is string => !!id)]);
+  const summary = config && summaryId(config);
   const sdk = globalThis as typeof globalThis & { AI_SDK_DEFAULT_PROVIDER?: typeof gateway };
   Object.assign(sdk, { AI_SDK_DEFAULT_PROVIDER: customProvider({
     languageModels: {
-      ...Object.fromEntries([...ids].map(modelId => [
-        "openai-compatible/" + modelId, wrapLanguageModel({
-          model: compatibleModel({ ...config, modelId }), middleware: visibleTools(),
-        }),
-      ])),
-      ...(summary && { [summary]: compatibleModel(config, undefined, true) }),
+      ...Object.fromEntries([...ids].map(modelId => {
+        const id = delegatedModel(modelId, modelId);
+        const { model } = resolveModel(undefined, modelId);
+        return [id, wrapLanguageModel({ model, middleware: visibleTools() })];
+      })),
+      ...(config && summary && { [summary]: compatibleModel(config, undefined, true) }),
     },
     fallbackProvider: sdk.AI_SDK_DEFAULT_PROVIDER ?? gateway,
   }) });

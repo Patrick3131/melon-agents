@@ -13,4 +13,4 @@ export function workflowTool(exclude?: readonly string[]) {
 
 export default workflowTool();
 
-export const workflowGuide = `Use direct tools for simple lookups. Workflow can calculate, filter or combine independent calls. Return only useful results and check completed operations before retrying a partial failure.`;
+export { workflowGuide } from "./workflow-help";

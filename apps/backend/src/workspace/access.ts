@@ -7,7 +7,7 @@ import { inheritsWorkspace, type WorkspaceResolver } from "./session";
 
 export const workspaceGrant = roleGrant();
 
-export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver {
+export function roleGrant(role?: string): WorkspaceResolver {
   return async session => {
     if (!session.auth.current) return null;
     for (const { agent, access, sharedWorkspace } of installations) {
@@ -25,12 +25,16 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
       if (!scope) continue;
       const id = agent.definition.id;
       async function authorize(grant: { audience: string; author: string; writable: boolean; binding?: string }) {
-        const { writable } = grant;
-        const database = !lessonsOnly && sharedWorkspace?.audience === grant.audience
+        const teamAllowed = sharedWorkspace?.teamFiles?.allow?.(session) !== false;
+        const writable = teamAllowed && grant.writable;
+        const database = teamAllowed && sharedWorkspace?.audience === grant.audience
           ? databaseScope(id, sharedWorkspace) : undefined;
+        if (sharedWorkspace?.teamFiles && grant.audience !== sharedWorkspace.audience)
+          throw Error("Workspace access changed");
         if (!sharedWorkspace?.knowledge || grant.audience !== sharedWorkspace.audience)
           return { ...grant, writable, agent: id, database, actor };
-        const sources = lessonsOnly ? sharedWorkspace.knowledge.filter(source => source.lesson) : sharedWorkspace.knowledge;
+        const sources = sharedWorkspace.knowledge.filter(source =>
+          teamAllowed || source.id !== "team");
         const knowledge = await collections(sources, {
           kind: "agent", session, role: actor, author: grant.author, audience: grant.audience, query: sql,
         });
@@ -46,7 +50,9 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
           }
           knowledge.push(await agentGuide(installations, agent, knowledge, writable));
         }
-        return { ...grant, writable, agent: id, team: teamOf(agent), database, knowledge, actor };
+        const teamRoot = !teamAllowed ? null : sharedWorkspace.teamFiles && knowledge.find(s => s.id === "team")?.root;
+        if (sharedWorkspace.teamFiles && teamAllowed && !teamRoot) throw Error("Team workspace unavailable");
+        return { ...grant, writable, agent: id, team: sharedWorkspace.teamFiles?.id ?? teamOf(agent), database, knowledge, actor, teamRoot };
       }
       if ("audience" in scope) {
         const grant = await authorize(scope);

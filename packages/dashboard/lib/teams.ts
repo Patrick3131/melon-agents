@@ -57,7 +57,7 @@ export function teamMarkdown(name: string, agents: Definition[]) {
 // Recognize explicit workspace references only. Keep punctuation outside the link
 // and never treat part of an external URL as an agent document.
 export function workspaceReferences(text: string, resolve: (value: string) => string | undefined) {
-  const pattern = /(?<![^\s("'\x60])(?:\/workspace\/)?(?:documents|knowledge\/[a-z0-9_-]+)\/[\p{L}\p{M}\p{N}_.~%+\/-]*[\p{L}\p{N}_~-](?=$|[\s'",;:!?)\x60]|\.(?:\s|$))/gu;
+  const pattern = /(?<![^\s("'\x60])(?:\/workspace\/|(?:documents|knowledge\/[a-z0-9_-]+)\/)[\p{L}\p{M}\p{N}_.~%+\/-]*[\p{L}\p{N}_~-](?=$|[\s'",;:!?)\x60]|\.(?:\s|$))/gu;
   const parts: (string | { href: string; label: string })[] = [];
   let start = 0;
   for (const match of text.matchAll(pattern)) {
@@ -75,8 +75,11 @@ export function workspaceReferences(text: string, resolve: (value: string) => st
 export function workspaceFileHref(team: string, members: Definition[], agent: string | undefined, value: string) {
   const owner = members.find(member => member.id === agent);
   const match = /^(?:\/workspace\/)?(documents|knowledge\/([a-z0-9_-]+))\/(.+)$/.exec(value);
-  if (!owner || !match) return;
-  const [, , source, raw] = match;
+  if (!owner) return;
+  const root = owner.resources?.find(r => r.folder === "team");
+  const source = match ? match[2] ?? "working_documents" : "team";
+  const raw = match?.[3] ?? (root && value.startsWith("/workspace/") ? value.slice(11) : undefined);
+  if (!raw) return;
   let file: string;
   try {
     if (/%(?:2f|5c)/i.test(raw)) return;
@@ -84,7 +87,9 @@ export function workspaceFileHref(team: string, members: Definition[], agent: st
   } catch { return; }
   if (/[\x00-\x1f]/.test(file)) return;
   if (file.split("/").some(part => !part || part === "." || part === ".." || part.includes("\\"))) return;
-  const resource = owner.resources?.find(r => r.folder === (source ?? "working_documents"));
+  const resource = owner.resources?.find(r => r.folder === source);
+  // A retired view may have a server-side redirect. The API checks its destination.
+  if (!resource && root && match) return teamLink(team, "files", { agent, view: "folder-" + source, file });
   if (!resource || (resource.singleFile && resource.singleFile !== file)) return;
   return teamLink(team, "files", { agent, view: resource.id, file });
 }

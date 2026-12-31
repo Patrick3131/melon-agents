@@ -1,4 +1,5 @@
 import { defineTool, type ToolContext } from "eve/tools";
+import { bashDescription } from "./capabilities";
 import nativeBash from "eve/tools/bash";
 import { z } from "zod";
 
@@ -8,7 +9,7 @@ import { z } from "zod";
 export function guardedBash(run: <T>(context: ToolContext, operation: () => Promise<T>) => Promise<T>) {
   return defineTool({
     ...nativeBash,
-    description: "Run a foreground command in the workspace sandbox. Use bash for shell scripts, python3 for standard-library Python or js-exec for JavaScript. Read imported scripts before running them. Use sqlite3 for scratch data only. Returns stdout, stderr and nonzero exit status.",
+    description: bashDescription,
     inputSchema: z.strictObject({
       command: z.string().min(1),
       timeout: z.number().positive().max(120).optional().describe("Time limit in seconds. Defaults to 60."),

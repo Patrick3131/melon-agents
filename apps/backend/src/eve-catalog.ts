@@ -6,7 +6,7 @@ import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent, Definition, Integration } from "@melon/agent-contract";
 import { projectEve as project } from "@melon/agent-contract/eve";
-import { databaseDescriptor, documentDescriptor, lessonDescriptor } from "@melon/agent-runtime/sandbox-tools";
+import { databaseDescriptor } from "@melon/agent-runtime/sandbox-tools";
 import { explorerInstallation } from "./workspace/explorer";
 import { workspaceTools } from "./workspace/tools";
 import { localEve } from "./config";
@@ -41,15 +41,10 @@ function inspect() {
 }
 
 export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult,
-  view: "profile" | "directory" = "profile", knowledge: readonly KnowledgeSource[] = [], database = false) {
-  const sharedGuide = knowledge.some(source => source.id === "guide" && source.document && !source.document.writerRoles && source.access({kind:"dashboard", mode:"local"}) === "write");
-  const writers = knowledge.flatMap(source => source.lesson ? [] : source.document?.writerRoles ?? []);
-  const lessons = knowledge.flatMap(source => source.lesson ? source.document?.writerRoles ?? [] : []);
+  view: "profile" | "directory" = "profile", _knowledge: readonly KnowledgeSource[] = [], database = false) {
   const tools = {
     ...workspaceTools,
     ...(database && { workspace_database: databaseDescriptor }),
-    ...(lessons.length && { save_lessons: { ...lessonDescriptor, roleIds: lessons } }),
-    ...((sharedGuide || writers.length) && { save_document: sharedGuide ? documentDescriptor : { ...documentDescriptor, roleIds: writers } }),
   };
   const { models } = options;
   return project(def, options, info, def.workspace === false ? undefined : tools, view,

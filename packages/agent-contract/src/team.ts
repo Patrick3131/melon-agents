@@ -50,9 +50,8 @@ export function roleContext(role: RoleDocument, team?: TeamDocument, options: { 
     sections.push("# Team context — " + team.name + "\n\n" + goal);
   }
   const folder = options.specialist ? "subagents/" + options.specialist + "/" : "";
-  if (options.workspace) sections.push("## Workspace\n\nWhen mounted, use /workspace/knowledge/guide/AGENTS.md for paths and access." +
-    (team ? " See TEAM.md in that folder for team responsibilities and colleagues." : "") +
-    (role.good ? " Worked cases are in /workspace/knowledge/instructions/" + folder + "good.md." : ""));
+  if (options.workspace && role.good)
+    sections.push("When available, worked cases are in /workspace/knowledge/instructions/" + folder + "good.md.");
   const files: Record<string, string> = {
     "agent.md": "# " + role.name + "\n\n" + role.description + "\n\n" +
       role.instructions.replaceAll(/\]\(references\/good\.md(?=[#)])/g, "](good.md"),

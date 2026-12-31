@@ -156,6 +156,10 @@ export type Installation = {
   /** Standard shared files and tables for an installed team. The installation authenticates callers. */
   teamWorkspace?: { id: string; files: Record<string, string> };
   sharedWorkspace?: {
+    teamFiles?: import("./workspace/root").TeamFiles & {
+      allow?(session: Extract<KnowledgeCaller, { kind: "agent" }>["session"]): boolean;
+    };
+    movedFolder?(folder: string, path: string): { folder: string; path: string } | undefined;
     /** Optional navigation hint for a missing working document. Never used for writes. */
     movedDocument?(path: string): { folder: string; path: string } | undefined;
     /** Shared installations may explicitly use one team database namespace. */

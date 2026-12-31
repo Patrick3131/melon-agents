@@ -94,7 +94,7 @@ export async function workspaceRequest(request: Request, agent: string) {
     const shared = entry && mode === "local" && folder === "working_documents"
       ? explorerInstallation(entry).sharedWorkspace : entry?.sharedWorkspace;
     const knowledge = () => collections(shared?.knowledge?.filter(item =>
-      folder != null ? item.id === folder : !params.has("documents") || !!item.document
+      folder != null ? item.id === folder : !params.has("documents") || !!item.document || (!!shared.teamFiles && item.id === "team")
     ), { kind: "dashboard", mode });
     const restricted = shared?.knowledge?.find(item => item.id === source)?.document;
     const doc = source === undefined ? shared?.document : undefined;
@@ -110,11 +110,11 @@ export async function workspaceRequest(request: Request, agent: string) {
         return json({
           viewer: "Dashboard",
           writable: true,
-          sharedView: id,
+          sharedView: shared.teamFiles ? "knowledge/team" : id,
           defaultFile: doc?.file, maxLength: doc?.maxLength,
           label: doc?.label, hint: doc?.hint,
           resources, results: mode === "local" && Boolean(entry?.results || resources?.length),
-          views: [{ id, label }, ...sources.map(({ id, label, fixed, writable, revision, syncedAt, stale, unavailable, projection }) =>
+          views: [...(shared.teamFiles ? [] : [{ id, label }]), ...sources.map(({ id, label, fixed, writable, revision, syncedAt, stale, unavailable, projection }) =>
             ({ id: "knowledge/" + id, label, fixed, writable: indexOnly ? undefined : writable, revision, syncedAt, stale, unavailable,
               paths: projection?.paths,
               archive: mode==="local" && !indexOnly && !projection &&
@@ -154,6 +154,22 @@ export async function workspaceRequest(request: Request, agent: string) {
       throw new DocumentError(400);
     const selected = async () => (await knowledge()).find(item => item.id === source);
     const initial = source === undefined ? undefined : await selected();
+    if (shared?.teamFiles && !initial) {
+      // Retired locations only redirect. The destination requires its own access check.
+      if (mode === "local" && !write && source && entry && params.has("preview")) {
+        const path = params.get("file") ?? "";
+        if (path) documentPath.parse(path);
+        const moved = (source === "working_documents" && shared.movedDocument?.(path)) ||
+          shared.movedFolder?.(source, path);
+        if (moved && moved.folder !== source && (!moved.path || documentPath.safeParse(moved.path).success)) {
+          const target = workspaceFolders(entry, mode).find(r => r.folder === moved.folder &&
+            (!r.singleFile || r.singleFile === moved.path));
+          if (target) return json({ moved: { view: target.id, ...(!path && moved.path && !moved.path.endsWith(".md")
+            ? { directory: moved.path } : { file: moved.path || undefined }) } });
+        }
+      }
+      throw new DocumentError(403);
+    }
     if (source !== undefined && !initial) throw new DocumentError(403);
     const directory = params.get("directory");
     if (directory !== null) {
@@ -249,7 +265,12 @@ export async function workspaceRequest(request: Request, agent: string) {
         [scopeFor(initial.root),link.asset,file.revision]);
       return {...file,...link,...await fileSources(request)(last ?? {})};
     }
+    function checkDestination(path?: string | null) {
+      if (shared?.teamFiles && source === "team" && typeof path === "string" && path.split("/")[0] === "knowledge")
+        throw new DocumentError(403);
+    }
     if (params.has("upload")) {
+      checkDestination(params.get("upload"));
       if (!managed || !write || !initial?.root || !source || !request.body || initial.lesson ||
           [...params.keys()].some(k=>k!=="view" && k!=="upload")) throw new DocumentError(403);
       const key=databaseScope(agent,shared);
@@ -268,7 +289,9 @@ export async function workspaceRequest(request: Request, agent: string) {
     }
     if (params.has("manage")) {
       if (mode!=="local" || !initial?.writable || restricted || !write) throw new DocumentError(403);
-      const result=await store.manage(await request.json());
+      const action = await request.json();
+      checkDestination(action?.target);
+      const result=await store.manage(action);
       const current=await authorize();
       if (!current?.writable || current.collectionRoot!==grant.collectionRoot) throw new DocumentError(403);
       return json(result);
@@ -283,6 +306,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       return json(history);
     }
     if (params.has("restoreFolder")) {
+      checkDestination(params.get("restoreFolder"));
       const key=databaseScope(agent,shared);
       if (!write || mode!=="local" || !key || !source || !initial?.root || !initial.writable || restricted || initial.lesson)
         throw new DocumentError(403);
@@ -337,6 +361,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       const body = await request.text();
       if (body.length > 6 * 1024 * 1024) throw new DocumentError(413);
       const input = JSON.parse(body);
+      checkDestination(input?.path);
       if (restricted && input?.path !== restricted.file) throw new DocumentError(403);
       if (restricted && input?.body?.length > restricted.maxLength) throw new DocumentError(413);
       if (doc && input?.path === doc.file && input?.body?.length > doc.maxLength) throw new DocumentError(413);

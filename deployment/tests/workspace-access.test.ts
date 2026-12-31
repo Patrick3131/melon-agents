@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, readdirSync, renameSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -147,34 +147,45 @@ test("dashboard and tools load only the exact authorized path, recover and withh
   assert.equal(readFileSync(join(root, "note.md"), "utf8"), "First");
   const ctx = {
     session: child, abortSignal: new AbortController().signal,
+    getSandbox: async () => ({
+      resolvePath: (path: string) => path,
+      run: ({ command }: {command:string}) => shell.exec(command),
+      readFile: async ({path}:{path:string}) => new Blob([await fs.readFile(path)]).stream(),
+      writeTextFile: ({path,content}:{path:string;content:string}) => fs.writeFile(path, content),
+    }),
     async memo(_: unknown, load: () => Promise<unknown>) {
       const result = structuredClone(await load());
       assert.doesNotMatch(JSON.stringify(result), /private result/);
       return result;
     },
   };
-  const tools = await fileResolver(resolve, roleGrant("reviewer", true))(ctx as never) as unknown as
+  const tools = await fileResolver(resolve)(ctx as never) as unknown as
     Record<string, { execute(input: object, context: unknown): Promise<{ content: string; revision: string }> }>;
   const call = (name: string, input: object) => tools[mount + "__" + name].execute(input, ctx);
   const read = (file: string) => call("read_file", { filePath: "/workspace/knowledge/" + file });
-  assert.ok(tools.fixture__save_lessons && tools.fixture__save_document);
-  const lesson = (await (await request("view=knowledge/lessons_reviewer&file=lessons.md")).json()).revision;
-  for (const name of ["bash", "write_file", "edit_file"]) assert.ok(!tools["fixture__" + name]);
+  assert.ok(!tools.fixture__save_lessons && !tools.fixture__save_document && !tools.fixture__bash);
+  assert.ok(tools.fixture__write_file && tools.fixture__edit_file);
   const style = "style/note.md";
-  const revision = (await read(style)).content.match(/Revision ([a-f0-9]+)/)![1];
-  const save = (body: string, file = style) => call("save_document", {
-    path: "/workspace/knowledge/" + file, revision, body,
+  assert.match((await read(style)).content, /1: First/);
+  const save = (newText: string, file = style) => call("edit_file", {
+    path: "/workspace/knowledge/" + file, edits: [{oldText:"First", newText}],
   });
+  const lesson = (content:string) => call("write_file", {
+    filePath: "/workspace/knowledge/lessons_reviewer/lessons.md", content,
+  });
+  await lesson("Use clear headings");
+  await assert.rejects(lesson("Replace"), /edit_file/);
   await assert.rejects(save("bad", "style/other.md"), { status: 403 });
   await assert.rejects(save("x".repeat(31)), { status: 413 });
   snapshot = "v2";
-  const saved = await save("Second");
+  await save("Second");
+  const saved = await (await request("view=knowledge/style&file=note.md")).json();
   const edit = (body: string, path = "note.md") =>
     request("view=knowledge/style", { path, parent: saved.revision, body });
   assert.equal((await edit("x".repeat(31))).status, 413);
   assert.equal((await edit("bad", "sibling.md")).status, 403);
   assert.equal((await edit("Latest operator wording")).status, 200);
-  await assert.rejects(save("stale"), { status: 409 });
+  await assert.rejects(save("stale"), /not find|not found|match/i);
   assert.equal(readFileSync(join(root, "note.md"), "utf8"), "Latest operator wording");
   assert.deepEqual(reads, []);
   assert.equal((await (await request(view + "&file=b.md")).json()).body, "private result 1");
@@ -185,7 +196,7 @@ test("dashboard and tools load only the exact authorized path, recover and withh
   assert.match((await read("library/a.md")).content, /private result 4/);
   revoke = true;
   await assert.rejects(read("library/a.md"), /access changed/);
-  await assert.rejects(call("save_lessons", { revision: lesson, body: "Wrong assignment" }), { status: 403 });
+  await assert.rejects(lesson("Wrong assignment"), /access changed/);
   assert.equal((await request(view + "&file=b.md")).status, 403);
   assert.deepEqual(reads, ["b.md", "a.md", "a.md", "a.md", "a.md", "b.md"]);
 });
@@ -418,14 +429,79 @@ test("standard team storage follows the installation ID across members and isola
     const mounts = await collections(shared.knowledge, { kind: "dashboard", mode: "local" });
     const folder = mounts.find(source => source.id === "team");
     assert.ok(folder?.writable && folder.root);
-    assert.ok(mounts.find(source => source.id === "guide")?.writable);
+    assert.deepEqual(mounts.map(m => m.id), ["team", "instructions"]);
     assert.equal(mounts.find(source => source.id === "instructions")?.writable, false);
     return { root: folder.root, database: databaseScope(id, shared) };
   }
   const first = await member("author", "publishing");
   assert.ok(first.database);
+  assert.deepEqual(readdirSync(first.root).sort(), ["AGENTS.md", "CONTEXT.md"]);
+  renameSync(join(first.root, "AGENTS.md"), join(first.root, "Notes.md"));
+  unlinkSync(join(first.root, "CONTEXT.md"));
   assert.deepEqual(first, await member("editor", "publishing"));
+  assert.deepEqual(readdirSync(first.root), ["Notes.md"]);
   const other = await member("editor", "marketing");
   assert.notEqual(first.root, other.root);
   assert.notEqual(first.database, other.database);
+});
+
+test("one team mount serves shell, dashboard, connected sources and old bookmarks", async () => {
+  const { provisionTeam } = await import("../../apps/backend/src/workspace/guide-source");
+  const { lessonContext } = await import("../../apps/backend/src/workspace/lessons");
+  const { mountDocuments, withDocuments } = await import("@melon/agent-runtime/document-mount");
+  const { mounted } = await import("../../apps/backend/src/workspace/knowledge");
+  const justBash = await import("just-bash");
+  const fs = await mountDocuments({
+    justBash, defaultFilesystem: new justBash.InMemoryFs(), resolveProjectPath: path => path, storagePath: dir,
+  });
+  const shell = new justBash.Bash({ fs, cwd: "/workspace" });
+  let allowed = true;
+  entry.access = () => ({ ...scope, writable: true });
+  entry.sharedWorkspace = provisionTeam({ ...entry, sharedWorkspace: {
+    id:"shared", label:"Books", audience:scope.audience,
+    teamFiles:{ id:"books", agreements:"Use references.", allow:()=>allowed },
+    knowledge:[roleLessons("reviewer", "Reviewer", () => join(dir,"book-lesson"), () => true)],
+    movedFolder: (folder,path) => folder === "research" ? {folder:"team",path:path ? "Reviews/" + path : "Reviews"} : undefined,
+    movedDocument: path => ({folder:"team", path:path ? "Reviews/" + path : "Reviews"}),
+  }}).sharedWorkspace;
+  const resolve = roleGrant("reviewer");
+  const grant = (await resolve(child))!;
+  const root = grant.teamRoot!;
+  const run = (command:string) => withDocuments(root, () => shell.exec(command),
+    mounted(grant.knowledge).filter(s=>s.root!==root),true,undefined,true);
+  assert.match((await lessonContext(resolve,child))!, /Use references/);
+  assert.equal((await run("mkdir Reviews && echo verified > Reviews/a.md")).exitCode,0);
+  assert.equal((await run("cat knowledge/lessons_reviewer/lessons.md")).exitCode,0);
+  assert.notEqual((await run("cat knowledge/team/Reviews/a.md")).exitCode,0);
+  assert.equal((await (await request("view=knowledge/team&file=Reviews/a.md")).json()).body,"verified\n");
+  assert.equal((await request("view=shared&file=Reviews/a.md")).status,403);
+  const viewer = await (await request("documents=1")).json();
+  assert.equal(viewer.sharedView,"knowledge/team");
+  assert.ok(viewer.views.some((v:{id:string}) => v.id===viewer.sharedView));
+  assert.ok(viewer.views.every((v:{id:string}) => v.id!=="shared" && v.id!=="knowledge/working_documents"));
+  for (const id of ["working_documents","research"]) {
+    assert.deepEqual(await (await request("view=knowledge/"+id+"&file=a.md&preview=1")).json(),
+      { moved: {view:"folder-team",file:"Reviews/a.md"} });
+    assert.equal((await request("view=knowledge/"+id,{path:"a.md",body:"x",parent:null})).status,403);
+  }
+  assert.deepEqual(await (await request("view=knowledge/research&preview=1")).json(),
+    { moved: {view:"folder-team",directory:"Reviews"} });
+  assert.equal((await request("view=knowledge/team",{path:"knowledge/hidden.md",body:"x",parent:null})).status,403);
+  const name = "team/Reviews/ratings";
+  assert.equal((await request("database", {action:"create", name, statements:[{sql:"CREATE TABLE ratings(score INTEGER)"}]})).status,200);
+  assert.equal((await run("echo 'print(42)' > Reviews/report.py")).exitCode,0);
+  const bundle = await request("view=knowledge/team&bundle=Reviews");
+  assert.equal(bundle.status,200);
+  const { writeFile } = await import("node:fs/promises");
+  const { restoreArchive } = await import("@melon/agent-runtime/workspace-archive");
+  const path = join(dir,"team-archive");
+  await writeFile(path + ".zip",new Uint8Array(await bundle.arrayBuffer()));
+  const manifest = await restoreArchive(path + ".zip",path);
+  assert.deepEqual(manifest.files.map(f=>f.path).sort(), ["files/a.md","files/ratings.sqlite","files/report.py"]);
+  allowed = false;
+  const reviewer = await resolve(child);
+  assert.equal(reviewer?.teamRoot,null);
+  assert.equal(reviewer?.database,undefined);
+  assert.equal(reviewer?.writable,false);
+  assert.deepEqual(reviewer?.knowledge?.map(s=>s.id), ["lessons_reviewer"]);
 });

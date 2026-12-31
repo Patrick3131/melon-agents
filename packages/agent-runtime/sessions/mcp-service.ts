@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { offloadContent } from "eve/tools";
 import { defineMcpClientConnection } from "eve/connections";
 import type { ToolCatalog } from "@melon/agent-contract";
 import { z } from "zod";
@@ -63,6 +64,7 @@ export function mcpService(service: Service) {
       url: resource,
       instanceKey: JSON.stringify([id, resource, caller.mount, caller.authenticator, caller.principalId, account]),
       description, tools: { allow: allowed }, protocolVersionDiscovery: false,
+      toolCall: { toModelOutput: offloadContent() },
       auth: {
         async getToken() {
           const current = resolve(await readGrants(service), caller);

@@ -99,7 +99,7 @@ export function workspaceHooks(
           throw new DocumentError(403);
         }
         if (!grant) return;
-        if (!previous.scope && grant.writable && guides) {
+        if (!previous.scope && grant.teamRoot === undefined && grant.writable && guides) {
           await documents(async () => {
             const current = await resolve(ctx.session);
             return workingScope(current) === scope ? current : null;

@@ -203,6 +203,7 @@ test("file questions keep paths out of links and drafts separate from regular ch
   const saved = new Map<string,string>();
   const storage = { setItem: (key:string,value:string) => saved.set(key,value) };
   for (const [folder, file, expected] of [
+    ["team", "plan.md", "/workspace/plan.md"],
     ["working_documents", "plan.md", "/workspace/documents/plan.md"],
     ["research", "Scripts/score.py", "/workspace/knowledge/research/Scripts/score.py"],
   ]) {
@@ -218,7 +219,7 @@ test("file questions keep paths out of links and drafts separate from regular ch
     url.searchParams.append("reference","extra");
     assert.equal(chatDraft(agent,url.searchParams), undefined);
   }
-  assert.equal(saved.size, 2);
+  assert.equal(saved.size, 3);
   assert.equal(chatDraft(agent,new URLSearchParams("reference=run")), undefined);
 });
 

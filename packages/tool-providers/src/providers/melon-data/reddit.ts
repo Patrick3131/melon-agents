@@ -1,4 +1,4 @@
-import { defineTool } from "eve/tools";
+import { defineTool, offloadContent } from "eve/tools";
 import { formatReddit, redditDefinition, fetchReddit } from "@melonlabs/melon-data";
 import { nativeSchema } from "../../schema";
 import { serviceOrigin } from "../../config";
@@ -12,6 +12,9 @@ export function redditTool(discoveryUrl: string) {
     inputSchema,
     outputSchema: nativeSchema(redditDefinition.outputSchema),
     execute: (input, ctx) => fetchReddit(input as Parameters<typeof fetchReddit>[0], ctx.abortSignal, { env }),
-    toModelOutput: output => ({ type: "text", value: formatReddit(output as Parameters<typeof formatReddit>[0]) }),
+    toModelOutput: offloadContent({
+      fallback: "summary",
+      toModelOutput: output => ({ type: "text", value: formatReddit(output as Parameters<typeof formatReddit>[0]) }),
+    }),
   });
 }

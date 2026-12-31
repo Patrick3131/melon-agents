@@ -181,3 +181,14 @@ test("shared activity appears once and unrelated activity keeps its own link", (
   assert.deepEqual(attachedTables([a,b,c],b).map(item=>[item.member.id,item.label]),
     [["b","Activity · b"],["c","Activity · c"]]);
 });
+
+test("team workspace references follow the current reader and preserve old links", () => {
+  const members = [agent("lead", { ...view, id: "folder-team", folder: "team" })];
+  const resolve = (path: string) => workspaceFileHref("Books", members, "lead", path);
+  const path = "/workspace/Reviews/Report.md";
+  const href = resolve(path)!;
+  assert.match(href, /view=folder-team&file=Reviews%2FReport.md/);
+  assert.deepEqual(workspaceReferences(path + ".",resolve), ["",{href,label:path},"."]);
+  assert.match(resolve("/workspace/knowledge/research/Report.md")!, /view=folder-research/);
+  assert.equal(resolve("/workspace/../private.md"), undefined);
+});

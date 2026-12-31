@@ -7,6 +7,4 @@ import glob from "./glob";
 import grep from "./grep";
 
 export { guardedBash } from "./bash";
-export { lessonDescriptor, lessonTool } from "../lessons";
-export { documentDescriptor, documentTool } from "../documents";
 export const sandboxTools = { bash, read_file, write_file, edit_file, glob, grep };

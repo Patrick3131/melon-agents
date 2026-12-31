@@ -6,7 +6,7 @@ import { directoryFor } from "./documents";
 // mounts: changing a session's source list changes its pinned working scope.
 export function explorerInstallation(entry: Installation): Installation {
   const shared = entry.sharedWorkspace;
-  if (!shared || shared.document) return entry;
+  if (!shared || shared.teamFiles || shared.document) return entry;
   const knowledge = shared.knowledge ?? [];
   if (knowledge.some(source => source.id === "working_documents")) {
     throw Error("Reserved workspace source working_documents");

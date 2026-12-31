@@ -1,5 +1,5 @@
 import { renderTeam, type Agent, type WorkspaceResource } from "@melon/agent-contract";
-import { documentRoot, openLocalFolder, openMarkdownSnapshot, roleDocuments } from "@melon/agent-runtime/document-root";
+import { documentRoot, openTeamFolder, openMarkdownSnapshot, roleDocuments } from "@melon/agent-runtime/document-root";
 import { workspaceFolders, type Installation, type KnowledgeSource } from "@melon/agent-runtime/host";
 import { storage } from "../config";
 import type { Collection } from "./knowledge";
@@ -13,26 +13,29 @@ export function teamOf({ definition }: Agent) {
 /** Standard installation. The storage ID is independent of the team's display name. */
 export function provisionTeam(entry: Installation): Installation {
   const config = entry.teamWorkspace;
-  if (!config) return entry;
-  const team = teamOf(entry.agent);
-  if (!team || !entry.access || entry.sharedWorkspace || !/^[a-z0-9][a-z0-9-]*$/.test(config.id))
-    throw Error("Invalid team workspace installation");
   const directory = (owner: string, folder: string) =>
     documentRoot(storage.directory, storage.postgres ? "postgres" : "local", owner, folder);
-  const shared = (id: string, label: string, initial: Record<string, string> = {}): KnowledgeSource => ({
-    id, label, audience: team, collection: { id: config.id, name: team, shared: true },
+  const team = teamOf(entry.agent);
+  if (config) {
+    if (!team || entry.sharedWorkspace) throw Error("Invalid team workspace installation");
+    entry = { ...entry, sharedWorkspace: {
+      id: "shared", audience: config.id, label: team, teamFiles: { id: config.id },
+      knowledge: [roleDocuments(() => directory(entry.agent.definition.id, "instructions"), config.files, () => true)],
+    } };
+  }
+  const shared = entry.sharedWorkspace;
+  const files = shared?.teamFiles;
+  if (!files) return entry;
+  if (!entry.access || !/^[a-z0-9][a-z0-9-]*$/.test(files.id) || shared.document ||
+      shared.knowledge?.some(s => s.id === "team" || s.id === "guide" || s.id === "working_documents"))
+    throw Error("Invalid team workspace installation");
+  const source: KnowledgeSource = {
+    id: "team", label: "Workspace", audience: team ?? shared.label,
+    collection: { id: files.id, name: team ?? shared.label, shared: true },
     access: caller => caller.kind === "dashboard" && caller.mode !== "local" ? null : "write",
-    open: () => openLocalFolder(directory("team/" + config.id, id), initial),
-  });
-  return { ...entry, sharedWorkspace: {
-    id: "shared", audience: config.id, label: team, databaseScope: config.id,
-    knowledge: [
-      roleDocuments(() => directory(entry.agent.definition.id, "instructions"), config.files, () => true),
-      { ...shared("guide", "AGENTS.md", { "AGENTS.md": "# " + team + "\n" }),
-        document: { file: "AGENTS.md", maxLength: 65536, inExplorer: true } },
-      shared("team", "Team files"), shared("scripts", "Scripts"),
-    ],
-  } };
+    open: () => openTeamFolder(directory("team/" + files.id, "team"), files),
+  };
+  return { ...entry, sharedWorkspace: { ...shared, knowledge: [source, ...shared.knowledge ?? []] } };
 }
 
 function root(agent: Agent) {
@@ -61,7 +64,7 @@ export function attachGuides(entries: Installation[]): Installation[] {
     const shared = entry.sharedWorkspace;
     const sources = shared?.knowledge;
     const instructions = sources?.find(s => s.id === "instructions");
-    if (!shared || !sources || !instructions || sources.some(s => s.id === "guide")) return entry;
+    if (!shared || shared.teamFiles || !sources || !instructions || sources.some(s => s.id === "guide")) return entry;
     const team = teamOf(entry.agent);
     const guide: KnowledgeSource = {
       id: "guide", label: "AGENTS.md",
@@ -87,8 +90,7 @@ export async function agentGuide(entries: Installation[], agent: Agent, knowledg
   const own = entries.find(e => e.agent === agent);
   const folders = knowledge.filter(source => source.root || source.projection).map(source => ({
     id: source.id, folder: source.id, name: source.label, storage: "Files",
-    audience: agent.definition.name, actions: source.lesson ? "Update with save_lessons" :
-      source.edit ? "Update with save_document" :
+    audience: agent.definition.name, actions: source.edit ? "Update with edit_file" :
       source.projection ? "Read only with read_file · " + source.projection.paths.join(", ") :
       source.writable ? "Read and write" : "Read only",
     singleFile: own?.sharedWorkspace?.knowledge?.find(s => s.id === (source.id === "team_notes" ? "guide" : source.id))?.document?.file,

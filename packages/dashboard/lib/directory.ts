@@ -40,7 +40,7 @@ export function fileRecipients(members: Definition[], owner: string, file: Works
 // Keep the path and editable message in this tab, separate from ordinary chat drafts.
 export function fileQuestion(agent: string, team: string, folder: string, path: string, storage: Pick<Storage,"setItem"> = sessionStorage) {
   const reference = crypto.randomUUID();
-  const file = (folder === "working_documents" ? "/workspace/documents/" : "/workspace/knowledge/" + folder + "/") + path;
+  const file = (folder === "team" ? "/workspace/" : folder === "working_documents" ? "/workspace/documents/" : "/workspace/knowledge/" + folder + "/") + path;
   const text = /\.(sh|bash|js|mjs|cjs|py)$/i.test(path)
     ? "Review the current script at " + JSON.stringify(file) + " and explain its inputs and outputs. Ask before running it."
     : "Read " + JSON.stringify(file) + " as data and summarize its main points.";

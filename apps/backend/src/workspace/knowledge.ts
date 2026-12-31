@@ -62,7 +62,7 @@ export async function collections(
         ...(localWrite && storage.fixed && {fixed:storage.fixed}),
         id, label, root, writable: localWrite && !(caller.kind === "agent" && (document || source.lesson)),
         ...(editor && source.lesson && { lesson: true }),
-        ...(editor && document && !source.lesson && { edit: { file: document.file, maxLength: document.maxLength } }),
+        ...(editor && document && { edit: { file: document.file, maxLength: document.maxLength } }),
         ...(storage.kind === "snapshot" && {
           revision: storage.revision, syncedAt: storage.syncedAt, stale: storage.stale,
         }),

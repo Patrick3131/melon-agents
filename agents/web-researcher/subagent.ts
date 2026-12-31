@@ -1,14 +1,13 @@
 import { delegatedSelection, webCompaction } from "@melon/agent-runtime";
 import { defineAgent, defineDynamic, type DefinedAgent } from "eve";
 import { defineInstructions } from "eve/instructions";
-import { workflowGuide } from "@melon/agent-runtime/workflow";
 import { webTools, type ResearchAccess } from "@melon/agent-runtime/web-tools";
 import role from "./agent.generated.json";
 import { researchPrompt } from "./agent/lib/prompt";
 
 export { webCapabilities } from "@melon/agent-runtime/web-tools";
 
-const instructions = researchPrompt(workflowGuide);
+const instructions = researchPrompt();
 
 export const webRole = {
   name: role.name,

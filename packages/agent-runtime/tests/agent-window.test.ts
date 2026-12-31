@@ -111,7 +111,7 @@ test("lead and specialist overrides stay on the configured provider", t => {
     else delete sdk.AI_SDK_DEFAULT_PROVIDER;
   });
   process.env = {};
-  assert.equal(selectModel("a", "provider/lead"), "provider/lead");
+  assert.equal(selectModel("a", "provider/lead").model.modelId, "provider/lead");
   assert.equal(delegatedModel("provider/lead"), "provider/lead");
   assert.equal(delegatedModel("provider/lead", "other/child"), "other/child");
   Object.assign(process.env, {
@@ -192,19 +192,19 @@ test("model requests omit schedule transports and preserve real discovery", asyn
     seen.push(names);
     const workflow = body.tools[names.indexOf("workflow")].function;
     assert.equal(JSON.stringify(workflow).includes("search("), names.includes("eve__search"));
-    assert.match(workflow.description, /specialist agents directly/);
+    assert.equal(workflow.description.includes("specialist agents directly"), names.includes("agent"));
     return Response.json({ choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] });
   });
   const selected = selectModel("lead", undefined, new Set(["jobs"]));
   assert.ok(typeof selected === "object");
-  for (const names of [["jobs","read"], ["jobs","read","eve__search"]]) {
+  for (const names of [["jobs","read"], ["jobs","read","eve__search","agent"]]) {
     const tools = names.map(name => ({type:"function" as const, name, inputSchema:{type:"object" as const}}));
     await selected.model.doGenerate({ prompt: [], tools: [...tools, {
       type: "function", name: "workflow", description: "search()",
       inputSchema: { type: "object", properties: { js: { type: "string", description: "search()" } } },
     }] });
   }
-  assert.deepEqual(seen, [["read","workflow"],["read","eve__search","workflow"]]);
+  assert.deepEqual(seen, [["read","workflow"],["read","eve__search","agent","workflow"]]);
 });
 
 test("host and specialist workflows leave discovery to the active Eve catalog", async () => {
@@ -217,4 +217,55 @@ test("host and specialist workflows leave discovery to the active Eve catalog", 
     assert.deepEqual(schema.required, ["js"]);
     assert.equal(schema.additionalProperties, false);
   }
+});
+
+test("lead and nested requests adapt hints to current namespaced tools without modifying history", async t => {
+  const { sandboxTools } = await import("@melon/agent-runtime/sandbox-tools");
+  const sdk = globalThis as typeof globalThis & {
+    AI_SDK_DEFAULT_PROVIDER?: { languageModel(id: string): { doGenerate(args: object): Promise<unknown> } };
+  };
+  const env = process.env;
+  const previous = sdk.AI_SDK_DEFAULT_PROVIDER;
+  t.after(() => {
+    process.env = env;
+    if (previous) sdk.AI_SDK_DEFAULT_PROVIDER = previous;
+    else delete sdk.AI_SDK_DEFAULT_PROVIDER;
+  });
+  process.env = {
+    OPENAI_COMPATIBLE_BASE_URL: "https://example.invalid",
+    OPENAI_COMPATIBLE_API_KEY: "test",
+    OPENAI_COMPATIBLE_MODEL: "demo",
+  };
+  configureProvider();
+  const systems: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const { messages } = JSON.parse(String(init.body));
+    systems.push(messages[0].content);
+    return Response.json({ choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] });
+  });
+  const prompt = [{ role: "system" as const, content: "Mission" }];
+  const tools = ["team__bash", "team__workflow", "team__read_file", "team__glob", "team__grep",
+    "team__workspace_database", "eve__search", "eve__skill", "team__research"].map(name => ({
+    type: "function" as const, name,
+    description: name === "team__bash" ? sandboxTools.bash.description : "",
+    inputSchema: { type: "object" as const, ...(name === "team__research" && {
+      properties: { message: { type: "string" as const }, taskId: { type: "string" as const } },
+    }) },
+  }));
+  const lead = selectModel("lead", undefined, new Set(["team__workspace_database"]));
+  await lead.model.doGenerate({ prompt, tools });
+  const nested = sdk.AI_SDK_DEFAULT_PROVIDER!.languageModel("openai-compatible/demo");
+  await nested.doGenerate({ prompt, tools });
+  await nested.doGenerate({ prompt, tools: [{ ...tools[0], description: "Bash without confirmed interpreters" }] });
+  await nested.doGenerate({ prompt, tools, toolChoice: { type: "none" } });
+  assert.equal(prompt[0].content, "Mission");
+  assert.doesNotMatch(systems[0], /SQLite/);
+  assert.match(systems[1], /SQLite/);
+  for (const system of systems.slice(0, 2)) {
+    assert.match(system, /^Mission/);
+    for (const hint of ["python3", "js-exec", "Workflow", "Find existing work", "Discover", "skills", "Delegate"])
+      assert.equal(system.split(hint).length, 2, hint);
+  }
+  for (const system of systems.slice(2))
+    assert.doesNotMatch(system, /python3|js-exec|Workflow|Discover|skills|Delegate|SQLite|scratch/);
 });

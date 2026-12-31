@@ -1,4 +1,4 @@
-import { defineTool, type DynamicToolSet } from "eve/tools";
+import { defineTool, offloadContent, type DynamicToolSet } from "eve/tools";
 import { providerConfig } from "./config";
 import { selectedMonidTools } from "./research";
 import { melonAdLibraryTool } from "./providers/melon-data/ad-library";
@@ -16,6 +16,7 @@ export function providerTools(
       tools[tool.name] = defineTool({
         description: tool.description,
         inputSchema: tool.inputSchema,
+        toModelOutput: offloadContent({ fallback: "summary" }),
         execute: (input, ctx) =>
           tool.run(input as Record<string, unknown>, ctx.abortSignal),
       });

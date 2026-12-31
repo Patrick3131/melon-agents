@@ -9,3 +9,5 @@ export function workflowDescription(directTasks: boolean, discovery = false) {
     ...(discovery ? ["Find deferred tools with await search({ query })."] : []),
   ].join(" ");
 }
+
+export const workflowGuide = "Use direct tools for simple lookups. Workflow can combine calls and filter large results. Return selected fields and evidence links. Check completed operations before retrying.";

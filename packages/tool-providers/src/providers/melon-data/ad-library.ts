@@ -1,5 +1,5 @@
 import { dataToolMetadata } from "./metadata";
-import { defineTool, type DynamicToolSet } from "eve/tools";
+import { defineTool, offloadContent, type DynamicToolSet } from "eve/tools";
 import {
   adLibrarySearchDefinition,
   AdLibraryClientError,
@@ -25,7 +25,10 @@ export function melonAdLibraryTool(config: ProviderConfig): DynamicToolSet {
       inputSchema: melonAdDefinition.inputSchema,
       outputSchema: nativeSchema(adLibrarySearchDefinition.outputSchema),
       // Eve workflow programs and collectors still receive the complete result.
-      toModelOutput: output => ({ type: "text", value: formatAdSearch(output as AdSearchResult) }),
+      toModelOutput: offloadContent({
+        fallback: "summary",
+        toModelOutput: output => ({ type: "text", value: formatAdSearch(output as AdSearchResult) }),
+      }),
       async execute(input, ctx) {
         const params = input as AdLibrarySearchParams;
         try {

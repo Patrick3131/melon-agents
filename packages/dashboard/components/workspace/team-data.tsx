@@ -1,11 +1,11 @@
 "use client";
 
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Database, ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, RefreshCw, Table2, Users, X } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { fileRecipients } from "../../lib/directory";
 import { alphabetical } from "../../lib/alphabetical";
@@ -116,6 +116,22 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const attached = attachments.find(a => a.member === owner && a.name === database);
   const { key, resources, folders, sheets, file, record, draft, creating, generated, landing, active } =
     workspaceSelection({ team, members, tab }, params);
+  const router = useRouter();
+  const oldView = params?.get("view");
+  const retired = tab === "files" && !active && !creating && owner && oldView?.startsWith("folder-") &&
+    owner.resources?.some(r => r.folder === "team");
+  const legacy = useQuery({
+    queryKey: ["workspace-redirect", owner?.id, oldView, file],
+    enabled: !!retired, retry: false,
+    queryFn: ({ signal }) => {
+      const query = new URLSearchParams({ view: "knowledge/" + oldView!.slice(7), preview: "1", file: file ?? "" });
+      return api<{ moved?: { view: string; file?: string; directory?: string } }>("workspaces/" + encodeURIComponent(owner!.id) + "?" + query, { signal });
+    },
+  });
+  const moved = legacy.data?.moved;
+  useEffect(() => {
+    if (retired && owner && moved) router.replace(teamLink(team, "files", { agent: owner.id, ...moved }));
+  }, [retired, owner, moved, team, router]);
   const rosterLink = teamLink(team, "files", { file: "TEAM.md" });
   const link = (entry: typeof resources[number], file?: string, create?: boolean) =>
     teamLink(team, entry.resource.folder ? "files" : "tables",
@@ -145,7 +161,8 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   const selected = managed?.parent ?? roots.find(e => (attached && contains(e, attached)) || link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
   const parent = selected && !selected.resource.singleFile ? link(selected) : undefined;
   const nested = selected && children.get(selected)?.find(c => link(c.entry) === current);
-  const reveal = managed?.parent ? managed.path : nested ? nested.path + (nested.entry.resource.singleFile ? "" : file ?? "") : file;
+  const directory = !creating && params?.get("directory");
+  const reveal = managed?.parent ? managed.path : nested ? nested.path + (nested.entry.resource.singleFile ? "" : file ?? "") : file ?? (directory ? directory + "/" : undefined);
   const grouped = !!selected && agents.includes(selected);
 
   // Persist navigation only. Selections reveal their ancestors without closing other branches.
@@ -257,7 +274,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   }
   const agentName = (entry: typeof folders[number]) => members.find(m => m.id === entry.agent)?.name ?? entry.agent;
   const entries = [
-    ...(team ? [{ name: "TEAM.md", folder: false, node:
+    ...(team && !roots.some(e => e.resource.folder === "team") ? [{ name: "TEAM.md", folder: false, node:
       <Link key={rosterLink} prefetch={false} href={rosterLink} aria-current={generated ? "page" : undefined}>
         <FileText size={15} aria-hidden /> <span>TEAM.md</span>
       </Link> }] : []),
@@ -321,6 +338,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       key={owner.databaseScope + "/" + database} scope={owner.databaseScope} name={database}
       table={params?.get("table") ?? undefined} />;
     if (generated) return <Roster team={team} href={rosterLink} members={members} />;
+    if (retired && (legacy.isPending || moved)) return <p role="status">Opening the current location…</p>;
     if (!active) return <p role="status">{!landing ?
       "Resource unavailable. Choose another item." : tab === "tables" ?
       "No tables in this workspace." : team ? "Open TEAM.md in the explorer to see who works here." : "No files or tables in this workspace."}</p>;

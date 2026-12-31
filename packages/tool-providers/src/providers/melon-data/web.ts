@@ -1,7 +1,7 @@
 import { dataToolMetadata } from "./metadata";
 import { randomUUID } from "node:crypto";
 import { sep } from "node:path";
-import { defineTool, type DynamicToolEntry } from "eve/tools";
+import { defineTool, offloadContent, type DynamicToolEntry } from "eve/tools";
 import {
   executeWebAnswer,
   WebAnswerClientError,
@@ -114,7 +114,8 @@ export function melonWebTools(config: ProviderConfig) {
           inputSchema,
           // Eve stores the full result for provenance. Pi already renders the
           // extracted ranges in text, so avoid sending their bodies twice.
-          ...(name === "crawl" || name === "crawl_read" ? {
+          toModelOutput: name === "crawl" || name === "crawl_read" ? offloadContent({
+            fallback: "summary",
             toModelOutput(output: unknown) {
               const { text, evidence } = output as { text: string; evidence: CrawlEvidence | ReadEvidence };
               if ("pages" in evidence) {
@@ -129,7 +130,7 @@ export function melonWebTools(config: ProviderConfig) {
                 ? { type: "json" as const, value: { text, nextCall: evidence.nextCall } }
                 : { type: "text" as const, value: text };
             },
-          } : {}),
+          }) : offloadContent(),
           execute: (input, ctx) =>
             execute(input, ctx.session.id, ctx.abortSignal),
         }),

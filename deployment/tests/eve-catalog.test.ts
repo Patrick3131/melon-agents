@@ -167,7 +167,7 @@ test("an isolated specialist has no workspace tools in the catalog", () => {
     assert.deepEqual(def.capabilities?.find(item => item.name === name)?.roleIds, ["coordinator"]);
 });
 
-test("inherited file access preserves role-specific lesson and revision tools", async () => {
+test("inherited file access uses ordinary editing without separate save tools", async () => {
   const { roleLessons } = await import("@melon/agent-runtime/document-root");
   const source = roleLessons("brand", "Researcher", () => "", () => false);
   const def = projectEve(agent.definition, { ...agent.eve, subagents: { ...agent.eve?.subagents, brand_research: { id: "brand", workspace: "inherit" } } },
@@ -177,11 +177,7 @@ test("inherited file access preserves role-specific lesson and revision tools", 
   const tool = (name: string) => def.capabilities?.find(item => item.name === name);
   for (const name of ["bash", "edit_file", "write_file"])
     assert.ok(tool(name)?.roleIds?.includes("brand"));
-  for (const name of ["save_lessons", "save_document"]) {
-    assert.deepEqual(tool(name)?.roleIds, ["brand"]);
-    assert.ok(Object.hasOwn(tool(name)?.schema?.properties ?? {}, "revision"));
-    assert.equal(tool(name)?.byRole?.brand?.name, "partner__" + name);
-  }
+  assert.ok(!tool("save_lessons") && !tool("save_document"));
 });
 
 test("Session views and the product catalog discover the same native specialists and tools", async () => {

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { roleLessons } from "@melon/agent-runtime/document-root";
 import { collections } from "../../apps/backend/src/workspace/knowledge";
-import { lessonContext, saveLessons } from "../../apps/backend/src/workspace/lessons";
+import { documents } from "../../apps/backend/src/workspace/documents";
+import { lessonContext } from "../../apps/backend/src/workspace/lessons";
 import { restrictedWake, workingScope, type WorkspaceResolver } from "../../apps/backend/src/workspace/session";
 
 test("registered roles see their own corrections across chats, never another project or a stale write", async t => {
@@ -33,14 +34,19 @@ test("registered roles see their own corrections across chats, never another pro
   assert.equal(note.writable, false);
   assert.equal(await readFile(join(note.root, "lessons.md"), "utf8"), "");
   assert.notEqual(workingScope(grant), workingScope(await other(session)));
-  const revision = (await lessonContext(writer, session))!.match(/Revision ([a-f0-9]+)/)![1];
-  const save = async (body: string) => saveLessons(writer, note.root!).execute({ revision, body }, { session } as never);
+  const store = documents(async () => {
+    const current = await writer(session);
+    return current?.knowledge?.some(s => s.edit && s.root === note.root)
+      ? { ...current, collectionRoot: note.root } : null;
+  });
+  const { revision } = await store.read("lessons.md");
+  const save = (body: string) => store.save({path:"lessons.md",parent:revision,body});
   await save("Prefer short greetings");
   assert.match((await lessonContext(writer, next))!, /short greetings/);
   await assert.rejects(save("Overwrite"), /changed/);
   for (const resolve of [other, bind("one", "reader")]) {
     assert.doesNotMatch((await lessonContext(resolve, next))!, /short greetings/);
-    await assert.rejects(async () => saveLessons(resolve, note.root!).execute({ revision, body: "Wrong" }, { session } as never));
+    assert.ok(!(await resolve(session))?.knowledge?.some(source => source.root === note.root));
   }
   assert.equal(await lessonContext(bind("one"), next), null);
   allowed = false;

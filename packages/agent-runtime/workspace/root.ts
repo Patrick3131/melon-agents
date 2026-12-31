@@ -86,3 +86,58 @@ export function roleLessons(
     open: caller => openLocalFolder(root(caller), { "lessons.md": "" }),
   };
 }
+
+export type TeamFiles = { id: string; agreements?: string; context?: string };
+
+export function teamTemplates({ agreements, context }: Omit<TeamFiles, "id"> = {}): Record<string, string> {
+  const working = `# Working agreements
+
+## Organising work
+
+- Check CONTEXT.md and search for related work before creating a new copy.
+- Give each fact one authoritative home. Update it there and link to it elsewhere.
+- Use descriptive names and follow the conventions you find. Create folders as needed.
+- Keep evidence, analysis, scripts and conclusions for the same task together.
+- Use Markdown for notes and SQLite when you need to query or update structured data.
+- Keep disposable calculations in scratch space and business records in their owning systems.
+
+## Working together
+
+- Leave enough context for a colleague to understand the result and continue the work.
+- Update CONTEXT.md when a priority, useful reference or location changes. Repair links after moves.
+- Consolidate duplicate notes while preserving unique evidence, decisions and sharing limits.
+- Add a local guide only when a folder needs its own conventions.
+`;
+  return {
+    "AGENTS.md": agreements ? working + "\n" + agreements.trim() + "\n" : working,
+    "CONTEXT.md": context ?? `# Workspace context
+
+## Current priorities
+<!-- List the outcomes that matter now. Link to the brief for details. -->
+
+## Where to find things
+<!-- Link to existing folders, records or files. Say what belongs in each. -->
+
+## Active work
+<!-- Link to the best starting point for each active item. Note the next useful step or open question. -->
+`,
+  };
+}
+
+// A directory, even an empty one, belongs to the team after initial setup.
+export async function openTeamFolder(root: string, team: TeamFiles) {
+  try {
+    await stat(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    await mkdir(dirname(root), { recursive: true });
+    const temp = await mkdtemp(join(dirname(root), ".team-"));
+    try {
+      await openLocalFolder(temp, teamTemplates(team));
+      try { await rename(temp, root); } catch (error) {
+        if (!["EEXIST","ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      }
+    } finally { await rm(temp, { recursive: true, force: true }); }
+  }
+  return { kind: "local" as const, root };
+}

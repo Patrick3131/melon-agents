@@ -196,7 +196,7 @@ test("Eve uses the shared ad formatter and preserves full pages for programs", a
   const { formatAdSearch } = await import("@melonlabs/melon-data");
   const tool = melonAdLibraryTool(melon).ad_library as unknown as {
     execute: (input: object, ctx: object) => Promise<Parameters<typeof formatAdSearch>[0]>;
-    toModelOutput: (raw: unknown) => { type: string; value: string };
+    toModelOutput: (raw: unknown) => Promise<{ type: string; value: string }>;
   };
   let requests = 0;
   t.mock.method(globalThis, "fetch", async () => {
@@ -211,7 +211,7 @@ test("Eve uses the shared ad formatter and preserves full pages for programs", a
   assert.equal(requests, 0);
   const raw = await tool.execute({ platform: "meta", domain: "shop.example" }, ctx);
   assert.equal(raw.resolved_page_request?.page_id, "123");
-  assert.deepEqual(tool.toModelOutput(raw), { type: "text", value: formatAdSearch(raw) });
+  assert.deepEqual(await tool.toModelOutput(raw), { type: "text", value: formatAdSearch(raw) });
   assert.ok("timings" in raw.response && raw.response.timings.total_ms === melonPage.timings.total_ms);
 });
 

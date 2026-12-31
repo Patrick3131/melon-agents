@@ -6,17 +6,15 @@ import { roleGrant, workspaceGrant } from "./access";
 import { fileResolver } from "./tools";
 import { lessonContext } from "./lessons";
 
-const notes = roleGrant(undefined, true);
 export const workspaceHost: WorkspaceHost = {
-  files: fileResolver(workspaceGrant, notes), hooks,
-  lesson: session => lessonContext(notes, session),
+  files: fileResolver(workspaceGrant), hooks,
+  lesson: session => lessonContext(workspaceGrant, session),
   forRole(role) {
     const resolve = roleGrant(role);
-    const notes = roleGrant(role, true);
     return {
-      files: fileResolver(resolve, notes),
+      files: fileResolver(resolve),
       hooks: workspaceHooks(resolve, workspaceGuides),
-      lesson: session => lessonContext(notes, session),
+      lesson: session => lessonContext(resolve, session),
     };
   },
 };

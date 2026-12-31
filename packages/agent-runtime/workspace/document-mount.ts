@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir } from "node:fs/promises";
 import type { JustBashFilesystemContext } from "eve/experimental/sandbox/just-bash";
-import { MountableFs, OverlayFs, ReadWriteFs, type IFileSystem } from "just-bash";
+import { InMemoryFs, MountableFs, OverlayFs, ReadWriteFs, type IFileSystem } from "just-bash";
 
 // Eve can reuse a live shell. Bind the directory to the authorized tool call,
 // never to the first user of that shell or a path supplied by the model.
 type Source = { id: string; root: string; writable: boolean };
-type Mounts = { documents: IFileSystem; knowledge: IFileSystem };
+type Mounts = { team: boolean; documents: IFileSystem; knowledge: IFileSystem };
 const active = new AsyncLocalStorage<Mounts>();
 
 function reader(root: string) {
@@ -35,6 +35,7 @@ export function withDocuments<T>(
   sources: readonly Source[] = [],
   writable = true,
   observe?: (root: string, fs: ReadWriteFs) => IFileSystem,
+  team = false,
 ) {
   // Stable ordering prevents deadlocks for installations sharing collections.
   const roots = [...new Set([root, ...sources.map(source => source.root)])].sort();
@@ -50,12 +51,23 @@ export function withDocuments<T>(
         filesystem: writable ? mount(root) : reader(root),
       })),
     });
-    return active.run({ documents: writable ? mount(root,fs) : reader(root), knowledge }, operation, fs);
+    const documents = writable ? mount(root,fs) : reader(root);
+    return active.run({ team, documents, knowledge }, operation, fs);
   }
   return acquire(0);
 }
 
-function currentMount(name: keyof Mounts) {
+// A restricted service can use its connected sources without opening or
+// creating either a team directory or an agent's legacy Documents directory.
+export function withConnectedSources<T>(operation: () => Promise<T>,
+  sources: readonly {id:string; root:string; copy?: IFileSystem}[]) {
+  const knowledge = new MountableFs({
+    mounts: sources.map(({id, root, copy}) => ({ mountPoint: "/" + id, filesystem: copy ?? reader(root) })),
+  });
+  return active.run({ team:true, documents:new InMemoryFs(), knowledge }, operation);
+}
+
+function currentMount(name: "documents" | "knowledge") {
   return new Proxy({} as IFileSystem, {
     get(_, key) {
       const current = active.getStore()?.[name];
@@ -76,5 +88,19 @@ export async function mountDocuments({
   }));
   for (const { mountPoint } of mounts)
     await defaultFilesystem.mkdir(mountPoint, { recursive: true });
-  return new justBash.MountableFs({ base: defaultFilesystem as IFileSystem, mounts });
+  const base = defaultFilesystem as IFileSystem;
+  const legacy = new justBash.MountableFs({ base, mounts });
+  const workspace = new justBash.MountableFs({
+    base: currentMount("documents"),
+    mounts: [{ mountPoint: "/knowledge", filesystem: currentMount("knowledge") }],
+  });
+  const team = new justBash.MountableFs({ base, mounts: [{ mountPoint: "/workspace", filesystem: workspace }] });
+  // Choose per operation. An existing shell must never retain a previous grant.
+  return new Proxy(legacy, {
+    get(_, key) {
+      const current = active.getStore()?.team ? team : legacy;
+      const value = Reflect.get(current, key);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+  });
 }

@@ -16,6 +16,7 @@ import { storage } from "../config";
 // product and audience. No document operation accepts an agent or workspace ID.
 export type DocumentGrant = {
   team?: string;
+  teamRoot?: string | null;
   actor?: string;
   database?: string;
   binding?: string;
@@ -68,9 +69,9 @@ export const documentInput = z.strictObject({
 });
 export function directoryFor({
   agent,
-  audience,
-}: Pick<DocumentGrant, "agent" | "audience">) {
-  return documentRoot(storage.directory, storage.postgres ? "postgres" : "local", agent, audience);
+  audience, teamRoot,
+}: Pick<DocumentGrant, "agent" | "audience" | "teamRoot">) {
+  return teamRoot ?? documentRoot(storage.directory, storage.postgres ? "postgres" : "local", agent, audience);
 }
 
 function parse<T>(schema: z.ZodType<T>, value: unknown) {

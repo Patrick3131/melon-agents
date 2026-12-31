@@ -1,4 +1,4 @@
-import { defineTool } from "eve/tools";
+import { defineTool, offloadContent } from "eve/tools";
 import { redditTool } from "./providers/melon-data/reddit";
 import { providerConfig, type ProviderConfig } from "./config";
 import { melonResearch } from "./providers/melon-data/research";
@@ -29,6 +29,7 @@ export function melonResearchTools(
       defineTool({
         description,
         inputSchema,
+        toModelOutput: offloadContent({ fallback: "summary" }),
         execute: (input, ctx) => run(input, ctx.abortSignal),
       }),
     ])),

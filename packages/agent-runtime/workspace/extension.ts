@@ -31,7 +31,7 @@ export function workspaceBindings(host: () => WorkspaceHost, role?: string, moun
       if (!ctx.turn || (mount && ctx.session.auth.current?.attributes.melonMount !== mount)) return null;
       const content = await ctx.memo(["role-lesson", role ?? "coordinator", ctx.turn.id],
         async () => current().lesson?.(ctx.session) ?? null);
-      return content ? defineInstructions({ content }) : null;
+      return content ? defineInstructions({ role: "user", content }) : null;
     }),
     hooks: defineHook({
       events: {
