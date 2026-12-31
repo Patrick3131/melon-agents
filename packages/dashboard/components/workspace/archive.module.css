@@ -1,0 +1,22 @@
+.menu, .restore {
+  position:fixed; inset:0; margin:auto; padding:4px;
+  color:var(--ink); background:var(--card); border:1px solid var(--border);
+  border-radius:var(--control-radius); box-shadow:0 6px 24px #0002; font-size:13px;
+}
+.menu { width:min(240px,90vw); }
+@supports (position-area:bottom span-left) {
+  .menu { position-area:bottom span-left; position-try-fallbacks:flip-block,flip-inline; margin:4px 0; inset:auto; justify-self:end; }
+}
+.menu a { display:flex; align-items:center; gap:8px; padding:9px; border-radius:var(--control-radius); }
+.menu a:hover { background:var(--soft); }
+.menu small { display:block; padding:7px 9px 3px; border-top:1px solid var(--border); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.restore { width:min(395px,92vw); max-height:90dvh; padding:18px; text-align:left; overflow-wrap:anywhere; }
+.restore::backdrop { background:#0003; }
+.restore strong { display:block; font-size:16px; }
+.restore label { display:grid; gap:6px; margin-top:12px; }
+.restore input { min-width:0; width:100%; padding:8px; border:1px solid var(--border); border-radius:var(--control-radius); color:inherit; }
+.restore small { display:block; color:var(--muted); margin-top:5px; }
+.restore footer { display:flex; justify-content:flex-end; gap:10px; margin-top:14px; }
+.restore footer button { padding:7px 12px; font-size:13px; border-radius:var(--control-radius); }
+.restore footer button.primary { color:var(--card); background:var(--ink); }
+.restore footer button:disabled { opacity:.5; }

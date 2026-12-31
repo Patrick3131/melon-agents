@@ -22,6 +22,7 @@ import { FileTree, type FolderExpansion } from "./file-tree";
 import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
 import { MarkdownReader } from "../markdown-reader";
+import { Downloads, RestoreFolder } from "./archive";
 import { TextPreview } from "../chat/project-files";
 import s from "./documents.module.css";
 
@@ -35,7 +36,7 @@ type Viewer = {
   maxLength?: number;
   views: {
     id: string; label: string; audience?: string; alias?: boolean; writable?: boolean;
-    paths?: string[];
+    archive?: {support?:boolean}; paths?: string[];
     document?: { file: string; maxLength: number };
     syncedAt?: string; revision?: string; stale?: boolean; unavailable?: boolean;
   }[];
@@ -81,6 +82,7 @@ function request<T>(
 }
 type TeamFolderView = {
   destination?: Destination;
+  canImport?: boolean;
   workspaceHref: (value: string) => string | undefined;
   movedHref: (target: { view: string; file: string }) => string;
   selected: boolean;
@@ -431,11 +433,13 @@ function Collection({
                     : <small>{new Date(current.saved).toLocaleString()}</small>}
                 </div>
                 {team && <Pin kind="file" href={team.href(path)} label={path.split("/").pop() ?? path} />}
-                {team && !folder?.paths && <IconAction label="Download original">
-                  <a download={path.split("/").at(-1)}
-                    href={"/api/workspaces/" + encodeURIComponent(session.agent) + "?" +
-                      new URLSearchParams({ view, file:path, download:"1" })}><Download size={16} aria-hidden /></a>
-                </IconAction>}
+                {team && !folder?.paths && (folder?.archive ? <Downloads agent={session.agent}
+                  folder={view.slice("knowledge/".length)} path={path} helpers={!!folder.archive.support}/> :
+                  <IconAction label="Download original">
+                    <a download={path.split("/").at(-1)}
+                      href={"/api/workspaces/" + encodeURIComponent(session.agent) + "?" +
+                        new URLSearchParams({ view, file:path, download:"1" })}><Download size={16} aria-hidden /></a>
+                  </IconAction>)}
                 <IconAction label="Refresh file">
                   <button disabled={busy} onClick={() => void act(() => select(current))}>
                     <RefreshCw size={16} aria-hidden />
@@ -609,6 +613,8 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   const Icon = pages.isFetching ? LoaderCircle : RefreshCw;
   return <div className={s.tree}>
     {!directory && <div className={s.actions}>
+      {first?.view.writable && team.canImport && !first.view.paths && !first.view.document &&
+        <RestoreFolder agent={agent} folder={folder} label={first.view.label} href={team.href}/>}
       {first?.view.writable && <Link prefetch={false} aria-label={"New file in " + first?.view.label}
         href={team.href(undefined, true)} title="New file"><Plus size={15} /></Link>}
       <button aria-label={"Refresh " + first?.view.label} title="Refresh folder" onClick={() =>

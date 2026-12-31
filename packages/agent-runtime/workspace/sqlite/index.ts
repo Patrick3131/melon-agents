@@ -56,6 +56,21 @@ async function inspect(file: string) {
     throw error;
   }
 }
+// Caller must supply a privately staged, standalone file. Never attach a
+// user-supplied path or execute imported SQL in the server process.
+export async function validateImport(file:string, signal?:AbortSignal) {
+  const stat = await inspect(file);
+  if (!stat || stat.size < 512) throw new DatabaseError(400,"Invalid SQLite file");
+  const input = await open(file,"r");
+  try {
+    const header = Buffer.alloc(20);
+    await input.read(header);
+    if (header.toString("latin1",0,16) !== "SQLite format 3\0" || header[18] !== 1 || header[19] !== 1)
+      throw new DatabaseError(400,"Use a self-contained SQLite backup without a WAL");
+  } finally { await input.close(); }
+  await execute(file,{action:"validate"},signal);
+}
+
 async function hash(file: string) {
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(file)) digest.update(chunk);
@@ -249,5 +264,33 @@ export function databases(directory: string, projection?: Projection) {
       } finally { if (query) await rm(destination, { force: true }); }
     }, signal);
   }
-  return { run, snapshot, download };
+  // Only for private staged copies. All destination locks are acquired in
+  // stable order before any new name is linked into managed storage.
+  async function importCopies<T>(copies:{id:string;file:string}[], publish:()=>Promise<T>, signal?:AbortSignal) {
+    if (projection) throw new DatabaseError(403,"Application data is read only");
+    if (copies.length>100) throw new DatabaseError(413,"Too many databases");
+    const sorted=copies.map(c=>({...c,dest:fileFor(c.id)})).sort((a,b)=>a.dest<b.dest?-1:a.dest>b.dest?1:0);
+    if (new Set(sorted.map(c=>c.dest)).size!==sorted.length) throw new DatabaseError(409,"Duplicate database");
+    await mkdir(directory,{recursive:true,mode:0o700});
+    for (const copy of sorted) await validateImport(copy.file,signal);
+    async function acquire(i:number):Promise<T> {
+      if (i<sorted.length) return serialized(sorted[i].dest,()=>acquire(i+1));
+      const installed:string[]=[];
+      try {
+        for (const {file,dest,id} of sorted) {
+          signal?.throwIfAborted();
+          if (await inspect(dest) || await checkHistory(id)) throw new DatabaseError(409,"Database already exists");
+          await link(file,dest);
+          installed.push(dest);
+        }
+        signal?.throwIfAborted();
+        return await publish();
+      } catch (error) {
+        for (const file of installed) await unlink(file);
+        throw error;
+      }
+    }
+    return acquire(0);
+  }
+  return { run, snapshot, download, importCopies };
 }

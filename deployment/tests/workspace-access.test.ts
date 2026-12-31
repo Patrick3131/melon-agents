@@ -305,3 +305,65 @@ test("the dashboard only serves the installed attachment through its authorized 
     assert.equal((await request(endpoint, { name,action:"query",sql })).status,403);
   } finally { entry.sharedWorkspace = prior; }
 });
+
+test("folder archive exports authorized contents and scoped databases, never sibling or restricted data",async()=>{
+  const prior=entry.sharedWorkspace;
+  const { writeFile, mkdir }=await import("node:fs/promises");
+  const { restoreArchive }=await import("@melon/agent-runtime/workspace-archive");
+  const root=join(dir,"export-test");
+  const folder=join(root,"cases","test");
+  await mkdir(folder,{recursive:true});
+  await writeFile(join(root,"AGENTS.md"),"Guide");
+  await writeFile(join(root,"other.md"),"Other project");
+  await writeFile(join(folder,"plan.md"),"Verified plan");
+  await Promise.all(Array.from({length:104},(_,n)=>writeFile(join(folder,n+".txt"),String(n))));
+  let allowed=true;
+  entry.sharedWorkspace={id:"shared",label:"Cases",audience:"export",knowledge:[
+    {id:"research",label:"Research",access:()=>allowed?"read":null,open:()=>openLocalFolder(root)},
+    {id:"fresh",label:"Fresh",access:()=>"write",open:()=>openLocalFolder(join(dir,"fresh-destination"))},
+    {id:"scripts",label:"Helpers",inheritScopeFrom:"research",access:()=>"read",
+      open:()=>openLocalFolder(join(dir,"script-dir"),{"score.py":"print(42)"})},
+    {id:"closed",label:"Closed",inheritScopeFrom:"research",access:()=>null,
+      open:()=>openLocalFolder(join(dir,"closed"),{"hidden.md":"hidden"})},
+  ]};
+  try {
+    const name="research/cases/test/ratings";
+    assert.equal((await request("database",{action:"create",name,statements:[{sql:"CREATE TABLE ratings(id INTEGER PRIMARY KEY)"}]})).status,200);
+    const query="view=knowledge/research&bundle=cases/test";
+    assert.equal((await request("view=knowledge/research&bundle=../bad")).status,400);
+    for (const support of [true,false]) {
+      const result=await request(query+(support?"&support=1":""));
+      assert.equal(result.status,200);
+      const path=join(dir,"case-"+support);
+      await writeFile(path+".zip",new Uint8Array(await result.arrayBuffer()));
+      const manifest=await restoreArchive(path+".zip",path);
+      const names=manifest.files.map(file=>file.path);
+      assert.equal(names.length,support?108:106);
+      assert.ok(names.includes("files/ratings.sqlite") && names.includes("files/plan.md"));
+      assert.equal(names.includes("support/scripts/score.py"),support);
+      assert.equal(names.includes("support/research/AGENTS.md"),support);
+      assert.doesNotMatch(names.join(),/other|hidden/);
+    }
+    function upload(folder:string,name:string,body:Buffer) {
+      const origin="http://localhost:3211";
+      return workspaceRequest(new Request(origin+"/api/workspaces/"+agent+"?view=knowledge/"+folder+"&restoreFolder="+name,{
+        method:"POST",headers:{origin,"content-type":"application/zip","x-melon-workbench":"dashboard"},
+        body:new Uint8Array(body),
+      }),agent);
+    }
+    const archive=readFileSync(join(dir,"case-true.zip"));
+    assert.equal((await upload("research","copy",archive)).status,403);
+    assert.equal((await upload("fresh","../escape",archive)).status,400);
+    assert.equal((await upload("fresh","copy",Buffer.from("not a ZIP"))).status,400);
+    const restored=await upload("fresh","copy",archive);
+    assert.equal(restored.status,200);
+    assert.equal((await restored.json()).first,"copy/plan.md");
+    assert.equal((await upload("fresh","copy",archive)).status,409);
+    assert.equal((await (await request("view=knowledge/fresh&file=copy/plan.md")).json()).body,"Verified plan");
+    assert.equal((await (await request("view=knowledge/fresh&file=copy/support/scripts/score.py")).json()).body,"print(42)");
+    assert.equal((await request("view=knowledge/fresh&file=copy/ratings.sqlite")).status,404);
+    assert.equal((await request("database",{action:"query",name:"fresh/copy/ratings",sql:"SELECT * FROM ratings"})).status,200);
+    allowed=false;
+    assert.equal((await request(query)).status,403);
+  } finally {entry.sharedWorkspace=prior;}
+});

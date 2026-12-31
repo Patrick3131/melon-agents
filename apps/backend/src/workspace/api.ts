@@ -1,3 +1,4 @@
+import { folderArchive, restoreFolder } from "./archive";
 import { Readable } from "node:stream";
 import { DatabaseError } from "@melon/agent-runtime/workspace-sqlite";
 import { databaseScope, workspaceDatabases } from "./databases";
@@ -29,7 +30,7 @@ export async function workspaceRequest(request: Request, agent: string) {
     if (
       write &&
       (request.headers.get("origin") !== url.origin ||
-        request.headers.get("content-type") !== "application/json")
+        request.headers.get("content-type") !== (params.has("restoreFolder") ? "application/zip" : "application/json"))
     )
       throw new DocumentError(403);
     const entry = installations.find(
@@ -84,6 +85,10 @@ export async function workspaceRequest(request: Request, agent: string) {
           views: [{ id, label }, ...sources.map(({ id, label, writable, revision, syncedAt, stale, unavailable, projection }) =>
             ({ id: "knowledge/" + id, label, writable: indexOnly ? undefined : writable, revision, syncedAt, stale, unavailable,
               paths: projection?.paths,
+              archive: mode==="local" && !indexOnly && !projection &&
+                !shared.knowledge?.find(item=>item.id===id)?.document ?
+                  {support:shared.knowledge?.some(item=>item.inheritScopeFrom===id && !item.lesson &&
+                    !!item.access({kind:"dashboard",mode}))} : undefined,
               audience: shared.knowledge?.find(item => item.id === id)?.audience,
               document: shared.knowledge?.find(item => item.id === id)?.document }))],
         });
@@ -198,6 +203,45 @@ export async function workspaceRequest(request: Request, agent: string) {
     const store = documents(authorize);
     const grant = await authorize(true);
     if (!grant) throw new DocumentError(403);
+    if (params.has("restoreFolder")) {
+      const key=databaseScope(agent,shared);
+      if (!write || mode!=="local" || !key || !source || !initial?.root || !initial.writable || restricted || initial.lesson)
+        throw new DocumentError(403);
+      return json(await restoreFolder(request,initial.root,source,params.get("restoreFolder")!,workspaceDatabases(key),
+        async()=>{
+          const current=await authorize();
+          if (!current?.writable || current.collectionRoot!==grant.collectionRoot) throw new DocumentError(403);
+        }));
+    }
+    if (params.has("bundle")) {
+      if (write || mode !== "local" || !shared || !source || !initial?.root || restricted || initial.lesson)
+        throw new DocumentError(403);
+      const key = databaseScope(agent,shared);
+      const caller = {kind:"dashboard",mode} as const;
+      const extras = params.get("support")==="1" ? shared.knowledge?.filter(item =>
+        item.inheritScopeFrom===source && !item.lesson && item.access(caller)) ?? [] : [];
+      const included = await collections(extras,caller);
+      const support = included.map(item => {
+        if (!item.root || item.unavailable) throw new DocumentError(503);
+        const info = extras.find(e=>e.id===item.id)!;
+        return {folder:item.id,single:info.document?.file,store:documents(async () =>
+          operator(request)===mode && info.access(caller) ?
+            {agent,audience:shared.audience,author:"dashboard",writable:false,collectionRoot:item.root} : null)};
+      });
+      const original=shared.knowledge?.find(item=>item.id===source);
+      if (!original) throw new DocumentError(403);
+      const bundleStore=documents(async()=>operator(request)===mode && original.access(caller) ? {...grant,writable:false}:null);
+      return await folderArchive({store:bundleStore,folder:source,directory:params.get("bundle")!,support,
+        databases:key ? workspaceDatabases(key) : undefined,signal:request.signal,
+        unavailable:shared.attachedDatabases?.filter(d=>d.folder===source).map(d=>d.label) ?? [],
+        check:async()=>{
+          const current=await authorize();
+          const checked=await collections(extras,caller);
+          if (!current || current.collectionRoot!==grant.collectionRoot || checked.length!==included.length ||
+            checked.some((item,i)=>item.root!==included[i].root || item.id!==included[i].id))
+            throw new DocumentError(403);
+        }});
+    }
     if (doc) {
       await store.initialize({[doc.file]: ""});
     }
