@@ -18,7 +18,7 @@
 .mobileTree { width:100%; height:100%; border-right:none; padding:16px; }
 .mobileTree .top h2 { font-size:20px; }
 .mobileTree .tree h3 { margin-top:12px; }
-.mobileTree .tree :is(a,button,summary) { min-height:40px; }
+.mobileTree .tree :is(a,button,summary) { min-height:44px; }
 .top, .top button, .trigger, .tree a, .tree button {
   display: flex;
   align-items: center;
