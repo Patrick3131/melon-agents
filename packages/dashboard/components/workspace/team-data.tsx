@@ -59,7 +59,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     members.findIndex(other => other.databaseScope === member.databaseScope) === i);
   const stores = useQueries({ queries: owners.map(member => ({
     queryKey: ["workspace-db-list", team, member.id, member.databaseScope],
-    queryFn: ({ signal }: { signal: AbortSignal }) => api<{ databases: string[] }>(endpoint(member.id), { signal }),
+    queryFn: ({ signal }: { signal: AbortSignal }) => api<{ databases: string[]; deleted?: string[] }>(endpoint(member.id), { signal }),
     staleTime: 15000, refetchInterval: 30000, retry: false,
   })) });
   const attachments = members.flatMap(member => member.attachedDatabases?.map(item => ({
@@ -93,6 +93,8 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
         members.some(m => m.id === e.agent && m.databaseScope === member.databaseScope)) : undefined;
       return { name, member, parent, path: parts.join("/") + ".sqlite" };
     }));
+  const deleted = stores.flatMap((store,i) => store.isError ? [] :
+    (store.data?.deleted ?? []).map(name => ({ name, member: owners[i] })));
   const managed = databases.find(d => d.name === database && d.member.databaseScope === owner?.databaseScope);
   const selected = managed?.parent ?? roots.find(e => (attached && contains(e, attached)) || link(e) === current || children.get(e)?.some(c => link(c.entry) === current));
   const parent = selected && !selected.resource.singleFile ? link(selected) : undefined;
@@ -236,9 +238,15 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       href={databaseLink(team, member.id, name)}>
       <Database size={15} aria-hidden /><span>{name.split("/").at(-1)}{databases.some(d => d.name !== name && d.name.split("/").at(-1) === name.split("/").at(-1)) && <small> · {name.split("/").slice(0,-1).join("/")}</small>}{owners.length > 1 && <small> · {member.name}</small>}</span>
     </Link>)}
+    {deleted.length > 0 && folderButton("deleted-databases", <span>Deleted databases</span>,
+      deleted.map(({ name, member }) => <Link key={member.id + "/" + name} title={name} prefetch={false}
+        aria-current={database === name && owner?.databaseScope === member.databaseScope ? "page" : undefined}
+        href={databaseLink(team,member.id,name)}>
+        <Database size={15} aria-hidden /><span>{name}{owners.length > 1 && <small> · {member.name}</small>}</span>
+      </Link>))}
     {stores.map((store, i) => store.isError && <button key={owners[i].id}
       onClick={() => void store.refetch()}>Retry database list</button>)}
-    {!sheets.length && !attachments.length && !databases.length && !stores.some(s => s.isPending || s.isError) && <p>No tables</p>}
+    {!sheets.length && !attachments.length && !databases.length && !deleted.length && !stores.some(s => s.isPending || s.isError) && <p>No tables</p>}
   </nav>;
 
   if (showingIndex) return <section className={s.mobileTree}>
@@ -249,6 +257,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   function content() {
     if (database && owner?.databaseScope && (!database.startsWith("@") || attached)) return <DatabaseView label={attached?.label} tables={attached?.tables}
       match={params?.get("field") && params.has("value") ? {field:params.get("field")!, value:params.get("value")!} : undefined} team={team} agent={owner.id}
+      deleted={deleted.some(item => item.name === database && item.member.databaseScope === owner.databaseScope)}
       key={owner.databaseScope + "/" + database} scope={owner.databaseScope} name={database}
       table={params?.get("table") ?? undefined} />;
     if (generated) return <Roster team={team} href={rosterLink} members={members} />;

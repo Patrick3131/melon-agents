@@ -76,13 +76,17 @@
   .database :is(button,summary,select,input:not([type=checkbox])), .database nav a { min-height:44px; }
 }
 .database .export { margin-left:auto; gap:5px; flex-wrap:nowrap; background:var(--soft); font-weight:500; }
-.backup { position:relative; margin-left:auto; color:var(--muted); }
-.backup a {
-  position:absolute; z-index:4; right:0; display:block; white-space:nowrap; padding:10px 12px;
-  color:var(--ink); background:var(--card); border:1px solid var(--border);
-  border-radius:var(--control-radius); box-shadow:0 6px 20px #0001;
-}
-.backup a:hover { text-decoration:underline; }
+.database .backup { margin-left:auto; color:var(--muted); }
+.database .backup[aria-pressed=true] { background:var(--soft); color:var(--ink); }
+.recovery { display:flex; flex-direction:column; gap:14px; max-width:620px; padding:16px; border:1px solid var(--border); border-radius:var(--control-radius); overflow-wrap:anywhere; }
+.recovery header { justify-content:space-between; }
+.recovery h3 { font-weight:600; font-size:15px; }
+.recovery small { color:var(--muted); font-size:12px; }
+.recovery a { display:flex; gap:6px; align-items:center; color:var(--accent); }
+.recovery label { display:grid; gap:6px; }
+.recovery pre { white-space:pre-wrap; padding:8px; background:var(--soft); }
+.database .recovery p { padding:0; }
+.database .restore { align-self:flex-start; background:var(--tint); color:var(--accent); font-weight:600; }
 .database .record { flex-direction:column; align-items:stretch; padding:12px; border:1px solid var(--border); border-radius:var(--control-radius); }
 .record header { justify-content:space-between; }
 .record label { display:grid; grid-template-columns:minmax(90px,24%) 1fr auto; gap:8px; align-items:center; }

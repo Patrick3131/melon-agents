@@ -19,7 +19,7 @@ const statement = {
 const statements = z.array(z.strictObject(statement)).max(500);
 export const databaseInput = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
-  z.strictObject({ action: z.literal("schema"), name }),
+  z.strictObject({ action: z.literal("schema"), name, snapshot: revision.optional() }),
   z.strictObject({ action: z.literal("history"), name }),
   z.strictObject({ action: z.literal("query"), name, ...statement,
     offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(500).default(100),
@@ -107,6 +107,32 @@ async function serialized<T>(file: string, operation: () => Promise<T>) {
 export function databases(directory: string, projection?: Projection) {
   const fileFor = (id: string) => join(directory, diskName(id) + ".sqlite");
   const history = (id: string) => join(directory, "history", diskName(id));
+  async function checkHistory(id: string, create = false) {
+    for (const dir of [join(directory,"history"), history(id)]) {
+      if (create) await mkdir(dir, {recursive:true, mode:0o700});
+      const stat = await lstat(dir).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (!stat) return false;
+      if (!stat.isDirectory()) throw new DatabaseError(400,"Invalid database history");
+    }
+    return true;
+  }
+  async function historyEntries(path: string) {
+    try {
+      if (!(await lstat(path)).isDirectory()) throw new DatabaseError(400, "Invalid database history");
+      return await readdir(path, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+  }
+  async function checkedSnapshot(id: string, digest: string) {
+    const path = join(history(id), digest);
+    if (!await checkHistory(id) || !await inspect(path) || await hash(path) !== digest)
+      throw new DatabaseError(400, "Snapshot unavailable or invalid");
+    return path;
+  }
   async function snapshot<T>(id: string, read: (path: string, revision: string) => Promise<T>, signal?: AbortSignal) {
     const file = projection?.source ?? fileFor(id);
     const path = join(directory, randomUUID() + ".read");
@@ -125,22 +151,40 @@ export function databases(directory: string, projection?: Projection) {
     if (Buffer.byteLength(JSON.stringify(input) ?? "") > 2 * 1024 * 1024)
       throw new DatabaseError(413, "Request too large");
     const request = databaseInput.parse(input);
-    if (projection && request.action !== "query" && request.action !== "schema")
+    if (projection && request.action !== "query" && !(request.action === "schema" && !request.snapshot))
       throw new DatabaseError(403, "Application data is read only");
     signal?.throwIfAborted();
     await mkdir(directory, { recursive: true, mode: 0o700 });
     if (request.action === "list") {
       const entries = await readdir(directory, { withFileTypes: true });
-      return { databases: entries.filter(e => e.isFile() && e.name.endsWith(".sqlite"))
-        .map(e => e.name.slice(0, -7).replaceAll("!", "/")).filter(id => name.safeParse(id).success).sort() };
+      const databases = entries.filter(e => e.isFile() && e.name.endsWith(".sqlite"))
+        .map(e => e.name.slice(0, -7).replaceAll("!", "/")).filter(id => name.safeParse(id).success).sort();
+      const active = new Set(databases);
+      const deleted: string[] = [];
+      for (const dir of await historyEntries(join(directory, "history"))) {
+        const id = dir.name.replaceAll("!", "/");
+        if (!dir.isDirectory() || !name.safeParse(id).success || active.has(id)) continue;
+        signal?.throwIfAborted();
+        if ((await historyEntries(history(id))).some(e => e.isFile() && revision.safeParse(e.name).success))
+          deleted.push(id);
+      }
+      return { databases, ...(deleted.length && { deleted: deleted.sort() }) };
     }
     const id = request.name, file = fileFor(id);
     if (request.action === "history") {
-      const snapshots = await readdir(history(id)).catch(error => {
-        if (error.code === "ENOENT") return [];
-        throw error;
-      });
-      return { snapshots: snapshots.filter(s => revision.safeParse(s).success) };
+      if (!await checkHistory(id)) return { snapshots: [] };
+      const snapshots = [];
+      for (const entry of await historyEntries(history(id))) {
+        signal?.throwIfAborted();
+        if (!entry.isFile() || !revision.safeParse(entry.name).success) continue;
+        const stat = await inspect(join(history(id), entry.name));
+        if (stat) snapshots.push({ revision: entry.name, modified: stat.mtime.toISOString(), bytes: stat.size });
+      }
+      return { snapshots: snapshots.sort((a,b) => b.modified.localeCompare(a.modified)) };
+    }
+    if (request.action === "schema" && request.snapshot) {
+      const prior = await checkedSnapshot(id, request.snapshot);
+      return { ...await execute(prior, { action: "validate" }, signal), revision: request.snapshot, readOnly: true };
     }
     if (request.action === "query" || request.action === "schema")
       return snapshot(id, async (path, current) => {
@@ -155,9 +199,11 @@ export function databases(directory: string, projection?: Projection) {
       if ((request.action === "create" ? null : request.revision) !== current)
         throw new DatabaseError(409, "Database changed. Reopen before editing.");
       if (current) {
-        await mkdir(history(id), { recursive: true, mode: 0o700 });
+        await checkHistory(id, true);
         await link(file, join(history(id), current)).catch(error => {
           if (error.code !== "EEXIST") throw error;
+          // Never discard the live copy if an earlier snapshot is damaged.
+          return checkedSnapshot(id, current);
         });
       }
       if (request.action === "delete") {
@@ -168,14 +214,13 @@ export function databases(directory: string, projection?: Projection) {
       const stage = join(directory, randomUUID() + ".stage");
       try {
         if (request.action === "restore") {
-          const prior = join(history(id), request.snapshot);
-          if (!await inspect(prior) || await hash(prior) !== request.snapshot)
-            throw new DatabaseError(400, "Snapshot unavailable or invalid");
-          await copyFile(prior, stage);
+          await copyFile(await checkedSnapshot(id, request.snapshot), stage);
         } else if (current) await copyFile(file, stage);
         const result = await execute(stage, request.action === "restore" ? { action: "validate" } : request, signal);
         await inspect(stage);
         const next = await hash(stage);
+        if (request.action === "restore" && next !== request.snapshot)
+          throw new DatabaseError(409, "Snapshot changed during restore");
         const handle = await open(stage, "r+");
         try { await handle.chmod(0o600); await handle.sync(); } finally { await handle.close(); }
         signal?.throwIfAborted();

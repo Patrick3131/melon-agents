@@ -137,3 +137,48 @@ test("investigation database paths round trip without creating raw files in docu
   await db.run({action:"restore",name,revision:null,snapshot:result.revision},true);
   assert.deepEqual(await db.run({ action:"list" }, false),{databases:["ads",name]});
 });
+
+test("deleted databases remain discoverable and their schema can be inspected without restoring", async t => {
+  const { db, run, revision } = await fixture(t);
+  const original = await run("schema");
+  const next = await run("write", {revision, statements:[{sql:"ALTER TABLE ads ADD COLUMN score INTEGER"}]});
+  assert.ok("revision" in next);
+  await run("delete", {revision:next.revision});
+  assert.deepEqual(await db.run({action:"list"},false), { databases:[], deleted:["ads"] });
+  const result = await run("history");
+  assert.ok("snapshots" in result && result.snapshots);
+  assert.deepEqual(new Set(result.snapshots.map(s=>s.revision)), new Set([revision,next.revision]));
+  assert.ok(result.snapshots.every(s=>s.bytes>0 && Date.parse(s.modified)>0));
+  assert.deepEqual(await run("schema",{snapshot:revision}),{...original,readOnly:true});
+  await assert.rejects(run("schema"),{status:404});
+  await run("restore",{snapshot:revision,revision:null});
+  await assert.rejects(run("restore",{snapshot:next.revision,revision:null}),{status:409});
+  assert.deepEqual(await run("schema"),original);
+  assert.deepEqual(await db.run({action:"list"},false),{databases:["ads"]});
+});
+
+test("a broken recovery copy cannot replace live data or allow a destructive change", async t => {
+  const { dir, run, revision } = await fixture(t);
+  const { writeFile, mkdir } = await import("node:fs/promises");
+  const root = join(dir,"history","ads");
+  await mkdir(root,{recursive:true});
+  await writeFile(join(root,revision),"damaged");
+  await assert.rejects(run("schema",{snapshot:revision}),/invalid/);
+  await assert.rejects(run("delete",{revision}),/invalid/);
+  await assert.rejects(run("restore",{revision,snapshot:revision}),/invalid/);
+  const current = await run("schema");
+  assert.ok("revision" in current && current.revision === revision);
+  const app = databases(dir,{source:join(dir,"ads.sqlite"),fields:{ads:["id"]}});
+  await assert.rejects(app.run({action:"schema",name:"ads",snapshot:revision},false),{status:403});
+});
+
+test("recovery never follows a linked history directory", async t => {
+  const { dir, run, revision } = await fixture(t);
+  const { symlink, mkdir } = await import("node:fs/promises");
+  const other = join(dir,"unrelated");
+  await mkdir(other);
+  await symlink(other,join(dir,"history"));
+  await assert.rejects(run("delete",{revision}),/Invalid database history/);
+  await assert.rejects(run("history"),/Invalid database history/);
+  assert.deepEqual(await readdir(other),[]);
+});

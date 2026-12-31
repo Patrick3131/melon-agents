@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { DatabaseTable } from "@melon/agent-contract";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, ListFilter, Database, Download, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, ListFilter, Database, Download, History, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
 import { database, databaseName, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
 import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
@@ -15,11 +15,13 @@ type Schema = { revision: string; objects: Relation[] };
 export function databaseLink(team: string, agent: string, name: string, table?: string, match?: Source["match"]) {
   return teamLink(team, "tables", { agent, view: "database", database: name, table, ...match });
 }
-export function DatabaseView({ table, ...source }: Source & { table?: string }) {
+export function DatabaseView({ table, deleted, ...source }: Source & { table?: string; deleted?: boolean }) {
   const { team, agent, scope, name } = source;
+  const [history, showHistory] = useState(false);
   const filename = databaseName(name).split("/").at(-1) + ".sqlite";
   const schema = useQuery({ queryKey: ["workspace-db", scope, agent, name, "schema"],
     queryFn: ({ signal }) => database<Schema>(agent, name, { action: "schema" }, signal), retry: false });
+  const missing = deleted && !name.startsWith("@") && (schema.error as {status?:number} | null)?.status === 404;
   const relations = schema.data?.objects.filter(o => o.type === "table" || o.type === "view") ?? [];
   const primary = source.tables?.flatMap(t => t.primary ? relations.filter(r => r.name === t.name) : []) ?? [];
   const tabs = primary.length ? primary : relations;
@@ -34,13 +36,15 @@ export function DatabaseView({ table, ...source }: Source & { table?: string }) 
   }
   return <section className={s.database}>
     <header><Database size={18} aria-hidden /><h2 title={name}>{source.label ?? filename}</h2>
-      {name.startsWith("@") ? <span>Read only</span> : <details className={s.backup}><summary>Database options</summary>
-        <a href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
-          download={filename}>Back up all tables (.sqlite)</a>
-      </details>}
+      {name.startsWith("@") ? <span>Read only</span> : missing ? <span>Deleted</span> :
+        <button className={s.backup} aria-pressed={history} aria-label="Backups and recovery" title="Backups and recovery"
+          onClick={() => showHistory(!history)}><History size={16} aria-hidden /></button>}
       <button title="Refresh database" aria-label="Refresh database" disabled={schema.isFetching}
         onClick={() => void schema.refetch()}><RefreshCw size={15} /></button></header>
-    {schema.isError ? <p role="alert">{schema.error.message}</p> :
+    {missing || (history && !name.startsWith("@") && schema.isSuccess) ?
+      <Recovery key={missing ? "deleted" : schema.data!.revision} source={source}
+        revision={missing ? null : schema.data!.revision} close={() => showHistory(false)} /> :
+      schema.isError ? <p role="alert">{schema.error.message}</p> :
       schema.isPending ? <p role="status">Opening database…</p> : <>
         <nav aria-label="Tables and views">
           {tabs.map(link)}
@@ -58,6 +62,71 @@ export function DatabaseView({ table, ...source }: Source & { table?: string }) 
         {!valid ? <p role="alert">This column is unavailable.</p> :
           selected ? <Grid key={JSON.stringify([selected.name, source.match])} source={source} relation={selected} revision={schema.data.revision} /> :
           <p>{table ? "Table unavailable. Select another table." : "This database has no tables yet."}</p>}
+      </>}
+  </section>;
+}
+
+type Snapshot = { revision: string; modified: string; bytes: number };
+function Recovery({source, revision, close}: {source: Source; revision: string | null; close: () => void}) {
+  const {name, agent, scope} = source;
+  const client = useQueryClient();
+  const base = ["workspace-db", scope, agent, name];
+  const [selected, select] = useState("");
+  const [confirming, confirm] = useState(false);
+  const history = useQuery({queryKey: [...base, "history", revision], staleTime: 0, retry: false,
+    queryFn: ({signal}) => database<{snapshots: Snapshot[]}>(agent,name,{action:"history"},signal)});
+  const options = history.data?.snapshots.filter(item => item.revision !== revision) ?? [];
+  const snapshot = options.find(item => item.revision === selected);
+  const preview = useQuery({queryKey: [...base, "snapshot", selected], enabled: !!snapshot, retry: false,
+    queryFn: ({signal}) => database<Schema>(agent,name,{action:"schema",snapshot:selected},signal)});
+  const restore = useMutation({
+    mutationFn: () => database(agent,name,{action:"restore",revision,snapshot:selected}),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({queryKey:["workspace-db-list"]}),
+        client.invalidateQueries({queryKey:["workspace-db",scope]}),
+      ]);
+      close();
+    },
+  });
+  return <section className={s.recovery} aria-label="Database recovery">
+    <header><h3>{revision ? "Backups and recovery" : "Restore deleted database"}</h3>
+      {revision && <button disabled={restore.isPending} onClick={close}>Back to tables</button>}
+    </header>
+    <small>{name}.sqlite</small>
+    {revision && <a href={"/api/" + endpoint(agent) + "&download=" + encodeURIComponent(name)}
+      download={name.split("/").at(-1) + ".sqlite"}><Download size={15} aria-hidden />Back up all tables (.sqlite)</a>}
+    {history.isError ? <p role="alert">{history.error.message}</p> :
+      history.isPending ? <p role="status">Reading backups…</p> :
+      !options.length ? <p>No previous snapshots.</p> : <>
+        <label>Snapshot
+          <select value={selected} disabled={restore.isPending} onChange={event => {
+            select(event.target.value); confirm(false); restore.reset();
+          }}>
+            <option value="">Select a snapshot</option>
+            {options.map(item => <option key={item.revision} value={item.revision}>
+              {new Date(item.modified).toLocaleString()} · {item.revision.slice(0,8)}
+            </option>)}
+          </select>
+        </label>
+        {snapshot && (preview.isError ? <p role="alert">{preview.error.message}</p> :
+          preview.isPending ? <p role="status">Checking snapshot…</p> : <>
+            <span>{snapshot.bytes.toLocaleString()} bytes · Integrity and foreign keys checked</span>
+            <details><summary>Inspect schema ({preview.data.objects.length} objects)</summary>
+              {preview.data.objects.map(o => <pre key={o.type + o.name}>{o.sql ?? o.name}</pre>)}
+            </details>
+            {confirming ? <>
+              <p>{revision ? "Replace all tables with this snapshot? The current database will remain available as a backup." :
+                "Restore this snapshot to its original location?"}</p>
+              <footer>
+                <button disabled={restore.isPending} onClick={() => confirm(false)}>Cancel</button>
+                <button className={s.restore} disabled={restore.isPending} onClick={() => restore.mutate()}>
+                  {restore.isPending ? "Restoring…" : "Confirm restore"}
+                </button>
+              </footer>
+            </> : <button className={s.restore} onClick={() => confirm(true)}>Restore snapshot…</button>}
+            {restore.isError && <p role="alert">{restore.error.message}</p>}
+          </>)}
       </>}
   </section>;
 }
