@@ -341,7 +341,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     if (retired && (legacy.isPending || moved)) return <p role="status">Opening the current location…</p>;
     if (!active) return <p role="status">{!landing ?
       "Resource unavailable. Choose another item." : tab === "tables" ?
-      "No tables in this workspace." : team ? "Open TEAM.md in the explorer to see who works here." : "No files or tables in this workspace."}</p>;
+      "No tables in this workspace." : team && !roots.some(e => e.resource.folder === "team") ? "Open TEAM.md in the explorer to see who works here." : "No files or tables in this workspace."}</p>;
     const { resource } = active;
     const Icon = resource.folder ? Folder : Table2;
     const href = link(active);

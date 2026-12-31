@@ -27,7 +27,7 @@ export const Markdown = memo(function Markdown({ text, fileHref, workspaceHref }
         return target ? <Link href={target} prefetch={false}>{code}</Link> : code;
       },
       a: ({ href, children, title }) => {
-        const target = href && workspaceHref && /^(?:\/workspace\/)?(?:documents|knowledge)\//.test(href)
+        const target = href && workspaceHref && /^(?:\/workspace|documents|knowledge)\//.test(href)
           ? workspaceHref(href) : href && fileHref ? fileHref(href) : href;
         if (target && target !== href)
           return <Link href={target} prefetch={false} scroll={false} title={title}>{children}</Link>;
