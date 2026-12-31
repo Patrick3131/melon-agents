@@ -227,7 +227,10 @@ export async function workspaceRequest(request: Request, agent: string) {
       if (!managed || !file.revision || !/\.(md|txt|csv|json)$/i.test(file.path)) return file;
       const link=await store.manage({kind:"identify",path:file.path,parent:file.revision});
       if (!initial?.root || !("asset" in link) || !link.asset) return file;
-      const [last] = await sql("SELECT author,conversation,source_turn FROM melon_file_edits WHERE scope=$1 AND asset=$2 AND pending=0 AND digest=$3 ORDER BY position DESC LIMIT 1",
+      // Location changes belong in History. Credit the last writer of the displayed content.
+      const [last] = await sql(`SELECT author,conversation,source_turn FROM melon_file_edits
+        WHERE scope=$1 AND asset=$2 AND pending=0 AND digest=$3 AND kind NOT IN ('move','trash','restore')
+        ORDER BY position DESC LIMIT 1`,
         [scopeFor(initial.root),link.asset,file.revision]);
       return {...file,...link,...await fileSources(request)(last ?? {})};
     }

@@ -89,6 +89,7 @@ function request<T>(
   });
 }
 type TeamFolderView = {
+  move: ReturnType<typeof import("./file-move").useFileMove>;
   chat?: { team:string; recipients:{id:string;name:string}[] };
   directory?:string;
   asset?: string;
@@ -662,7 +663,13 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
   }
   const title = (path: string) => labels?.get(path + "/") ?? path.slice(prefix.length);
   const writable=first?.view.writable && !first.view.paths && !first.view.document;
+  const scope = team.href();
+  const drop = team.move.pending;
+  const dirty = (path:string) => [...edits.values()].some(e => e.agent === agent && e.view === view && e.path === path);
   return <div className={s.tree}>
+    {!directory && writable && drop?.scope === scope &&
+      <FileActions agent={agent} folder={folder} href={team.href}
+        drop={{...drop,dirty,close:team.move.close}}/>}
     {!directory && writable && <div className={s.actions}>
       {first?.view.writable && <Link prefetch={false} aria-label={"New file in " + first.view.label}
         href={team.href(undefined, true)} title="New file"><Plus size={15} /></Link>}
@@ -681,6 +688,8 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
     </div>}
     <div className={s.folder}>
       {files.map(item => <Link key={item.path} prefetch={false} href={team.href(item.path)}
+        {...(writable && !first.view.fixed?.includes(item.path) && /\.(md|txt|csv|json)$/i.test(item.path)
+          ? team.move.start(scope,item.path) : {draggable:false})}
         ref={selected === item.path ? revealSelected : undefined}
         aria-label={item.path} title={item.path} aria-current={selected === item.path ? "page" : undefined}>
         <FileText size={14} aria-hidden /><span>{title(item.path)}</span>
@@ -690,7 +699,7 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
         const open = branch.isOpen(path + "/");
         const Glyph = open ? FolderOpen : Folder;
         return <div key={path} className={s.subdirectory}>
-          <button type="button" aria-expanded={open} title={title(path)} onClick={() => branch.toggle(path + "/")}>
+          <button type="button" aria-expanded={open} {...(writable && nodes.has(path) && team.move.destination(scope,path))} title={title(path)} onClick={() => branch.toggle(path + "/")}>
             <ChevronRight size={13} aria-hidden /><Glyph size={15} aria-hidden /><span>{title(path)}</span>
           </button>
           {writable && nodes.has(path) && <Link className={s.addChild} prefetch={false}

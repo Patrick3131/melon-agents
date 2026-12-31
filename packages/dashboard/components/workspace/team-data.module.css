@@ -110,3 +110,4 @@
   :is(.mobileTools,.top) button[aria-busy=true] svg { animation:refresh-workspace 1s linear infinite; }
 }
 @keyframes refresh-workspace { to { transform:rotate(360deg); } }
+.tree button[data-drop=true] { background:var(--tint); outline:2px solid var(--ring); outline-offset:-2px; }

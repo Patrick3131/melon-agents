@@ -1,6 +1,6 @@
 "use client";
 import {createPortal} from "react-dom";
-import {useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {useRouter} from "next/navigation";
 import {Copy,Ellipsis,FolderInput,Link2,Trash2,Clipboard} from "lucide-react";
@@ -11,15 +11,24 @@ import s from "./archive.module.css";
 type Item={path:string;asset:string;saved:string};
 type File={path:string;asset:string;revision:string};
 type Action="menu"|"move"|"copy"|"trash"|"restore"|"list";
-type Props={agent:string;folder:string;href:(path?:string)=>string;file?:File;fixed?:boolean};
+type Props={agent:string;folder:string;href:(path?:string)=>string;file?:File;fixed?:boolean;
+  drop?:{path:string;target:string;dirty:(path:string)=>boolean;close:()=>void}};
 export const resourceHref=(url:string,asset?:string)=>asset ? url+"&asset="+encodeURIComponent(asset) : url;
 
-export function FileActions({agent,folder,href,file,fixed}:Props) {
+export function FileActions({agent,folder,href,file:opened,fixed,drop}:Props) {
   const view="knowledge/"+folder;
   const dialog=useRef<HTMLDialogElement>(null);
-  const [action,set]=useState<Action>("menu");
+  const [action,set]=useState<Action>(drop ? "move" : "menu");
+  useEffect(()=>{ if (drop && !dialog.current?.open) dialog.current?.showModal(); },[drop]);
+  const preview=useQuery({
+    queryKey:["move-file",agent,folder,drop?.path],enabled:!!drop,retry:false,gcTime:0,refetchOnWindowFocus:false,
+    queryFn:({signal})=>api<File & {preview?:string}>("workspaces/"+encodeURIComponent(agent)+"?"+
+      new URLSearchParams({view,file:drop!.path,preview:"1"}),{signal}),
+  });
+  const file=drop ? preview.data : opened;
+  const ready=!drop || (!preview.isError && file?.path===drop.path && file.asset && file.revision && !preview.data?.preview);
   const [item,pick]=useState<Item>();
-  const [target,name]=useState("");
+  const [target,name]=useState(drop?.target ?? "");
   const [error,fail]=useState("");
   const [status,notify]=useState("");
   const [busy,wait]=useState(false);
@@ -41,6 +50,11 @@ export function FileActions({agent,folder,href,file,fixed}:Props) {
   };
   const show=()=>{page(0);start(file?"menu":"list");dialog.current?.showModal();};
   async function submit() {
+    if (!ready) return;
+    if (drop && (drop.dirty(drop.path) || drop.dirty(target))) {
+      fail("Save or discard your unsaved edits before moving this file.");
+      return;
+    }
     wait(true);fail("");
     try {
       const result=await request<Item>(action==="restore" ? {kind:action,asset:item?.asset,target} :
@@ -62,11 +76,13 @@ export function FileActions({agent,folder,href,file,fixed}:Props) {
   }
   const title={menu:"File actions",move:"Move or rename",copy:"Duplicate file",trash:"Move to Trash",restore:"Restore file",list:"Trash"}[action];
   return <>
-    {file ? <IconAction label="File actions"><button type="button" onClick={show}><Ellipsis size={16}/></button></IconAction> :
+    {drop ? null : file ? <IconAction label="File actions"><button type="button" onClick={show}><Ellipsis size={16}/></button></IconAction> :
       <button type="button" aria-label={"Trash in "+folder} title="Trash" onClick={show}><Trash2 size={14}/>Trash</button>}
-    {typeof document!=="undefined" && createPortal(<dialog ref={dialog} className={s.restore} aria-label={title} onClose={()=>set("menu")}>
+    {typeof document!=="undefined" && createPortal(<dialog ref={dialog} className={s.restore} aria-label={title} onClose={()=>drop ? drop.close() : set("menu")}>
       <strong>{title}</strong>
-      {file && <small>{file.path}</small>}
+      {(drop || file) && <small>{drop?.path ?? file?.path}</small>}
+      {drop && !ready && (preview.isPending ? <p role="status">Checking file…</p> :
+        <p role="alert">This file cannot be moved. Refresh and check the original file.</p>)}
       {action==="menu" && file && <div className={s.options}>
         <button onClick={()=>void copy(new URL(resourceHref(href(file.path),file.asset),location.href).href,"Link")}><Link2/>Copy link</button>
         <button onClick={()=>void copy(file.path,"Path")}><Clipboard/>Copy path</button>
@@ -93,7 +109,7 @@ export function FileActions({agent,folder,href,file,fixed}:Props) {
         {action==="list" && (deleted.data?.length ?? 0)>50 && <button onClick={()=>page(offset+50)}>Older</button>}
         <button disabled={busy} onClick={()=>dialog.current?.close()}>{action==="list" || action==="menu"?"Close":"Cancel"}</button>
         {action!=="list" && action!=="menu" && <button className={s.primary}
-          disabled={busy || !target || (target===file?.path && action!=="trash")} onClick={()=>void submit()}>{title}</button>}
+          disabled={busy || !ready || !target || (target===file?.path && action!=="trash")} onClick={()=>void submit()}>{title}</button>}
       </footer>
     </dialog>,document.body)}
   </>;

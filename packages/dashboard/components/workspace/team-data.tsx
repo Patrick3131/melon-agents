@@ -19,6 +19,7 @@ import { ChatResults } from "../chat/chat-results";
 import { Markdown } from "../markdown";
 import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
+import { useFileMove } from "./file-move";
 import { TeamFolder } from "./documents";
 import s from "./team-data.module.css";
 
@@ -195,7 +196,9 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     return { team, agent:entry.agent, folder:entry.resource.folder,
       databases:store.data.databases, deleted:store.data.deleted ?? [] };
   }
+  const move = useFileMove();
   const folderProps = (entry: typeof resources[number]) => ({
+    move,
     canImport: !!importDestination(entry),
     databaseHref: (name:string)=>databaseLink(team,entry.agent,name),
     workspaceHref: (value: string) => workspaceFileHref(team, members, entry.agent, value),
@@ -216,7 +219,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     const open = expanded.has(id);
     const Icon = open ? FolderOpen : Folder;
     return <div className={s.branch} key={id}>
-      <button type="button" className={s.folder} aria-expanded={open} onClick={() => toggle(id)}>
+      <button type="button" className={s.folder} {...move.destination(id)} aria-expanded={open} onClick={() => toggle(id)}>
         <ChevronRight size={13} aria-hidden /><Icon size={15} aria-hidden />{title}
       </button>
       {open && contents}
