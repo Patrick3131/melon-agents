@@ -19,9 +19,15 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
   const { team, agent, scope, name } = source;
   const [history, showHistory] = useState(false);
   const filename = databaseName(name).split("/").at(-1) + ".sqlite";
-  const schema = useQuery({ queryKey: ["workspace-db", scope, agent, name, "schema"],
+  const client = useQueryClient();
+  const missing = deleted && !name.startsWith("@");
+  const schema = useQuery({ enabled: !missing, queryKey: ["workspace-db", scope, agent, name, "schema"],
     queryFn: ({ signal }) => database<Schema>(agent, name, { action: "schema" }, signal), retry: false });
-  const missing = deleted && !name.startsWith("@") && (schema.error as {status?:number} | null)?.status === 404;
+  function refresh() {
+    if (!name.startsWith("@")) void client.invalidateQueries({queryKey:["workspace-db-list"]});
+    if (missing || history) void client.invalidateQueries({queryKey:["workspace-db",scope,agent,name,"history"]});
+    if (!missing) void schema.refetch();
+  }
   const relations = schema.data?.objects.filter(o => o.type === "table" || o.type === "view") ?? [];
   const primary = source.tables?.flatMap(t => t.primary ? relations.filter(r => r.name === t.name) : []) ?? [];
   const tabs = primary.length ? primary : relations;
@@ -40,7 +46,7 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
         <button className={s.backup} aria-pressed={history} aria-label="Backups and recovery" title="Backups and recovery"
           onClick={() => showHistory(!history)}><History size={16} aria-hidden /></button>}
       <button title="Refresh database" aria-label="Refresh database" disabled={schema.isFetching}
-        onClick={() => void schema.refetch()}><RefreshCw size={15} /></button></header>
+        onClick={refresh}><RefreshCw size={15} /></button></header>
     {missing || (history && !name.startsWith("@") && schema.isSuccess) ?
       <Recovery key={missing ? "deleted" : schema.data!.revision} source={source}
         revision={missing ? null : schema.data!.revision} close={() => showHistory(false)} /> :
@@ -112,7 +118,7 @@ function Recovery({source, revision, close}: {source: Source; revision: string |
         {snapshot && (preview.isError ? <p role="alert">{preview.error.message}</p> :
           preview.isPending ? <p role="status">Checking snapshot…</p> : <>
             <span>{snapshot.bytes.toLocaleString()} bytes · Integrity and foreign keys checked</span>
-            <details><summary>Inspect schema ({preview.data.objects.length} objects)</summary>
+            <details><summary>Inspect schema ({preview.data.objects.length} {preview.data.objects.length === 1 ? "object" : "objects"})</summary>
               {preview.data.objects.map(o => <pre key={o.type + o.name}>{o.sql ?? o.name}</pre>)}
             </details>
             {confirming ? <>
