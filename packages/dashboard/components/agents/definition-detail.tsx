@@ -4,7 +4,7 @@ import { alphabetical } from "../../lib/alphabetical";
 import type { AgentRole, Definition, ToolCatalog, WorkspaceResource } from "@melon/agent-contract";
 import {
   Braces, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Folder, Info, MessageSquarePlus,
-  Settings2, Table2, LayoutList, ScrollText, Wrench, ArrowRight, Database, Terminal, Workflow, FileText,
+  Settings2, Table2, LayoutList, ScrollText, Wrench, Database, Terminal, Workflow, FileText,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -177,30 +177,28 @@ function Capabilities({ def, role, runtime = false }: Member & { runtime?: boole
   const find = (name: string) => tools.find(t => t.name.split("__").at(-1) === name);
   const files = accessForRole(def, role.id).some(row => row.resourceId === "folder-team");
   const rows = [
-    { tool: find("bash"), icon: Terminal, label: "Sandbox", summary: [...role.toolProfile.scripts ?? [], "Bash"].join(" · ") },
-    { tool: find("workflow"), icon: Workflow, label: "Workflow", summary: "Combine tool calls with JavaScript" },
-    { tool: find("workspace_database"), icon: Database, label: "Database", summary: files ? "Team SQLite tables" : "Managed SQLite tables" },
+    { tool: find("bash"), icon: Terminal, label: [...(role.toolProfile.scripts ?? []), "Bash"].join(" · ") },
+    { tool: find("workflow"), icon: Workflow, label: "Workflow" },
+    { tool: find("workspace_database"), icon: Database, label: files ? "Team SQLite" : "SQLite" },
   ];
   const read = find("read_file");
-  if (!rows.some(row => row.tool) && !(runtime && read)) return null;
-  const href = (key: string) => tabHash("tools", role.kind === "lead" ? undefined : role) + "/" + encodeURIComponent(key);
-  return <section className={styles.capabilities}>
-    <h2>{runtime ? "Execution limits" : "Configured capabilities"}</h2>
-    {rows.map(({ tool, icon: Icon, label, summary }) => tool && <div key={toolKey(tool)}>
-      <a href={href(toolKey(tool))}>
-        <Icon size={16} aria-hidden /><strong>{label}</strong>
-        <span>{summary}</span><ChevronRight size={14} aria-hidden />
-      </a>
-      {runtime && <p>{tool.description}</p>}
-    </div>)}
-    {runtime && read && <div>
-      <a href={href(toolKey(read))}>
-        <FileText size={16} aria-hidden /><strong>Large results</strong>
-        <span>Read file</span><ChevronRight size={14} aria-hidden />
-      </a>
-      <p>Tools can return a short preview and save the full result in the session. Read file opens the saved path when one is provided.</p>
-    </div>}
-    {!runtime && rows.some(row => row.tool?.conditional) && <small>Available tools depend on the caller and session.</small>}
+  if (runtime) rows.push({ tool: read, icon: FileText, label: "Large results" });
+  if (!rows.some(row => row.tool)) return null;
+  const hash = tabHash("tools", role.kind === "lead" ? undefined : role);
+  return <section className={runtime ? styles.limits : styles.capabilities}>
+    <h2>{runtime ? "Execution limits" : "Capabilities"}</h2>
+    {rows.map(({ tool, icon: Icon, label }) => {
+      if (!tool) return null;
+      const key = toolKey(tool);
+      const href = hash + "/" + encodeURIComponent(key);
+      const name = <><Icon size={15} aria-hidden />{label}</>;
+      return runtime ? <details key={key}>
+        <summary>{name}<ChevronRight size={14} aria-hidden /></summary>
+        <p>{tool === read
+          ? "Tools can return a preview and save the full result in the session. Use Read file to open the saved path."
+          : tool.description} <a className={styles.link} href={href}>View tool</a></p>
+      </details> : <a key={key} href={href}>{name}</a>;
+    })}
   </section>;
 }
 
@@ -223,15 +221,12 @@ function Access({ def, role, team }: Member) {
   const shared = rows.some(row => row.resourceId === "folder-team");
   const sessionOnly = def.workspace === false && !def.sharedWorkspace && role?.toolProfile?.scripts;
   return <>
-    <h2>{role?.kind === "delegate" ? "Specialist access" : "Agent access"}</h2>
-    {(shared || sessionOnly) && <div className={styles.path}>
-      <Folder size={15} aria-hidden />
-      {shared ? <>
-        <strong>Team workspace</strong>
-        {role?.kind === "delegate" && <><ArrowRight size={14} aria-hidden />{def.name}
-          <CornerDownRight size={15} aria-hidden /><strong>{role.name}</strong> (inherited)</>}
-      </> : <strong>Session files only</strong>}
-    </div>}
+    <h2 className={styles.path}>
+      {shared || sessionOnly ? <>
+        <Folder size={15} aria-hidden />{shared ? "Team workspace" : "Session files only"}
+        {shared && role?.kind === "delegate" && <small>Inherited from {def.name}</small>}
+      </> : role?.kind === "delegate" ? "Specialist access" : "Agent access"}
+    </h2>
     {!rows.length && !sessionOnly && <p className={styles.hint}>No access information published for this role.</p>}
     <dl className={styles.grants}>
       {[...permissions].map(([actions, items]) => <div key={actions}>
@@ -306,19 +301,15 @@ function Schemas({ def }: { def: Definition }) {
 }
 
 function Instructions({ def, role }: { def: Definition; role?: AgentRole }) {
-  const shared = accessForRole(def, role?.id).some(row => row.resourceId === "folder-team");
-  const lessons = accessForRole(def, role?.id).some(row => row.resourceId?.startsWith("folder-lessons_"));
-  const sources = role?.toolProfile && <section className={styles.sources}>
-    <h3>How instructions are assembled</h3>
-    <div><ScrollText size={15} aria-hidden />Role instructions</div>
-    {shared && <div><Folder size={15} aria-hidden />AGENTS.md{lessons && " and role lessons"} · loaded automatically</div>}
-    <details>
-      <summary><Wrench size={15} aria-hidden />Tool guidance · adapts on each call<ChevronRight size={14} aria-hidden /></summary>
-      <p>Preview using the configured tools</p>
-      <p>{role.toolProfile.guidance}</p>
-    </details>
-    {shared && <div><FileText size={15} aria-hidden />CONTEXT.md · read as needed</div>}
-  </section>;
+  const access = accessForRole(def, role?.id);
+  const shared = access.some(row => row.resourceId === "folder-team");
+  const lessons = access.some(row => row.resourceId?.startsWith("folder-lessons_"));
+  const sources = role?.toolProfile && <details className={styles.sources}>
+    <summary><ScrollText size={15} aria-hidden />Instruction sources and tool guidance<ChevronRight size={14} aria-hidden /></summary>
+    {shared && <p>AGENTS.md{lessons ? " and role lessons load" : " loads"} automatically. The agent reads CONTEXT.md as needed.</p>}
+    <p>This preview uses the configured tools. Guidance adapts to the tools available on each call.</p>
+    <p>{role.toolProfile.guidance}</p>
+  </details>;
   if (role?.kind === "delegate") return <>{sources}<RoleInstructions role={role} /></>;
   const guidance = [...new Set([def.instructions, def.publicInstructions])].filter(
     text => text && text !== role?.systemInstructions && text !== role?.publicInstructions,
