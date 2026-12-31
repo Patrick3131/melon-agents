@@ -161,16 +161,22 @@ test("workspace tools are conditional and shared by registered host roles", () =
   }
 });
 
-test("the catalog limits revision-only writers to their registered tools and schemas", async () => {
+test("an isolated specialist has no workspace tools in the catalog", () => {
+  const def = projectEve(agent.definition, { ...agent.eve, subagents: { brand_research: { id: "brand", workspace: "none" } } }, info(["files"]));
+  for (const name of ["read_file", "bash", "write_file"])
+    assert.deepEqual(def.capabilities?.find(item => item.name === name)?.roleIds, ["coordinator"]);
+});
+
+test("inherited file access preserves role-specific lesson and revision tools", async () => {
   const { roleLessons } = await import("@melon/agent-runtime/document-root");
   const source = roleLessons("brand", "Researcher", () => "", () => false);
-  const def = projectEve(agent.definition, { ...agent.eve, workspaceWriters: ["coordinator"] },
+  const def = projectEve(agent.definition, { ...agent.eve, subagents: { ...agent.eve?.subagents, brand_research: { id: "brand", workspace: "inherit" } } },
     info(["files"]), "profile", [source, {
       ...source, lesson: undefined, id: "guide", document: { file: "note.md", maxLength: 80, writerRoles: ["brand"] },
     }]);
   const tool = (name: string) => def.capabilities?.find(item => item.name === name);
   for (const name of ["bash", "edit_file", "write_file"])
-    assert.deepEqual(tool(name)?.roleIds, ["coordinator"]);
+    assert.ok(tool(name)?.roleIds?.includes("brand"));
   for (const name of ["save_lessons", "save_document"]) {
     assert.deepEqual(tool(name)?.roleIds, ["brand"]);
     assert.ok(Object.hasOwn(tool(name)?.schema?.properties ?? {}, "revision"));

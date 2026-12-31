@@ -42,7 +42,6 @@ export default defineAgent({
   eve: {
     mount: "adwatch",
     models,
-    workspaceRoles: ["coordinator", "ad_analyst"],
     lead: {
       name: "Ad monitor coordinator",
       runtimeContext:
@@ -57,7 +56,7 @@ export default defineAgent({
       results: { results: capabilities.results },
       schedule: { schedule: capabilities.schedule },
     },
-    subagents: { web_researcher: webRole, ad_analyst: analystRole },
+    subagents: { web_researcher: { ...webRole, workspace: "none" }, ad_analyst: analystRole },
     specialistTools: {
       ...Object.fromEntries(
         Object.entries({ ...sandboxTools, workflow }).map(([name, tool]) => [

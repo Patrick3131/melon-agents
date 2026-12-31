@@ -3,7 +3,7 @@ import { agentGuide, teamOf } from "./guide-source";
 import { collections } from "./knowledge";
 import { installations } from "../installation";
 import { readRun, sql } from "../store";
-import type { WorkspaceResolver } from "./session";
+import { inheritsWorkspace, type WorkspaceResolver } from "./session";
 
 export const workspaceGrant = roleGrant();
 
@@ -13,22 +13,19 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
     for (const { agent, access, sharedWorkspace } of installations) {
       const mount = session.auth.current.attributes.melonMount;
       if (session.parent && mount && mount !== agent.eve?.mount) continue;
-      // Only a registered, mounted specialist may request its own grant. An
-      // unbound legacy child never impersonates a coordinator.
+      // Eve supplies lineage. The extension binds the specialist name, never the model.
       if (role !== undefined) {
-        if (!session.parent?.sessionId || !role || !agent.eve?.mount ||
-            mount !== agent.eve.mount ||
-            !Object.hasOwn(agent.eve.subagents ?? {}, role) ||
-            (agent.eve.workspaceRoles && !agent.eve.workspaceRoles.includes(role))) continue;
-      } else if (session.parent && (agent.eve?.workspaceRoles ||
-          sharedWorkspace?.knowledge?.some(source => source.document?.writerRoles))) continue;
+        if (!session.parent?.sessionId || !session.parent.rootSessionId || !role || !mount ||
+            mount !== agent.eve?.mount || !Object.hasOwn(agent.eve?.subagents ?? {}, role) ||
+            agent.eve?.subagents?.[role]?.workspace === "none") continue;
+      } else if (session.parent && Object.values(agent.eve?.subagents ?? {})
+          .some(child => child.workspace === "none")) continue;
       const actor = session.parent ? role : "coordinator";
       const scope = await access?.(session, actor, sql);
       if (!scope) continue;
       const id = agent.definition.id;
       async function authorize(grant: { audience: string; author: string; writable: boolean; binding?: string }) {
-        const writer = !agent.eve?.workspaceWriters || !!actor && agent.eve.workspaceWriters.includes(actor);
-        const writable = grant.writable && writer;
+        const { writable } = grant;
         const database = !lessonsOnly && sharedWorkspace?.audience === grant.audience
           ? databaseScope(id, sharedWorkspace) : undefined;
         if (!sharedWorkspace?.knowledge || grant.audience !== sharedWorkspace.audience)
@@ -37,7 +34,7 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
         const knowledge = await collections(sources, {
           kind: "agent", session, role: actor, author: grant.author, audience: grant.audience, query: sql,
         });
-        if (!writer) for (const source of knowledge) source.writable = false;
+        if (!writable) for (const source of knowledge) source.writable = false;
         if (sharedWorkspace.knowledge.some(source => source.id === "guide") &&
             knowledge.some(source => source.id === "instructions" && source.root)) {
           // A team may publish an editable root guide at the existing dashboard
@@ -51,15 +48,19 @@ export function roleGrant(role?: string, lessonsOnly = false): WorkspaceResolver
         }
         return { ...grant, writable, agent: id, team: teamOf(agent), database, knowledge, actor };
       }
-      if ("audience" in scope) return authorize(scope);
+      if ("audience" in scope) {
+        const grant = await authorize(scope);
+        return await inheritsWorkspace(session, grant) ? grant : null;
+      }
       const run = await readRun(scope.run);
       if (!run || run.status !== "running" || run.agentId !== id ||
           (scope.owner !== undefined && scope.owner !== (run.conversationId ?? run.id))) return null;
-      return authorize({
+      const grant = await authorize({
         audience: sharedWorkspace?.audience ?? "run/" + (run.conversationId ?? run.id),
         author: session.parent ? "specialist" : "coordinator",
         writable: true,
       });
+      return await inheritsWorkspace(session, grant) ? grant : null;
     }
     return null;
   };

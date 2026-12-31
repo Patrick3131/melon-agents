@@ -119,7 +119,7 @@ export async function workspaceRequest(request: Request, agent: string) {
               paths: projection?.paths,
               archive: mode==="local" && !indexOnly && !projection &&
                 !shared.knowledge?.find(item=>item.id===id)?.document ?
-                  {support:shared.knowledge?.some(item=>item.inheritScopeFrom===id && !item.lesson &&
+                  {support:shared.knowledge?.some(item=>item.archiveSupportFor===id && !item.lesson &&
                     !!item.access({kind:"dashboard",mode}))} : undefined,
               audience: shared.knowledge?.find(item => item.id === id)?.audience,
               document: shared.knowledge?.find(item => item.id === id)?.document }))],
@@ -298,7 +298,7 @@ export async function workspaceRequest(request: Request, agent: string) {
       const key = databaseScope(agent,shared);
       const caller = {kind:"dashboard",mode} as const;
       const extras = params.get("support")==="1" ? shared.knowledge?.filter(item =>
-        item.inheritScopeFrom===source && !item.lesson && item.access(caller)) ?? [] : [];
+        item.archiveSupportFor===source && !item.lesson && item.access(caller)) ?? [] : [];
       const included = await collections(extras,caller);
       const support = included.map(item => {
         if (!item.root || item.unavailable) throw new DocumentError(503);

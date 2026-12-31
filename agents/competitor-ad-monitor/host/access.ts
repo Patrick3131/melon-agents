@@ -49,29 +49,15 @@ export function authorize(session: Pick<HookContext["session"], "auth">) {
 }
 
 // The server's root file resolver and turn hook bind these grants on every call.
-// Children keep private scratch, even when they inherit a valid Slack caller.
-export function documentAccess(session: Session) {
+export function documentAccess(session: Session, role?: string) {
   const grant = authorize(session);
-  if (!grant || grant.digest || session.parent) return null;
+  if (!grant || grant.digest || (session.parent ? role !== "ad_analyst" || !directChild(session) : role === "ad_analyst")) return null;
   return {
     audience: workspaceAudience(),
-    author: "coordinator/" + session.auth.current!.principalId,
+    author: (session.parent ? "analyst/" : "coordinator/") + session.auth.current!.principalId,
     writable: true,
   };
 }
 export function workspaceAudience() {
   return "adwatch/" + (adwatchConfig().team || "local");
-}
-
-// Only the analyst registration receives this resolver. Eve supplies lineage,
-// not a role name. Never infer analyst access in the global workspace resolver.
-export async function analystDocuments(session: Session) {
-  const grant = authorize(session);
-  if (!directChild(session) || !grant || grant.digest) return null;
-  return {
-    agent: "competitor-ad-monitor",
-    audience: workspaceAudience(),
-    author: "analyst/" + session.auth.current!.principalId,
-    writable: true,
-  };
 }

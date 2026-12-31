@@ -1,11 +1,38 @@
 import { renderTeam, type Agent, type WorkspaceResource } from "@melon/agent-contract";
-import { documentRoot, openMarkdownSnapshot } from "@melon/agent-runtime/document-root";
+import { documentRoot, openLocalFolder, openMarkdownSnapshot, roleDocuments } from "@melon/agent-runtime/document-root";
 import { workspaceFolders, type Installation, type KnowledgeSource } from "@melon/agent-runtime/host";
 import { storage } from "../config";
 import type { Collection } from "./knowledge";
 
 export function teamOf({ definition }: Agent) {
-  return definition.groups?.find(name => Object.hasOwn(definition.teamGuides ?? {}, name));
+  const memberships = definition.groups?.filter(name => Object.hasOwn(definition.teamGuides ?? {}, name));
+  if (memberships && memberships.length > 1) throw Error("Ambiguous workspace team");
+  return memberships?.[0];
+}
+
+/** Standard installation. The storage ID is independent of the team's display name. */
+export function provisionTeam(entry: Installation): Installation {
+  const config = entry.teamWorkspace;
+  if (!config) return entry;
+  const team = teamOf(entry.agent);
+  if (!team || !entry.access || entry.sharedWorkspace || !/^[a-z0-9][a-z0-9-]*$/.test(config.id))
+    throw Error("Invalid team workspace installation");
+  const directory = (owner: string, folder: string) =>
+    documentRoot(storage.directory, storage.postgres ? "postgres" : "local", owner, folder);
+  const shared = (id: string, label: string, initial: Record<string, string> = {}): KnowledgeSource => ({
+    id, label, audience: team, collection: { id: config.id, name: team, shared: true },
+    access: caller => caller.kind === "dashboard" && caller.mode !== "local" ? null : "write",
+    open: () => openLocalFolder(directory("team/" + config.id, id), initial),
+  });
+  return { ...entry, sharedWorkspace: {
+    id: "shared", audience: config.id, label: team, databaseScope: config.id,
+    knowledge: [
+      roleDocuments(() => directory(entry.agent.definition.id, "instructions"), config.files, () => true),
+      { ...shared("guide", "AGENTS.md", { "AGENTS.md": "# " + team + "\n" }),
+        document: { file: "AGENTS.md", maxLength: 65536, inExplorer: true } },
+      shared("team", "Team files"), shared("scripts", "Scripts"),
+    ],
+  } };
 }
 
 function root(agent: Agent) {

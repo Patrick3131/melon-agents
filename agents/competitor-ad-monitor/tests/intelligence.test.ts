@@ -2,7 +2,7 @@ import { temporaryBrief } from "./fixture";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { service, installationDB } from "../host/service";
-import { documentAccess, analystDocuments } from "../host/access";
+import { documentAccess } from "../host/access";
 import { tick } from "../host/clock";
 import { ad, watch, memory, runtime, operator } from "./fixture";
 import { dataset } from "../agent/lib/dataset";
@@ -195,7 +195,7 @@ test("workspace, exploration and export exclude children, revoked callers and sc
   const parent = { sessionId: "root", rootSessionId: "root" };
   const specialist = { ...slack, parent } as Session;
   assert.equal(documentAccess(specialist), null);
-  assert.equal((await analystDocuments(specialist))?.audience, documentAccess(slack)?.audience);
+  assert.equal((documentAccess(specialist, "ad_analyst"))?.audience, documentAccess(slack)?.audience);
   assert.deepEqual(Object.keys(host.analyst).sort(), ["explore", "exportRuns", "readFocus", "results"]);
   const { revision } = (await host.focus(slack)) as { revision: string };
   const saved = await host.focus(slack, "Staffing agencies", revision);
@@ -210,7 +210,7 @@ test("workspace, exploration and export exclude children, revoked callers and sc
     { ...revoked, parent },
     { ...slack, parent: { ...parent, sessionId: "nested" } },
   ] as Session[]) {
-    assert.equal(await analystDocuments(session), null);
+    assert.equal(documentAccess(session, "ad_analyst"), null);
     await assert.rejects(host.analyst.readFocus(session), /Access denied/);
     await assert.rejects(host.analyst.results(session, {}), /Access denied/);
     await assert.rejects(host.analyst.exportRuns(session, { section: "export" }), /Access denied/);

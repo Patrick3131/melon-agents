@@ -4,7 +4,6 @@ import type { KnowledgeCaller, KnowledgeSource } from "@melon/agent-runtime/host
 import { documentPath, DocumentError } from "./documents";
 
 export type Collection = {
-  inheritScopeFrom?: string;
   id: string;
   label: string;
   writable: boolean;
@@ -58,9 +57,8 @@ export async function collections(
       const localWrite = storage.kind === "local" && access === "write";
       const { document } = source;
       const editor = localWrite && caller.kind === "agent" && caller.role &&
-        document?.writerRoles?.includes(caller.role);
+        (document?.writerRoles?.includes(caller.role) || (id === "guide" && !document?.writerRoles));
       return {
-        ...(source.inheritScopeFrom && storage.kind === "local" && (!source.document || source.id === "guide") && !source.lesson && { inheritScopeFrom: source.inheritScopeFrom }),
         ...(localWrite && storage.fixed && {fixed:storage.fixed}),
         id, label, root, writable: localWrite && !(caller.kind === "agent" && (document || source.lesson)),
         ...(editor && source.lesson && { lesson: true }),

@@ -146,7 +146,9 @@ npm run verify:agent -- ad-destination-audit
 
 For an authorized live view, return `kind: "on-demand"`, fixed relative `paths`, a stable assignment `scope` and a request-local `read(path)` from the source’s `open(caller)`. Verify permission during every open. Only an exact dashboard or agent `read_file` request invokes the loader. The explorer and workspace guide expose names. Shell and search have no body to scan. A read failure leaves the chat usable. Never copy a live view into a snapshot.
 
-List `eve.workspaceRoles` when specialists have distinct workspace bindings. Each specialist must bind its registered local role and have an authenticated parent under the same mount. `eve.workspaceWriters` narrows general folder writes. For a single local file, declare `document.file`, `maxLength` and `writerRoles` on a source whose access policy checks the caller. Even a permitted agent gets a read-only mount. Use the revision shown by `read_file` with `save_document`. Role notes use `save_lessons`.
+Use `teamWorkspace: { id, files }` with the checked team definition and an access resolver returning the same stable ID as its audience. The shared host provisions Team files, Scripts, an editable guide and managed tables. Keep existing storage mappings in sharedWorkspace when needed. Changing teams or writable mounts requires a fresh session.
+
+Specialists inherit the authorised workspace. Bind the registered local role with workspaceBindings inside its own Eve sandbox. Use `workspace: "none"` on an isolated specialist to exclude its entire branch. Keep business permissions separate. The editable team guide uses save_document with a revision. Role notes use save_lessons.
 
 The optional `access` result field `binding` is reserved for an assignment verified against the original session on every call. Include its revision. An unchanged binding tolerates layout changes, while general write grants stay pinned. A changing file body does not change the assignment.
 

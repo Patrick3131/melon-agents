@@ -53,6 +53,9 @@ async function connect(): Promise<Query> {
     agent TEXT NOT NULL, subject TEXT NOT NULL, delivery TEXT, turn TEXT,
     UNIQUE(conversation,turn)
   )`);
+  await query(`CREATE TABLE IF NOT EXISTS melon_workspace_children (
+    session_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, scope TEXT NOT NULL
+  )`);
   await query(`CREATE TABLE IF NOT EXISTS melon_channel_sessions (
     id TEXT PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT NOT NULL,
     address TEXT NOT NULL, updated TEXT NOT NULL, UNIQUE(agent, session_id)

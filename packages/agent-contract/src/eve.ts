@@ -65,6 +65,7 @@ export function projectEve(
     ...children.map((child) => {
       const extra = { ...options.subagents?.[child.name] };
       delete extra.tool;
+      delete extra.workspace;
       return {
         kind: "delegate" as const,
         id: child.name,
@@ -83,7 +84,8 @@ export function projectEve(
   // conversion and tool inspection when only the live roster is requested.
   if (view === "directory") return { ...def, roles, workspace, skills, settings: lead.settings };
   // Eve lists root tools only. Registered children bind the same workspace tools.
-  const workspaceRoles = roles.map(role => role.id).filter(id => !options.workspaceRoles || options.workspaceRoles.includes(id));
+  const fileCallers = roles.filter((_, index) => index === 0 ||
+    options.subagents?.[children[index - 1].name]?.workspace !== "none").map(role => role.id);
   const tools = new Map<string, Capability>();
   function add(tool: Capability) {
     const current = tools.get(tool.name);
@@ -156,9 +158,9 @@ export function projectEve(
   }
   // Never run an authorization-dependent resolver on behalf of a catalog visitor.
   for (const { slug, logicalPath } of info.tools.dynamic) {
-    if (workspaceTools && workspaceRoles.length && slug === "files") {
+    if (workspaceTools && fileCallers.length && slug === "files") {
       for (const [name, tool] of Object.entries(workspaceTools)) {
-        const roleIds = workspaceRoles.filter(id => !tool.roleIds || tool.roleIds.includes(id));
+        const roleIds = fileCallers.filter(id => !tool.roleIds || tool.roleIds.includes(id));
         if (!roleIds.length) continue;
         const schema = toolSchema(tool.inputSchema);
         // A shared resolver exposes one capability. Only the extension's

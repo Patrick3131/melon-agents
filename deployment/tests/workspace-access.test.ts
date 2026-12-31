@@ -17,7 +17,7 @@ const { installations } = await import("../../apps/backend/src/installation");
 const { roleGrant } = await import("../../apps/backend/src/workspace/access");
 const { workspaceRequest } = await import("../../apps/backend/src/workspace/api");
 const { fileResolver } = await import("../../apps/backend/src/workspace/tools");
-const { legacyScope, workingScope } = await import("../../apps/backend/src/workspace/session");
+const { workingScope } = await import("../../apps/backend/src/workspace/session");
 const base = installations[0].agent;
 const agent = "workspace-fixture";
 const mount = "fixture";
@@ -31,7 +31,7 @@ const child = {
 };
 const entry: Installation = {
   agent: { ...base, definition: { ...base.definition, id: agent }, eve: {
-    mount, subagents: { reviewer: {} }, workspaceRoles: ["coordinator", "reviewer"], workspaceWriters: ["coordinator"],
+    mount, subagents: { reviewer: {}, isolated: { workspace: "none" } },
   } },
   sharedWorkspace: { id: "shared", label: "Fixture", audience: "team" },
 };
@@ -57,58 +57,32 @@ test("missing, misspelled and misbound roles never reach installation policy", a
   assert.equal(await roleGrant("reviewer")(lead), null);
   assert.equal(await roleGrant("reviewer")({ ...child, auth: { current: other, initiator: other } }), null);
   assert.equal(await roleGrant()(child), null);
+  assert.equal(await roleGrant("isolated")(child), null);
   assert.deepEqual(callers, []);
-  assert.equal((await roleGrant("reviewer")(child))?.writable, false);
+  assert.equal((await roleGrant("reviewer")(child))?.writable, true);
   assert.equal((await roleGrant()(lead))?.writable, true);
   assert.deepEqual(callers, ["reviewer", "coordinator"]);
 });
 
-test("existing chats upgrade only after an exact mount match and stay pinned to the same team", () => {
-  const folder = { id: "research", label: "Research", writable: true, root: "/fixture/research" };
-  const grant = { ...scope, team: "Engineering", writable: true, knowledge: [folder] };
-  const old = JSON.stringify([grant.agent, grant.audience, ["research", true]]);
-  assert.ok(legacyScope(old, grant));
-  assert.ok(!legacyScope(old, null));
-  assert.ok(!legacyScope(old, { ...grant, audience: "other" }));
-  assert.ok(!legacyScope(old, { ...grant, knowledge: [] }));
-  assert.ok(!legacyScope(old, { ...grant, knowledge: [{ ...folder, writable: false }] }));
-  const switched = { ...grant, team: "Other" };
-  assert.notEqual(workingScope(grant), workingScope(switched));
-  assert.ok(!legacyScope(workingScope(grant), { ...switched, binding: "new" }));
+test("only mounted parents pass the same workspace to nested specialists", async () => {
+  const { rememberChild } = await import("../../apps/backend/src/workspace/session");
+  entry.access = () => ({ ...scope, writable: true });
+  const resolve = roleGrant("reviewer");
+  const nested = { ...child, id: "nested", parent: { ...child.parent, sessionId: child.id } };
+  assert.equal(await resolve(nested), null);
+  await rememberChild(child, (await resolve(child))!);
+  assert.equal((await resolve(nested))?.writable, true);
+  assert.equal(await resolve({ ...nested, parent: { ...nested.parent, rootSessionId: "other" } }), null);
+  entry.access = () => ({ ...scope, audience: "other", writable: true });
+  assert.equal(await resolve(nested), null);
+  entry.access = () => null;
+  assert.equal(await resolve(nested), null);
 });
 
-test("adding a shared folder requires matching team access and a revalidated assignment", () => {
-  const prior = { id: "research", label: "Research", writable: true, root: "/fixture/research" };
-  const scripts = { id: "scripts", label: "Scripts", writable: true, root: "/fixture/scripts", inheritScopeFrom: "research" };
-  const grant = { ...scope, team: "Engineering", writable: true, knowledge: [prior] };
-  const next = { ...grant, knowledge: [prior, scripts] };
-  assert.ok(legacyScope(workingScope(grant), next));
-  assert.ok(legacyScope(JSON.stringify([grant.agent, grant.audience, ["research",true]]), next));
-  assert.ok(!legacyScope(workingScope(grant), { ...next, team: "Other" }));
-  assert.ok(!legacyScope(workingScope(grant), { ...next, knowledge: [scripts] }));
-  const limited = { ...grant, knowledge: [{ ...prior, writable: false }] };
-  assert.ok(!legacyScope(workingScope(limited), { ...next, knowledge: [...limited.knowledge, scripts] }));
-  const guide = { id:"team_notes", label:"AGENTS.md", root:"/fixture/notes", inheritScopeFrom:"research",
-    writable:false, edit:{file:"AGENTS.md",maxLength:1000} };
-  const notes = { ...next, knowledge:[prior, scripts, guide] };
-  assert.ok(legacyScope(workingScope(next), notes));
-  assert.ok(legacyScope(workingScope(grant), notes));
-  assert.ok(!legacyScope(workingScope(limited), {...notes,knowledge:[...limited.knowledge,guide]}));
-  assert.ok(!legacyScope(workingScope(next), {...notes,team:"Other"}));
-  const pinned = workingScope({ ...grant, binding: "one" });
-  assert.ok(legacyScope(pinned, { ...next, binding: "one" }));
-  assert.ok(!legacyScope(pinned, { ...next, binding: "two" }));
-});
-
-test("layout migration requires a verified binding and never adds folder writes", () => {
+test("a session is pinned to one team, assignment and set of writable folders", () => {
   const folder = { id: "a", label: "A", writable: false, root: "/fixture/a" };
-  const previous = workingScope({ ...scope, knowledge: [folder] });
-  const assigned = { ...scope, binding: "original" };
-  assert.ok(legacyScope(previous, assigned));
-  assert.ok(!legacyScope(previous, scope));
-  assert.ok(!legacyScope(previous, { ...assigned, writable: true }));
-  assert.ok(!legacyScope(previous, { ...assigned, knowledge: [{ ...folder, writable: true }] }));
-  assert.ok(!legacyScope(workingScope(assigned), { ...assigned, binding: "rotated" }));
+  const assigned = { ...scope, team: "Engineering", binding: "original" };
+  assert.notEqual(workingScope(assigned), workingScope({ ...assigned, team: "Other" }));
   assert.equal(workingScope(assigned), workingScope({ ...assigned, knowledge: [folder] }));
   assert.notEqual(workingScope(assigned), workingScope({ ...assigned, knowledge: [{ ...folder, writable: true }] }));
   assert.notEqual(workingScope(assigned), workingScope({ ...assigned, binding: "rotated" }));
@@ -134,6 +108,7 @@ test("dashboard and tools load only the exact authorized path, recover and withh
       };
     },
   };
+  entry.access = () => scope;
   const root = join(dir, "note");
   let snapshot = "v1";
   const local: KnowledgeSource = {
@@ -334,9 +309,9 @@ test("folder archive exports authorized contents and scoped databases, never sib
   entry.sharedWorkspace={id:"shared",label:"Cases",audience:"export",knowledge:[
     {id:"research",label:"Research",access:()=>allowed?"read":null,open:()=>openLocalFolder(root)},
     {id:"fresh",label:"Fresh",access:()=>"write",open:()=>openLocalFolder(join(dir,"fresh-destination"))},
-    {id:"scripts",label:"Helpers",inheritScopeFrom:"research",access:()=>"read",
+    {id:"scripts",label:"Helpers",archiveSupportFor:"research",access:()=>"read",
       open:()=>openLocalFolder(join(dir,"script-dir"),{"score.py":"print(42)"})},
-    {id:"closed",label:"Closed",inheritScopeFrom:"research",access:()=>null,
+    {id:"closed",label:"Closed",archiveSupportFor:"research",access:()=>null,
       open:()=>openLocalFolder(join(dir,"closed"),{"hidden.md":"hidden"})},
   ]};
   try {
@@ -426,4 +401,31 @@ test("uploaded evidence is immutable on collision, SQLite is validated privately
     assert.ok(!(await readdir(root)).includes("aborted.csv"));
     assert.deepEqual(await readdir(join(dir,"workspace-staging")),[]);
   } finally {entry.sharedWorkspace=prior;}
+});
+
+test("standard team storage follows the installation ID across members and isolates other teams", async () => {
+  const { provisionTeam } = await import("../../apps/backend/src/workspace/guide-source");
+  const { databaseScope } = await import("../../apps/backend/src/workspace/databases");
+  const { collections } = await import("../../apps/backend/src/workspace/knowledge");
+  async function member(id: string, team: string) {
+    const installed = provisionTeam({
+      agent: { ...base, definition: { ...base.definition, id, groups: [team], teamGuides: { [team]: "Use shared notes" } } },
+      access: () => ({ audience: team, author: id, writable: true }),
+      teamWorkspace: { id: team, files: { "agent.md": id } },
+    });
+    const shared = installed.sharedWorkspace!;
+    assert.deepEqual(await collections(shared.knowledge, { kind: "dashboard", mode: "private" }), []);
+    const mounts = await collections(shared.knowledge, { kind: "dashboard", mode: "local" });
+    const folder = mounts.find(source => source.id === "team");
+    assert.ok(folder?.writable && folder.root);
+    assert.ok(mounts.find(source => source.id === "guide")?.writable);
+    assert.equal(mounts.find(source => source.id === "instructions")?.writable, false);
+    return { root: folder.root, database: databaseScope(id, shared) };
+  }
+  const first = await member("author", "publishing");
+  assert.ok(first.database);
+  assert.deepEqual(first, await member("editor", "publishing"));
+  const other = await member("editor", "marketing");
+  assert.notEqual(first.root, other.root);
+  assert.notEqual(first.database, other.database);
 });

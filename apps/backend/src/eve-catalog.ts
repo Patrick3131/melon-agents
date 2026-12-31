@@ -42,15 +42,14 @@ function inspect() {
 
 export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult,
   view: "profile" | "directory" = "profile", knowledge: readonly KnowledgeSource[] = [], database = false) {
+  const sharedGuide = knowledge.some(source => source.id === "guide" && source.document && !source.document.writerRoles && source.access({kind:"dashboard", mode:"local"}) === "write");
   const writers = knowledge.flatMap(source => source.lesson ? [] : source.document?.writerRoles ?? []);
   const lessons = knowledge.flatMap(source => source.lesson ? source.document?.writerRoles ?? [] : []);
   const tools = {
     ...workspaceTools,
     ...(database && { workspace_database: databaseDescriptor }),
-    ...Object.fromEntries((["bash", "write_file", "edit_file"] as const)
-      .map(name => [name, { ...workspaceTools[name], roleIds: options.workspaceWriters }])),
     ...(lessons.length && { save_lessons: { ...lessonDescriptor, roleIds: lessons } }),
-    ...(writers.length && { save_document: { ...documentDescriptor, roleIds: writers } }),
+    ...((sharedGuide || writers.length) && { save_document: sharedGuide ? documentDescriptor : { ...documentDescriptor, roleIds: writers } }),
   };
   const { models } = options;
   return project(def, options, info, def.workspace === false ? undefined : tools, view,

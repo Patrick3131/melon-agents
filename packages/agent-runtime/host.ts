@@ -24,8 +24,8 @@ export type KnowledgeCaller =
 export type KnowledgeSource = {
   /** Optional recovery for a live view. Run only on an explicit authorized read. */
   recover?(read:(id:string)=>Promise<import("eve/events").SessionView | undefined>): Promise<void>;
-  /** A new team folder may join existing sessions that already have matching access to this folder. */
-  inheritScopeFrom?: string;
+  /** Include this source as optional support material in exports from the named folder. */
+  archiveSupportFor?: string;
   explorer?: WorkspaceResource["explorer"];
   collection?: WorkspaceResource["collection"];
   /** Single role note. Sandbox reads only, updates use the document revision. */
@@ -153,6 +153,8 @@ export type Installation = {
     tool?(name: string, input: unknown, output: unknown): Pick<ToolInspection, "summary" | "request" | "result"> | undefined;
     participantText?(text: string): string | undefined;
   };
+  /** Standard shared files and tables for an installed team. The installation authenticates callers. */
+  teamWorkspace?: { id: string; files: Record<string, string> };
   sharedWorkspace?: {
     /** Optional navigation hint for a missing working document. Never used for writes. */
     movedDocument?(path: string): { folder: string; path: string } | undefined;

@@ -1,3 +1,4 @@
+import { sql } from "../store";
 import { defineState } from "eve/context";
 import { defineHook, type HookContext } from "eve/hooks";
 import { documents, DocumentError, type DocumentGrant } from "./documents";
@@ -11,7 +12,7 @@ const working = defineState<{ scope: string; files?: unknown }>(
 export type WorkspaceResolver = (
   session: Pick<HookContext["session"], "id" | "auth" | "parent">,
 ) => Promise<DocumentGrant | null>;
-function serializeScope(grant: DocumentGrant | null, version: 1 | 2) {
+export function workingScope(grant: DocumentGrant | null) {
   if (!grant) return "";
   // An installation can pin a revalidated assignment instead of a particular
   // layout. Live permissions still govern every tool and document operation.
@@ -22,58 +23,36 @@ function serializeScope(grant: DocumentGrant | null, version: 1 | 2) {
     (grant.knowledge ?? []).flatMap(({ id, root, writable, lesson, edit, projection }) =>
       projection ? [[id, projection.scope, ...projection.paths]] :
       root ? [lesson ? [id, "lesson", root] : edit ? [id, "edit", root, edit.file] : [id, writable]] : []);
-  const key = JSON.stringify(version === 1
-    ? [grant.agent, grant.audience, ...access]
-    : [2, grant.team ?? null, grant.agent, grant.audience, ...access]);
+  const key = JSON.stringify([2, grant.team ?? null, grant.agent, grant.audience, ...access]);
   return grant.writable ? key : "read-only:" + key;
 }
 
-export function workingScope(grant: DocumentGrant | null) {
-  return serializeScope(grant, 2);
+// Eve gives a nested child its parent ID but no ancestor roles. Only a
+// successfully mounted child can pass the same workspace to the next level.
+function identity(grant: DocumentGrant) {
+  return JSON.stringify([grant.agent, grant.team, grant.audience, grant.database, grant.binding, grant.writable]);
+}
+
+type Session = Parameters<WorkspaceResolver>[0];
+export async function rememberChild(session: Session, grant: DocumentGrant) {
+  if (!session.parent?.rootSessionId) return;
+  await sql("INSERT INTO melon_workspace_children(session_id,root_id,scope) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+    [session.id, session.parent.rootSessionId, identity(grant)]);
+}
+
+export async function inheritsWorkspace(session: Session, grant: DocumentGrant) {
+  const parent = session.parent;
+  if (!parent || parent.sessionId === parent.rootSessionId) return true;
+  const [row] = await sql("SELECT scope FROM melon_workspace_children WHERE session_id=$1 AND root_id=$2",
+    [parent.sessionId, parent.rootSessionId]);
+  return row?.scope === identity(grant);
 }
 
 function unpack(scope: string) {
-  const values: unknown[] = JSON.parse(scope.replace(/^read-only:/, ""));
-  if (!Array.isArray(values)) throw Error("Invalid workspace scope");
-  const versioned = values[0] === 2;
-  const [agent, audience, ...sources] = versioned ? values.slice(2) : values;
-  if (typeof agent !== "string" || typeof audience !== "string") throw Error("Invalid workspace identity");
-  return { team: versioned ? values[1] : undefined, agent, audience, sources };
-}
-
-// A legacy scope has no stored binding in Eve. Only a host that verified the
-// original session's assignment may migrate it. No new general writes.
-export function legacyScope(previous: string, grant: DocumentGrant | null) {
-  if (!grant || (previous.startsWith("read-only:") && grant.writable)) return false;
-  // The host resolved the current role and assignment before translating v1.
-  if (previous === serializeScope(grant, 1)) return true;
-  if (grant.team && grant.knowledge?.some(folder => folder.inheritScopeFrom)) {
-    // Existing chats can predate some or all of the inherited mounts.
-    // Preserve every previously bound source and compare it exactly.
-    try {
-      const { sources } = unpack(previous);
-      const existing = new Set(sources.flatMap(item => Array.isArray(item) ? [item[0]] :
-        (item as {writes?:string[]})?.writes ?? []));
-      const retained = grant.knowledge.filter(folder => !folder.inheritScopeFrom || existing.has(folder.id));
-      const added = grant.knowledge.filter(folder => !retained.includes(folder));
-      if (added.length && added.every(folder => folder.root && retained.some(prior =>
-        prior.id === folder.inheritScopeFrom && prior.root && !prior.lesson && !prior.edit &&
-        (folder.id === "team_notes" ? !folder.edit || prior.writable : prior.writable === folder.writable)))) {
-        const earlier = { ...grant, knowledge: retained };
-        if (previous === serializeScope(earlier, 1) || previous === workingScope(earlier)) return true;
-      }
-    } catch { return false; }
-  }
-  if (!grant.binding) return false;
-  try {
-    const { agent, audience, sources, team } = unpack(previous);
-    if (team !== undefined && team !== (grant.team ?? null)) return false;
-    return agent === grant.agent && audience === grant.audience && sources.every(Array.isArray) &&
-      (grant.knowledge ?? []).every(source => !source.writable ||
-        sources.some(([id, writable]: unknown[]) => id === source.id && writable === true));
-  } catch {
-    return false;
-  }
+  const [version, team, agent, audience, ...sources]: unknown[] = JSON.parse(scope.replace(/^read-only:/, ""));
+  if (version !== 2 || typeof agent !== "string" || typeof audience !== "string")
+    throw Error("Invalid workspace scope");
+  return { team, agent, audience, sources };
 }
 
 // A signed wake can continue a chat with fewer files. The live resolver still
@@ -90,7 +69,7 @@ export function restrictedWake(auth: HookContext["session"]["auth"]["current"], 
   try {
     const { agent, audience, sources: before, team } = unpack(original);
     const { agent: nextAgent, audience: nextAudience, sources: after, team: nextTeam } = unpack(current);
-    if (team !== undefined && team !== nextTeam) return false;
+    if (team !== nextTeam) return false;
     if (!before.every(Array.isArray)) return false;
     const previous = new Set(before.map(item => JSON.stringify(item)));
     return nextAgent === agent && nextAudience === audience && after.length < before.length &&
@@ -114,7 +93,7 @@ export function workspaceHooks(
         if (!grant && auth?.principalType === "service" && auth.attributes.workspaceMode === "unmounted") return;
         const previous = working.get();
         const scope = workingScope(grant);
-        if (previous.scope && previous.scope !== scope && !legacyScope(previous.scope, grant)) {
+        if (previous.scope && previous.scope !== scope) {
           if (restrictedWake(auth, previous.scope, scope)) return;
           ctx.end("Workspace access changed. Start a new chat or Slack thread.");
           throw new DocumentError(403);
@@ -126,6 +105,7 @@ export function workspaceHooks(
             return workingScope(current) === scope ? current : null;
           }).initialize(guides(grant.agent));
         }
+        await rememberChild(ctx.session, grant);
         // The mount hides any underlying files without changing them.
         if (previous.scope !== scope || previous.files)
           working.update(() => ({ scope }));
