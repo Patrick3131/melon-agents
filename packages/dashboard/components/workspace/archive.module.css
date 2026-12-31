@@ -20,3 +20,7 @@
 .restore footer button { cursor:pointer; padding:7px 12px; font-size:13px; border-radius:var(--control-radius); }
 .restore footer button.primary { color:var(--card); background:var(--ink); }
 .restore footer button:disabled { opacity:.5; }
+.changes, .preview { margin:12px 0 0; max-height:50dvh; overflow:auto; white-space:pre-wrap; }
+.changes button { display:block; width:100%; text-align:left; padding:9px; border-radius:var(--control-radius); }
+.changes button:not(:disabled):hover { background:var(--soft); cursor:pointer; }
+.changes button:disabled { color:var(--muted); }

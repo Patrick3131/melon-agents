@@ -203,6 +203,10 @@ export async function workspaceRequest(request: Request, agent: string) {
     const store = documents(authorize);
     const grant = await authorize(true);
     if (!grant) throw new DocumentError(403);
+    if (params.has("edits")) {
+      if (mode!=="local" || !initial?.writable || restricted || write) throw new DocumentError(403);
+      return json(await store.edits(params.get("edits")!,Number(params.get("offset")),params.get("event") ?? undefined));
+    }
     if (params.has("restoreFolder")) {
       const key=databaseScope(agent,shared);
       if (!write || mode!=="local" || !key || !source || !initial?.root || !initial.writable || restricted || initial.lesson)

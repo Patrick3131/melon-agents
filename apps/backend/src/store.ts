@@ -67,6 +67,14 @@ async function connect(): Promise<Query> {
     delivery TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(agent, occurrence)
   )`);
   await query("CREATE INDEX IF NOT EXISTS melon_schedule_chat ON melon_schedule_sessions(conversation, agent)");
+  await query(`CREATE TABLE IF NOT EXISTS melon_file_edits (
+    position ${storage.postgres ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY"},
+    event TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, asset TEXT NOT NULL,
+    path TEXT NOT NULL, author TEXT NOT NULL, saved TEXT NOT NULL,
+    digest TEXT NOT NULL, body TEXT NOT NULL, pending INTEGER NOT NULL
+  )`);
+  await query("CREATE INDEX IF NOT EXISTS melon_file_path ON melon_file_edits(scope,path,position)");
+  await query("CREATE INDEX IF NOT EXISTS melon_file_asset ON melon_file_edits(scope,asset,position)");
   return query;
 }
 export async function sql(stmt: string, args: Param[] = []) {

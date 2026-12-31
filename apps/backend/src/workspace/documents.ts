@@ -1,12 +1,13 @@
 import { documentRoot } from "@melon/agent-runtime/document-root";
 import type { Collection } from "./knowledge";
 import { isUtf8 } from "node:buffer";
-import { createHash } from "node:crypto";
+import {timeline} from "./timeline";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withDocuments } from "@melon/agent-runtime/document-mount";
 import { dirname, join } from "node:path";
 import { constants } from "node:fs";
-import { open, realpath, lstat } from "node:fs/promises";
+import { open, realpath, lstat, rename, unlink } from "node:fs/promises";
 import type { ReadWriteFs } from "just-bash";
 import { invalidateSearch, searchFiles } from "./search-index";
 import { storage } from "../config";
@@ -75,6 +76,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown) {
   return result.data;
 }
 
+const tracked = (path:string) => /\.(md|txt|csv|json)$/i.test(path);
 const limit = 1024 * 1024;
 async function readFile(fs: ReadWriteFs, path: string) {
   if (!(await fs.exists(path))) throw new DocumentError(404);
@@ -110,6 +112,7 @@ export function directoryPage(entries: { path: string; directory: boolean }[], c
 }
 
 export function documents(authorize: Authorize) {
+  let author: string;
   let binding: string | undefined;
   async function access(write = false) {
     const grant = await authorize();
@@ -122,6 +125,7 @@ export function documents(authorize: Authorize) {
       throw new DocumentError(403);
     const root = grant.collectionRoot ?? directoryFor(grant);
     const identity = JSON.stringify([grant.agent, grant.audience, grant.author, grant.binding, root]);
+    author = grant.author;
     binding ??= identity;
     if (binding !== identity) throw new DocumentError(403);
     return root;
@@ -240,6 +244,20 @@ export function documents(authorize: Authorize) {
           .slice(offset, offset + 100);
       });
     },
+    async edits(input:string,offset=0,event?:string) {
+      const path=parse(documentPath,input);
+      if (!tracked(path)) throw new DocumentError(400);
+      const root=await access(true);
+      return withDocuments(root,async fs=>{
+        const current=await readFile(fs,path);
+        const log=await timeline(root,path,current);
+        const result=event ? await log.previous(parse(z.uuid(),event)) :
+          await log.list(parse(z.number().int().nonnegative(),offset));
+        await access(true);
+        if (!result) throw new DocumentError(404);
+        return result;
+      });
+    },
     async save(input: z.input<typeof documentInput>) {
       const root = await access(true);
       return withDocuments(root, async (fs) => {
@@ -248,13 +266,28 @@ export function documents(authorize: Authorize) {
         const current = (await fs.exists(path))
           ? await readFile(fs, path)
           : null;
+        const log=tracked(path) ? await timeline(root,path,current) : null;
         if (current?.body === body) return current;
         if (!current && parent) throw new DocumentError(404);
         if ((current?.revision ?? null) !== parent)
           throw new DocumentError(409);
         await access(true);
         await fs.mkdir(dirname(path), { recursive: true });
-        await fs.writeFile(path, body);
+        const base=await realpath(root);
+        const parentDir=join(base,dirname(path));
+        if (await realpath(parentDir)!==parentDir) throw new DocumentError(403);
+        const publish=async()=>{
+          const temp=join(parentDir,".save-"+randomUUID());
+          const file=await open(temp,"wx",0o600);
+          try {
+            try { await file.writeFile(body); await file.sync(); }
+            finally { await file.close(); }
+            await access(true);
+            await rename(temp,join(base,path));
+          } finally { await unlink(temp).catch(()=>{}); }
+        };
+        if (log) await log.replace(body,author,publish);
+        else await publish();
         invalidateSearch(root);
         return readFile(fs, path);
       });

@@ -22,6 +22,7 @@ import { FileTree, type FolderExpansion } from "./file-tree";
 import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
 import { MarkdownReader } from "../markdown-reader";
+import { FileHistory } from "./file-history";
 import { Downloads, RestoreFolder } from "./archive";
 import { TextPreview } from "../chat/project-files";
 import s from "./documents.module.css";
@@ -432,6 +433,11 @@ function Collection({
                   folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>
                     : <small>{new Date(current.saved).toLocaleString()}</small>}
                 </div>
+                {team && writable && !folder?.document && /\.(md|txt|csv|json)$/i.test(path) &&
+                  <FileHistory key={current.revision} scope={[session.agent,view,path]} revision={current.revision}
+                    list={(offset,signal)=>request(session,{view,edits:path,offset:String(offset)},undefined,signal)}
+                    read={(event,signal)=>request(session,{view,edits:path,event},undefined,signal)}
+                    review={body=>{open(current);edit(body);}}/>}
                 {team && <Pin kind="file" href={team.href(path)} label={path.split("/").pop() ?? path} />}
                 {team && !folder?.paths && (folder?.archive ? <Downloads agent={session.agent}
                   folder={view.slice("knowledge/".length)} path={path} helpers={!!folder.archive.support}/> :
