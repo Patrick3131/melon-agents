@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { SessionStreamEvent } from "eve/client";
 import { calls, position } from "eve/events";
 import { historyReader } from "../src/dashboard-history";
-import { activityPart, activityStream } from "../src/inspection";
+import { activityPart, activityStream, leadActivity, unchangedTail } from "../src/inspection";
 
 function call(line: number): SessionStreamEvent {
   return {
@@ -43,6 +43,7 @@ test("summary skips payload processing and long detail pages stay scoped to the 
   const root = (await historyReader(async function* () { yield call(0); yield call(1); })("chat", signal))!;
   let previews = 0;
   const channel = { tool: () => { previews++; return { request: "x".repeat(2000) }; } };
+  assert.equal(leadActivity(root, channel).specialists, 0);
   const stream = await activityStream("chat", root, channel, signal).text();
   assert.equal(previews, 0);
   assert.doesNotMatch(stream, /private|request":/);
@@ -59,4 +60,12 @@ test("summary skips payload processing and long detail pages stay scoped to the 
     url.searchParams.set("part", invalid);
     assert.equal(await activityPart("chat", root, channel, signal, url), undefined);
   }
+});
+
+test("a specialist summary can only be reused at the same durable line", async () => {
+  const signal = new AbortController().signal;
+  const tail = async function* () { yield call(19); };
+  assert.equal(await unchangedTail("id", 20, signal, tail), true);
+  assert.equal(await unchangedTail("id", 19, signal, tail), false);
+  assert.equal(await unchangedTail("id", 20, signal, async function* () {}), false);
 });

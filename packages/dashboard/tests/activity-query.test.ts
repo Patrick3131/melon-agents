@@ -17,3 +17,26 @@ test("split UTF-8 frames render before completion and a truncated stream fails",
   await assert.rejects(activityFrames(new Response("data: {")).next(), /interrupted/);
   await assert.rejects(activityFrames(new Response(null, { status: 403 })).next(), { status: 403 });
 });
+
+test("the lead renders while the specialist response is pending and appears once after completion", async t => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { activityQuery } = await import("../components/chat/activity-query");
+  const lead = { agent: { name: "Lead" }, path: "0", revision: 1, specialists: 1 };
+  const child = { agent: { name: "Research" }, path: "0.0", revision: 3 };
+  const ready = Promise.withResolvers<void>();
+  const rest = Promise.withResolvers<Response>();
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path.endsWith("summary=lead")) return Response.json(lead);
+    ready.resolve();
+    return rest.promise;
+  });
+  const client = new QueryClient();
+  const options = activityQuery("test");
+  try {
+    const complete = client.fetchQuery(options);
+    await ready.promise;
+    assert.deepEqual(client.getQueryData(options.queryKey)?.agents, [lead.agent]);
+    rest.resolve(new Response([lead, child, { omitted: 0 }].map(row => "data: " + JSON.stringify(row) + "\n\n").join("")));
+    assert.deepEqual((await complete).agents, [lead.agent, child.agent]);
+  } finally { client.clear(); }
+});

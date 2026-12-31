@@ -7,7 +7,7 @@ import { conversationEvents } from "./conversation-events";
 import type { Session } from "eve/sessions";
 import { sessions } from "eve/server";
 import { dashboardHistory, chatMessages } from "./dashboard-history";
-import { activityPart, activityStream, readSession, metrics, inspectActivity, toolDetails } from "./inspection";
+import { activityPart, activityStream, leadActivity, readSession, metrics, inspectActivity, toolDetails } from "./inspection";
 import { operatorId, operatorPrefix, isOperator, participantText } from "./speaker";
 import { visibleTool, activityPayload } from "@melon/agent-contract/eve-events";
 import { localToolName, toolLabel } from "@melon/agent-runtime/inspection";
@@ -237,8 +237,11 @@ export async function inspectChannel(
       };
       const url = new URL(request.url);
       const timing = "history;dur=" + Math.round(performance.now() - started);
+      if (url.searchParams.get("summary") === "lead")
+        return Response.json(leadActivity(snapshot, options), { headers: { ...headers, "server-timing": timing } });
       if (url.searchParams.get("summary") === "1") {
-        const response = activityStream(sessionId, snapshot, options, signal);
+        const response = activityStream(sessionId, snapshot, options,
+          AbortSignal.any([request.signal, AbortSignal.timeout(60000)]));
         response.headers.set("server-timing", timing);
         return response;
       }

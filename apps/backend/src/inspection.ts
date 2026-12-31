@@ -147,7 +147,7 @@ function inspectTools(view: SessionView, channel: Channel, selected?: number): T
 }
 
 type Projection = Pick<Snapshot, "view" | "compactions">;
-type Node = { id: string; path: string; name: string; snapshot?: Projection; parent?: { id: string; name: string; view: SessionView } };
+type Node = { cached?: Leaf; id: string; path: string; name: string; snapshot?: Projection; parent?: { id: string; name: string; view: SessionView } };
 const summaries = new WeakMap<Projection, Map<string, AgentInspection>>();
 
 function summary(snapshot: Projection, name: string, channel: Channel) {
@@ -171,6 +171,29 @@ function summary(snapshot: Projection, name: string, channel: Channel) {
   return value;
 }
 
+
+// Large specialist histories can evict each other from the projection cache.
+// Retain only the display fields of leaves. Recheck the durable tail and
+// original parent before reuse, including after a resumed conversation.
+type Leaf = { agent: AgentInspection; revision: number; expires: number };
+const leaves = new Map<string, Leaf>();
+function leafKey(node: Node, channel: Channel) {
+  return JSON.stringify([node.parent?.id, node.id, node.name, channel.mount, channel.toolLabels]);
+}
+
+export async function unchangedTail(id: string, revision: number, signal: AbortSignal,
+  tail = (key: string) => sessions.attach(key).stream({ startIndex: -1, signal, follow: false })) {
+  let last: number | undefined;
+  for await (const event of tail(id)) last = event.meta?.position?.line;
+  signal.throwIfAborted();
+  return last === revision - 1;
+}
+
+export function leadActivity(root: Projection, channel: Channel) {
+  return { path: "0", revision: position(root.view), agent: summary(root, coordinatorLabel, channel),
+    specialists: children(root.view).length };
+}
+
 async function* walkActivity(
   rootId: string,
   root: Projection,
@@ -191,13 +214,23 @@ async function* walkActivity(
       await Promise.all(group.map(async node => {
         if (node.snapshot) return;
         try {
+          const cached = compact && leaves.get(leafKey(node, channel));
+          if (cached && cached.expires > Date.now() && await unchangedTail(node.id, cached.revision, signal)) {
+            node.cached = cached;
+            return;
+          }
           const snapshot = await dashboardHistory(node.id, signal, false);
           if (snapshot && session(snapshot.view).parent?.sessionId === node.parent?.id)
             node.snapshot = snapshot;
         } catch { signal.throwIfAborted(); }
       }));
-      for (const { id, name, snapshot, parent, path } of group) {
+      for (const node of group) {
+        const { id, name, snapshot, parent, path, cached } = node;
         signal.throwIfAborted();
+        if (cached) {
+          yield { agent: cached.agent, path, revision: cached.revision };
+          continue;
+        }
         if (!snapshot) {
           yield { agent: { name, status: "unavailable", tools: [], assignments: [] }, path };
           continue;
@@ -210,8 +243,16 @@ async function* walkActivity(
             (message, result) => channel.assignment?.(name, message, result)) : [],
           tools: inspectTools(view, channel),
         };
-        yield { agent, path, revision: position(view) };
-        for (const [index, child] of children(view).entries()) {
+        const descendants = children(view);
+        const revision = position(view);
+        if (compact && parent && !descendants.length && revision && agent.tools.length <= 2000) {
+          const key = leafKey(node, channel);
+          leaves.delete(key);
+          leaves.set(key, { agent, revision, expires: Date.now() + 600000 });
+          while (leaves.size > 64) leaves.delete(leaves.keys().next().value!);
+        }
+        yield { agent, path, revision };
+        for (const [index, child] of descendants.entries()) {
           if (seen.has(child.sessionId)) continue;
           seen.add(child.sessionId);
           if (seen.size > 33) { omitted++; continue; }

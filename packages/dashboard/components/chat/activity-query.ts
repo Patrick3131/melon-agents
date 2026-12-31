@@ -1,4 +1,5 @@
 import { experimental_streamedQuery, queryOptions, useQueryClient } from "@tanstack/react-query";
+import { api } from "../../lib/api";
 import { useEffect } from "react";
 import type { ActivityInspection, AgentInspection } from "@melon/agent-contract";
 
@@ -40,10 +41,20 @@ export function activityQuery(id: string) {
       refetchMode: "replace",
       initialValue: { agents: [], rows: [] },
       reducer: (report, frame) => "agent" in frame
-        ? { agents: [...report.agents, frame.agent], rows: [...report.rows, frame] }
+        ? frame.path === "0" ? { agents: [frame.agent], rows: [frame] }
+          : { agents: [...report.agents, frame.agent], rows: [...report.rows, frame] }
         : { ...report, omitted: frame.omitted },
       async *streamFn({ signal }) {
-        const response = await fetch("/api/conversations/" + encodeURIComponent(id) + "?activity=1&summary=1",
+        // Some production proxies buffer finite streams. Paint the lead before
+        // asking for any specialist history, even on a completely cold server.
+        const path = "conversations/" + encodeURIComponent(id) + "?activity=1&summary=";
+        const lead = await api<ActivityRow & { specialists: number }>(path + "lead", { signal });
+        yield lead;
+        if (!lead.specialists) {
+          yield { omitted: 0 };
+          return;
+        }
+        const response = await fetch("/api/" + path + "1",
           { signal, cache: "no-store" });
         yield* activityFrames(response);
       },
