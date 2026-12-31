@@ -263,6 +263,19 @@ test("Eve and dashboard discover the same managed database and recheck scope on 
     assert.equal(updated.status, 200);
     const rows = await call({ action: "query", name: "ads", sql: "SELECT name FROM ads" });
     assert.deepEqual((rows as { rows: string[][] }).rows, [["Sample"]]);
+    const output={action:"export",name:"ads",format:"csv",path:"/workspace/documents/answers/scores.csv",
+      sql:"SELECT name FROM ads WHERE name=? ORDER BY name",params:["Sample"],revision:(rows as {revision:string}).revision};
+    const saved=await call(output) as {path:string;reused:boolean;bytes:number};
+    assert.equal(saved.path,output.path);
+    assert.equal(saved.reused,false);
+    const csv=await (await request("view=shared&file=answers/scores.csv")).json();
+    assert.equal(csv.body,'"name"\r\n"Sample"\r\n');
+    assert.equal((await call(output) as {reused:boolean}).reused,true);
+    await assert.rejects(call({...output,sql:"SELECT 1",params:[]}),{status:409});
+    await assert.rejects(call({...output,path:"/workspace/knowledge/hidden/scores.csv"}),{status:403});
+    await assert.rejects(call({...output,path:"/workspace/documents/../escape.csv"}));
+    await assert.rejects(call({...output,path:"/workspace/documents/scores.sqlite"}),{status:400});
+    await assert.rejects(call({...output,revision:schema.revision}),{status:409});
     entry.sharedWorkspace.databaseScope = "other-fixture";
     assert.deepEqual(await (await request("database")).json(), { databases: [] });
     await assert.rejects(call({ action: "list" }), /access changed/);
@@ -365,5 +378,52 @@ test("folder archive exports authorized contents and scoped databases, never sib
     assert.equal((await request("database",{action:"query",name:"fresh/copy/ratings",sql:"SELECT * FROM ratings"})).status,200);
     allowed=false;
     assert.equal((await request(query)).status,403);
+  } finally {entry.sharedWorkspace=prior;}
+});
+
+test("uploaded evidence is immutable on collision, SQLite is validated privately and cancellation leaves no files",async()=>{
+  const prior=entry.sharedWorkspace;
+  const {DatabaseSync}=await import("node:sqlite");
+  const {readdir,symlink}=await import("node:fs/promises");
+  const root=join(dir,"incoming");
+  entry.sharedWorkspace={id:"shared",label:"Cases",audience:"upload",knowledge:[
+    {id:"research",label:"Research",access:()=>"write",open:()=>openLocalFolder(root)},
+    {id:"reference",label:"Reference",access:()=>"read",open:()=>openLocalFolder(join(dir,"reference"))},
+  ]};
+  const upload=(path:string,data:Uint8Array|string,folder="research")=>{
+    const origin="http://localhost:3211";
+    return workspaceRequest(new Request(origin+"/api/workspaces/"+agent+"?"+new URLSearchParams({view:"knowledge/"+folder,upload:path}),{
+      method:"POST",headers:{origin,"content-type":"application/octet-stream","x-melon-workbench":"dashboard"},
+      body:typeof data==="string"?data:new Uint8Array(data),
+    }),agent);
+  };
+  try {
+    assert.equal((await upload("brief.md","bad","reference")).status,403);
+    assert.equal((await upload("../escape.csv","bad")).status,400);
+    assert.equal((await upload("data.db-wal","bad")).status,400);
+    assert.equal((await upload("case/list.csv","hello")).status,200);
+    assert.equal((await upload("case/list.csv","other")).status,409);
+    assert.equal(readFileSync(join(root,"case/list.csv"),"utf8"),"hello");
+    assert.equal((await upload("case/scores.sqlite","fake")).status,400);
+    const file=join(dir,"scores.sqlite");
+    const db=new DatabaseSync(file);
+    db.exec("CREATE TABLE scores(id INTEGER);INSERT INTO scores VALUES(17)");
+    db.close();
+    const data=readFileSync(file);
+    assert.equal((await upload("case/disguised.csv",data)).status,400);
+    assert.equal((await upload("case/scores.sqlite",data)).status,200);
+    assert.equal((await upload("case/scores.sqlite",data)).status,409);
+    assert.deepEqual(await readdir(join(root,"case")),["list.csv"]);
+    const rows=await request("database",{action:"query",name:"research/case/scores",sql:"SELECT * FROM scores"});
+    assert.deepEqual((await rows.json()).rows,[[17]]);
+    await symlink(join(root,"case/list.csv"),join(root,"shortcut.csv"));
+    assert.equal((await upload("shortcut.csv","hello")).status,409);
+    const {receiveFile}=await import("../../apps/backend/src/workspace/receive");
+    const {Readable}=await import("node:stream");
+    const controller=new AbortController();
+    await assert.rejects(receiveFile(Readable.from(["start"]),{root,path:"aborted.csv",author:"editor",
+      signal:controller.signal,check:async()=>controller.abort()}),{name:"AbortError"});
+    assert.ok(!(await readdir(root)).includes("aborted.csv"));
+    assert.deepEqual(await readdir(join(dir,"workspace-staging")),[]);
   } finally {entry.sharedWorkspace=prior;}
 });

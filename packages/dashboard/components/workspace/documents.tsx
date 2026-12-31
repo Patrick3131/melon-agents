@@ -22,6 +22,7 @@ import { FileTree, type FolderExpansion } from "./file-tree";
 import { IconAction } from "../ui/icon-action";
 import { Pin } from "../navigation/team-controls";
 import { MarkdownReader } from "../markdown-reader";
+import { UploadFile } from "./upload-file";
 import { FileActions,resourceHref } from "./file-actions";
 import { FileHistory } from "./file-history";
 import { Downloads, RestoreFolder } from "./archive";
@@ -88,6 +89,7 @@ type TeamFolderView = {
   asset?: string;
   destination?: Destination;
   canImport?: boolean;
+  databaseHref?: (name:string)=>string;
   workspaceHref: (value: string) => string | undefined;
   movedHref: (target: { view: string; file: string }) => string;
   selected: boolean;
@@ -634,6 +636,10 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
       <div id={menu} className={s.folderMenu} popover="auto" onClick={()=>document.getElementById(menu)?.hidePopover()}>
         <button aria-label={"Refresh " + first?.view.label} onClick={() =>
           void client.invalidateQueries({ queryKey: ["folder-files", agent, folder] })}><Icon size={14} />Refresh</button>
+        {first?.view.writable && !first.view.paths && !first.view.document &&
+          <UploadFile agent={agent} folder={folder} label={first.view.label} href={team.href}
+            directory={team.selected ? team.file?.split("/").slice(0,-1).join("/") ?? "" : ""}
+            database={team.canImport ? team.databaseHref : undefined}/>}
         {first?.view.writable && team.canImport && !first.view.paths && !first.view.document &&
           <RestoreFolder agent={agent} folder={folder} label={first.view.label} href={team.href}/>}
         {first?.view.writable && !first.view.paths && !first.view.document &&

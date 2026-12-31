@@ -152,6 +152,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   }
   const folderProps = (entry: typeof resources[number]) => ({
     canImport: !!importDestination(entry),
+    databaseHref: (name:string)=>databaseLink(team,entry.agent,name),
     workspaceHref: (value: string) => workspaceFileHref(team, members, entry.agent, value),
     movedHref: (target: { view: string; file: string }) => teamLink(team, "files", { agent: entry.agent, ...target }),
     selected: current === link(entry),

@@ -1,3 +1,4 @@
+import { receiveFile } from "./receive";
 import { invalidateSearch } from "./search-index";
 import { workspaceDatabases } from "./databases";
 import { mountedName } from "@melon/agent-contract/eve";
@@ -6,7 +7,7 @@ import { databaseTool, documentTool, guardedBash, sandboxTools as workspaceTools
 import { withDocuments } from "@melon/agent-runtime/document-mount";
 import { mounted, readProjection } from "./knowledge";
 import { lessonBinding, saveLessons } from "./lessons";
-import { directoryFor, DocumentError, documents, type DocumentGrant } from "./documents";
+import { directoryFor, documentPath, DocumentError, documents, type DocumentGrant } from "./documents";
 import type { WorkspaceResolver } from "./session";
 
 export { workspaceTools };
@@ -166,7 +167,26 @@ export function fileResolver(
       ...(grant.database && { [toolName("workspace_database")]: databaseTool((request, context) =>
           checked(resolve, context.session, grant.binding, context.abortSignal, async current => {
             if (!current.database) throw new DocumentError(403);
-            return workspaceDatabases(current.database).run(request, current.writable, context.abortSignal);
+            const db=workspaceDatabases(current.database);
+            if (request.action!=="export") return db.run(request,current.writable,context.abortSignal);
+            const {path,name,revision,format,sql,params}=request;
+            const location=/^\/workspace\/(documents|knowledge\/([a-z0-9_-]+))\/(.+)$/.exec(path);
+            if (!location || !path.endsWith("."+format)) throw new DocumentError(400);
+            const target=documentPath.parse(location[3]);
+            const folder=location[2];
+            const source=folder ? current.knowledge?.find(item=>item.id===folder) : undefined;
+            const root=folder ? source?.root : directoryFor(current);
+            if (!root || !(folder ? source?.writable : current.writable)) throw new DocumentError(403);
+            const signal=context.abortSignal;
+            const output=await db.download(name,{sql,params,format,revision},signal);
+            try {
+              const result=await receiveFile(output.stream,{root,path:target,author:current.author,signal,
+                check:async()=>{
+                  if (permission(await resolve(context.session),context.session)?.binding!==grant.binding)
+                    throw Error("Workspace access changed");
+                }});
+              return {...result,path,database:name,databaseRevision:revision};
+            } finally {output.stream.destroy();}
           })) }),
       ...(save && { [toolName("save_document")]: save }),
       ...(grant.lessons && notes && {

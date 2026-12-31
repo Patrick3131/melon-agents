@@ -31,6 +31,10 @@ export const databaseInput = z.discriminatedUnion("action", [
 ]);
 export type DatabaseRequest = z.infer<typeof databaseInput>;
 const selection = z.strictObject({ ...statement, format: z.enum(["csv","json","xlsx"]), revision });
+export const agentDatabaseInput=z.discriminatedUnion("action",[
+  ...databaseInput.options,
+  selection.extend({action:z.literal("export"),name,path:z.string().min(1).max(620)}),
+]);
 export type Projection = { source: string; fields: Record<string, readonly string[]> };
 type Request = DatabaseRequest | { action: "validate" } | ({ action: "project" } & Projection) |
   (z.infer<typeof selection> & { action: "export"; destination: string });

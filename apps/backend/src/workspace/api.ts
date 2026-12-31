@@ -1,3 +1,4 @@
+import { receiveFile } from "./receive";
 import { folderArchive, restoreFolder } from "./archive";
 import { Readable } from "node:stream";
 import { DatabaseError } from "@melon/agent-runtime/workspace-sqlite";
@@ -30,7 +31,7 @@ export async function workspaceRequest(request: Request, agent: string) {
     if (
       write &&
       (request.headers.get("origin") !== url.origin ||
-        request.headers.get("content-type") !== (params.has("restoreFolder") ? "application/zip" : "application/json"))
+        request.headers.get("content-type") !== (params.has("restoreFolder") ? "application/zip" : params.has("upload") ? "application/octet-stream" : "application/json"))
     )
       throw new DocumentError(403);
     const entry = installations.find(
@@ -208,6 +209,23 @@ export async function workspaceRequest(request: Request, agent: string) {
       if (!managed || !file.revision || !/\.(md|txt|csv|json)$/i.test(file.path)) return file;
       const link=await store.manage({kind:"identify",path:file.path,parent:file.revision});
       return {...file,...link};
+    }
+    if (params.has("upload")) {
+      if (!managed || !write || !initial?.root || !source || !request.body || initial.lesson ||
+          [...params.keys()].some(k=>k!=="view" && k!=="upload")) throw new DocumentError(403);
+      const key=databaseScope(agent,shared);
+      const path=documentPath.parse(params.get("upload"));
+      if (initial.fixed?.includes(path)) throw new DocumentError(409);
+      const stream=Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]);
+      try {
+        return json(await receiveFile(stream,{root:initial.root,path,signal:request.signal,author:grant.author,
+          database:key ? {folder:source,store:workspaceDatabases(key)} : undefined,
+          check:async()=>{
+            const current=await authorize();
+            if (!current?.writable || current.collectionRoot!==grant.collectionRoot ||
+                key!==databaseScope(agent,entry?.sharedWorkspace)) throw new DocumentError(403);
+          }}));
+      } finally {stream.destroy();}
     }
     if (params.has("manage")) {
       if (mode!=="local" || !initial?.writable || restricted || !write) throw new DocumentError(403);
