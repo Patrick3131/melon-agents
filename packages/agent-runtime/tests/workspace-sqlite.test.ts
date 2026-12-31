@@ -244,3 +244,17 @@ test("read-only projections preserve complete record keys without revealing hidd
   assert.deepEqual(key("nested"),[2,1]);
   assert.deepEqual(key("partial"),[0]);
 });
+
+test("row discovery returns only table and view names and treats search input literally", async t => {
+  const { db, run, revision } = await fixture(t);
+  assert.deepEqual(await db.findRows("ads", "münch"), ["advertisers", "names"]);
+  assert.deepEqual(await db.findRows("ads", "%%"), []);
+  assert.deepEqual(await db.findRows("ads", "advertisers"), []);
+  await assert.rejects(db.findRows("ads", "Berlin", AbortSignal.abort()), {name:"AbortError"});
+  const fields = Array.from({length:110}, (_,i)=>"field"+i+" TEXT");
+  await run("write", {revision, statements:[
+    {sql:'CREATE TABLE "test""s" (' + fields.join(",") + ')'},
+    {sql:'INSERT INTO "test""s"(field109) VALUES (?)', params:["100%_"]},
+  ]});
+  assert.deepEqual(await db.findRows("ads", "%_"), ['test"s']);
+});

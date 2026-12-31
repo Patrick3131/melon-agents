@@ -47,7 +47,7 @@ function suggestions(items: Destination[], query: string, team: string, mode: Fi
 
 // Search existing authorized readers only while the dialog is open. Do not copy
 // transcripts or files into a separate client index.
-function useWorkSearch(members: Definition[], team: string, input: string) {
+function useWorkSearch(members: Definition[], team: string, input: string, records:boolean) {
   const [delayed, setDelayed] = useState("");
   useEffect(() => {
     const t = setTimeout(()=>setDelayed(input),180);
@@ -55,7 +55,7 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
   },[input]);
   const enabled = delayed.length >= 2 && input === delayed;
   const { rows, page } = useActivityPage(members.map(a => a.id),
-    {type:"chats",team,agent:"",q:delayed,status:""},enabled);
+    {type:"chats",team,agent:"",q:delayed,status:""},enabled && !records);
   type SearchPage = {
     files: { agent: string; view: string; path: string; label: string }[];
     next?: number;
@@ -63,7 +63,7 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
   };
   const listings = useInfiniteQuery({
     queryKey: ["search-files", members.map(m => m.id), team, delayed],
-    enabled: enabled && !!members.length,
+    enabled: enabled && !records && !!members.length,
     initialPageParam: 0,
     queryFn: ({ signal, pageParam }) => api<SearchPage>(
       "workspaces/" + encodeURIComponent(members[0].id) + "?" +
@@ -77,11 +77,11 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
   };
   const reader = members.find(m=>m.databaseScope);
   const schemas = useInfiniteQuery({
-    queryKey:["search-tables",members.map(m=>m.id),team,delayed],
+    queryKey:["search-tables",members.map(m=>m.id),team,delayed,records],
     enabled:enabled && !!reader,
     initialPageParam:"0:0",
     queryFn:({signal,pageParam})=>api<Tables>("workspaces/"+encodeURIComponent(reader!.id)+"?"+
-      new URLSearchParams({team,search:delayed,tables:"1",cursor:pageParam}),{signal,redirect:"error"}),
+      new URLSearchParams({team,search:delayed,tables:"1",cursor:pageParam,...(records && {rows:"1"})}),{signal,redirect:"error"}),
     getNextPageParam:last=>last.next,
     retry:false,gcTime:0,refetchOnWindowFocus:false,
   });
@@ -102,17 +102,17 @@ function useWorkSearch(members: Definition[], team: string, input: string) {
   const schemaPages = enabled && reader ? schemas.data?.pages ?? [] : [];
   const tables:Hit[] = schemaPages.flatMap(list=>list.tables.map(({agent,database,label,table,title,field})=>({
     icon:Table2, title:title ?? label.split("/").at(-1)!,
-    detail:[field ? "Field · "+field : table ? "Table" : "Database", label, !team && owner(agent)].filter(Boolean).join(" · "),
-    href:teamLink(owner(agent),"tables",{agent,view:"database",database,table}),pin:"table" as const,
+    detail:[records ? "Matching rows" : field ? "Field · "+field : table ? "Table" : "Database", label, !team && owner(agent)].filter(Boolean).join(" · "),
+    href:teamLink(owner(agent),"tables",{agent,view:"database",database,table,q:records ? delayed : undefined}),pin:records ? undefined : "table" as const,
   })));
   const unavailable = [...new Set([...pages,...schemaPages].flatMap(p => p.unavailable))];
   if (enabled && reader && schemas.isError) unavailable.push("Tables");
-  if (enabled && listings.isError) unavailable.push("Files");
-  if (enabled && page.isError) unavailable.unshift("Chats");
-  return { hits:[...chats,...tables,...files],
+  if (enabled && !records && listings.isError) unavailable.push("Files");
+  if (enabled && !records && page.isError) unavailable.unshift("Chats");
+  return { hits:records ? tables : [...chats,...tables,...files],
     moreTables:enabled && reader && schemas.hasNextPage ? ()=>void schemas.fetchNextPage() : undefined,
-    more: enabled && listings.hasNextPage ? () => void listings.fetchNextPage() : undefined,
-    loading:input.length>=2 && (!enabled||page.isPending||listings.isFetching||schemas.isFetching),
+    more: enabled && !records && listings.hasNextPage ? () => void listings.fetchNextPage() : undefined,
+    loading:input.length>=2 && (!enabled||(!records && (page.isPending||listings.isFetching))||schemas.isFetching),
     unavailable:unavailable.join(", ") };
 }
 
@@ -128,11 +128,12 @@ export function Finder({ mode, items, agents, activeTeam, close, opener }: {
   const listId = useId();
   const teams = teamNames(agents);
   const members = directoryMembers(agents, team);
-  const work = useWorkSearch(members,team,mode==="browse" ? query.trim() : "");
+  const [records, showRecords] = useState(false);
+  const work = useWorkSearch(members,team,mode==="browse" ? query.trim() : "",records);
   const catalog = team ? directory(members) : items;
-  const results = suggestions(catalog,query,team,mode);
+  const results = records ? [] : suggestions(catalog,query,team,mode);
   const matches = results[0]?.related && (work.loading || work.hits.length) ? [] : results;
-  if (mode==="browse" && query.trim() && "team.md".includes(query.trim().toLowerCase())) {
+  if (!records && mode==="browse" && query.trim() && "team.md".includes(query.trim().toLowerCase())) {
     for (const name of team ? [team] : teams) matches.push({
       title:"TEAM.md", detail:"Generated file · " + name, icon:FileText,
       href:teamLink(name,"files",{file:"TEAM.md"}), pin:"file",
@@ -150,6 +151,7 @@ export function Finder({ mode, items, agents, activeTeam, close, opener }: {
     list.current?.children[next]?.scrollIntoView({block:"nearest"});
   }
   function reset(){
+    showRecords(false);
     highlight(undefined);
     list.current?.scrollTo(0,0);
   }
@@ -190,6 +192,10 @@ export function Finder({ mode, items, agents, activeTeam, close, opener }: {
               const next=((index >= 0 ? index : (event.key==="ArrowDown"?-1:0))+(event.key==="ArrowDown"?1:-1)+matches.length)%matches.length;
               select(next);
             }}/>
+          {mode==="browse" && query.trim().length>=2 && query.trim().length<=180 && members.some(m=>m.databaseScope) &&
+            <button type="button" className={s.widen} onClick={()=>{
+              reset();showRecords(!records);input.current?.focus();
+            }}>{records ? "All results" : "Search rows"}</button>}
         </div>
         <span className={s.sr} role="status">{current ? [current.title,current.detail,current.related && "Related to "+current.related.join(", ")].filter(Boolean).join(" · ") : matches.length===1 ? "1 match" : matches.length+" matches"}</span>
         <ul id={listId} className={s.matches} data-chooser={mode!=="browse" || undefined} ref={list} aria-label="Matches">
@@ -211,9 +217,9 @@ export function Finder({ mode, items, agents, activeTeam, close, opener }: {
                 {pin&&<Pin href={href} label={title+" · "+detail} kind={pin}/>}
               </div>}
             </li>)}
-          {work.loading ? <li className={s.empty}>Searching workspace…</li> :
+          {work.loading ? <li className={s.empty}>{records ? "Searching rows…" : "Searching workspace…"}</li> :
             !matches.length && !work.moreTables && <li className={s.empty}>
-              <span>{query.trim() ? "No matches" : "No available agents"}{team ? " in " + team : ""}.{query.trim() && " Try a name or fewer words."}</span>
+              <span>{records ? "No matching rows" : query.trim() ? "No matches" : "No available agents"}{team ? " in " + team : ""}.{query.trim() && " Try a name or fewer words."}</span>
               {team && <button className={s.widen} onClick={()=>{filter("");reset();input.current?.focus();}}>Search all agents</button>}
             </li>}
           {work.moreTables && !work.loading && <li><button className={s.widen} onClick={work.moreTables}>Search more tables</button></li>}

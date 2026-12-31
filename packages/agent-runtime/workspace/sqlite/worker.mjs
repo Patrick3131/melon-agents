@@ -37,6 +37,30 @@ function schema(db) {
   });
 }
 
+const quote = value => '"' + value.replaceAll('"', '""') + '"';
+
+// Only table names leave the worker. Use the same literal substring test as
+// the grid, with bound values and quoted names from this snapshot's schema.
+function matchingTables(db, text) {
+  const relations = schema(db).filter(o => o.type === "table" || o.type === "view");
+  db.setAuthorizer(authorize(false));
+  const matches = [];
+  for (const { name, columns } of relations) {
+    const visible = columns.filter(c => c.hidden !== 1);
+    // Keep each predicate below SQLite's expression-depth limit.
+    for (let i = 0; i < visible.length; i += 64) {
+      const fields = visible.slice(i, i + 64);
+      const where = fields.map(c => "instr(lower(CAST(" + quote(c.name) + " AS TEXT)),lower(?))>0").join(" OR ");
+      const q = db.prepare("SELECT 1 FROM " + quote(name) + " WHERE " + where + " LIMIT 1");
+      if (q.get(...fields.map(() => text))) {
+        matches.push(name);
+        break;
+      }
+    }
+  }
+  return { matches };
+}
+
 function scalar(value) {
   if (typeof value === "bigint") return Number.isSafeInteger(Number(value)) ? Number(value) : String(value);
   if (value instanceof Uint8Array) return { base64: Buffer.from(value).toString("base64") };
@@ -114,7 +138,6 @@ function exportRows(db, input, workbook) {
 function project(file, { source, fields }) {
   const input = new DatabaseSync(source, { readOnly: true, timeout: 500, allowExtension: false,
     enableDoubleQuotedStringLiterals: false, limits: { length: 4194304, column: 512, attach: 0 } });
-  const quote = value => '"' + value.replaceAll('"', '""') + '"';
   try {
     input.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA hard_heap_limit=67108864; BEGIN");
     const output = new DatabaseSync(file);
@@ -163,6 +186,7 @@ function run({ file, request }, workbook) {
       return { changes: db.prepare("SELECT total_changes() AS n").get().n };
     }
     db.exec("PRAGMA query_only=ON");
+    if (request.action === "findRows") return matchingTables(db, request.text);
     if (request.action === "validate") check(db);
     if (request.action === "export") { db.setAuthorizer(authorize(false)); return exportRows(db, request, workbook); }
     if (request.action !== "query") return { objects: schema(db) };

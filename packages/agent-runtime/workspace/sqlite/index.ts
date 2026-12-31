@@ -36,9 +36,10 @@ export const agentDatabaseInput=z.discriminatedUnion("action",[
   selection.extend({action:z.literal("export"),name,path:z.string().min(1).max(620)}),
 ]);
 export type Projection = { source: string; fields: Record<string, readonly string[]> };
-type Request = DatabaseRequest | { action: "validate" } | ({ action: "project" } & Projection) |
+type Request = DatabaseRequest | { action:"findRows"; text:string } | { action: "validate" } | ({ action: "project" } & Projection) |
   (z.infer<typeof selection> & { action: "export"; destination: string });
 type Result = {
+  matches?: string[];
   changes?: number;
   objects?: { name: string; type: string; owner: string; sql: string | null;
     columns?: { name: string; type: string; pk: number; required: number; hidden: number }[];
@@ -296,5 +297,12 @@ export function databases(directory: string, projection?: Projection) {
     }
     return acquire(0);
   }
-  return { run, snapshot, download, importCopies };
+  async function findRows(id:string, text:string, signal?:AbortSignal) {
+    const term = z.string().trim().min(2).max(180).parse(text);
+    return snapshot(name.parse(id), async path => {
+      const result = await execute(path, { action:"findRows", text:term }, signal);
+      return result.matches ?? [];
+    }, signal);
+  }
+  return { run, snapshot, download, importCopies, findRows };
 }

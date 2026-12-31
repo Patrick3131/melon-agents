@@ -70,8 +70,13 @@ export function tableQuery(relation: Relation, search: string, sort: string, des
     params.push(match.value);
   }
   if (search) {
-    clauses.push("(" + selected.map(c =>
-    "instr(lower(CAST(" + identifier(c) + " AS TEXT)),lower(?))>0").join(" OR ") + ")");
+    // Keep wide tables below the worker's expression depth limit.
+    const groups = [];
+    for (let i=0; i<selected.length; i+=64) {
+      groups.push("(" + selected.slice(i,i+64).map(c =>
+        "instr(lower(CAST(" + identifier(c) + " AS TEXT)),lower(?))>0").join(" OR ") + ")");
+    }
+    clauses.push("(" + groups.join(" OR ") + ")");
     params.push(...selected.map(() => search));
   }
   const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";

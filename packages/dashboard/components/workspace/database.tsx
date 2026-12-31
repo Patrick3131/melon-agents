@@ -10,7 +10,7 @@ import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
 import s from "./database.module.css";
 
-type Source = { team: string; agent: string; scope: string; name: string; label?: string; rowKey?: string; tables?: readonly DatabaseTable[]; match?: {field:string; value:string} };
+type Source = { team: string; agent: string; scope: string; name: string; label?: string; initialSearch?:string; rowKey?: string; tables?: readonly DatabaseTable[]; match?: {field:string; value:string} };
 type Schema = { revision: string; objects: Relation[] };
 export function databaseLink(team: string, agent: string, name: string, table?: string, match?: Source["match"]) {
   return teamLink(team, "tables", { agent, view: "database", database: name, table, ...match });
@@ -65,7 +65,7 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
         </div>}
         {source.rowKey !== undefined && !key ? <p role="alert">This record link does not match the current table.</p> :
           !valid ? <p role="alert">This column is unavailable.</p> :
-          selected ? <Grid key={JSON.stringify([name, selected.name, selected.columns, source.match, source.rowKey])} source={source} recordId={key} relation={selected} revision={schema.data.revision} /> :
+          selected ? <Grid key={JSON.stringify([name, selected.name, selected.columns, source.match, source.rowKey, source.initialSearch])} source={source} recordId={key} relation={selected} revision={schema.data.revision} /> :
           <p>{table ? "Table unavailable. Select another table." : "This database has no tables yet."}</p>}
       </>}
   </section>;
@@ -142,7 +142,7 @@ function Grid({ source, relation, revision, recordId }: { source: Source; record
   const [offsets, setOffsets] = useState([0]);
   const offset = offsets.at(-1)!;
   const [sort, order] = useState({ field: "", desc: false });
-  const [filter, apply] = useState({ text: "", field: "" });
+  const [filter, apply] = useState({ text: source.initialSearch ?? "", field: "" });
   const [hidden, hide] = useState<string[]>([]);
   const [fieldEdit, editField] = useState<{ revision: string; from?: string }>();
   const [record, select] = useState<{ row: DataPage["rows"][number] | null; revision: string; columns: string[] }>();
@@ -192,7 +192,7 @@ function Grid({ source, relation, revision, recordId }: { source: Source; record
         setOffsets([0]);
       }}>
         <button type="submit" aria-label="Search"><Search size={15} aria-hidden /></button>
-        <input type="search" name="text" aria-label="Search rows" placeholder="Search" maxLength={512}
+        <input type="search" name="text" defaultValue={source.initialSearch} aria-label="Search rows" placeholder="Search" maxLength={512}
           onChange={event => { if (!event.target.value && filter.text) event.target.form?.requestSubmit(); }}/>
         <label title={filter.field ? "Search in " + filter.field : "Search all columns"}>
           <ListFilter size={15} aria-hidden />{filter.field && <span>{filter.field}</span>}

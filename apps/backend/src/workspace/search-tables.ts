@@ -20,7 +20,9 @@ export async function searchTables(request:Request, entries:readonly Installatio
   authorize();
   const params = new URL(request.url).searchParams;
   const team = params.get("team");
-  const query = z.string().trim().min(2).max(180).parse(params.get("search")).toLowerCase();
+  const term = z.string().trim().min(2).max(180).parse(params.get("search"));
+  const query = term.toLowerCase();
+  const rows = params.get("rows")==="1";
   const [offset,skip] = z.string().regex(/^\d{1,8}:\d{1,8}$/).parse(params.get("cursor") ?? "0:0").split(":").map(Number);
   const seen = new Set<string>();
   const sources:Source[] = [];
@@ -44,9 +46,11 @@ export async function searchTables(request:Request, entries:readonly Installatio
       }
       seen.add(key);
       sources.push({hit:{agent,database:"@"+item.id,label:item.label},allowed,
-        read:async()=>Object.entries(item.fields).map(([name,columns])=>({
-          name,columns,title:item.tables?.find(table=>table.name===name)?.label,
-        }))});
+        read:async()=>{
+          const names = rows ? await workspaceDatabases(scope,shared,item.id).findRows(item.id,term,request.signal)
+            : Object.keys(item.fields);
+          return names.map(name=>({name,columns:item.fields[name],title:item.tables?.find(table=>table.name===name)?.label}));
+        }});
     }
     if (seen.has(scope)) continue;
     seen.add(scope);
@@ -58,6 +62,7 @@ export async function searchTables(request:Request, entries:readonly Installatio
         sources.push({hit:{agent,database,label:database+".sqlite"},
           allowed:()=>databaseScope(agent,shared)===scope,
           read:async()=>{
+            if (rows) return (await db.findRows(database,term,request.signal)).map(name=>({name,columns:[]}));
             const result = await db.run({action:"schema",name:database},false,request.signal);
             if (!("objects" in result)) return [];
             return (result.objects ?? []).filter(o=>o.type==="table" || o.type==="view")
@@ -75,11 +80,11 @@ export async function searchTables(request:Request, entries:readonly Installatio
     authorize();
     const {hit} = source;
     const hits:Hit[] = [];
-    if (matches(hit.label) || matches(hit.database)) hits.push(hit);
+    if (!rows && (matches(hit.label) || matches(hit.database))) hits.push(hit);
     try {
       for (const {name,title,columns} of await source.read()) {
-        const field = columns.find(matches);
-        if (field || matches(name) || (title && matches(title)))
+        const field = rows ? undefined : columns.find(matches);
+        if (rows || field || matches(name) || (title && matches(title)))
           hits.push({...hit,table:name,title:title ?? name,field});
       }
     } catch { authorize(); unavailable.push(hit.label); }

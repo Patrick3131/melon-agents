@@ -315,7 +315,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
 
   function content() {
     if (database && owner?.databaseScope && (!database.startsWith("@") || attached)) return <DatabaseView label={attached?.label} tables={attached?.tables}
-      rowKey={params?.get("row") ?? undefined}
+      initialSearch={params?.get("q")?.slice(0,180)} rowKey={params?.get("row") ?? undefined}
       match={params?.get("field") && params.has("value") ? {field:params.get("field")!, value:params.get("value")!} : undefined} team={team} agent={owner.id}
       deleted={deleted.some(item => item.name === database && item.member.databaseScope === owner.databaseScope)}
       key={owner.databaseScope + "/" + database} scope={owner.databaseScope} name={database}
