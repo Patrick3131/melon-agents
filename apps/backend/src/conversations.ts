@@ -6,7 +6,8 @@ import { z } from "zod";
 import { conversationEvents } from "./conversation-events";
 import type { Session } from "eve/sessions";
 import { sessions } from "eve/server";
-import { readSession, metrics, inspectActivity, toolDetails } from "./inspection";
+import { dashboardHistory, chatMessages } from "./dashboard-history";
+import { activityPart, activityStream, readSession, metrics, inspectActivity, toolDetails } from "./inspection";
 import { operatorId, operatorPrefix, isOperator, participantText } from "./speaker";
 import { visibleTool, activityPayload } from "@melon/agent-contract/eve-events";
 import { localToolName, toolLabel } from "@melon/agent-runtime/inspection";
@@ -213,7 +214,8 @@ export async function inspectChannel(
       ? await channel.dashboardSession?.(id)
       : row?.session_id;
     if (typeof sessionId !== "string" || !await admitted(channel, sessionId, request.signal)) return;
-    const snapshot = await readSession(sessionId, signal);
+    const started = performance.now();
+    const snapshot = await dashboardHistory(sessionId, signal);
     // Eve may accept a dashboard message before the first snapshot is readable.
     // The dashboard retries transient errors, but treats 410 as permanent.
     if (!snapshot && row?.address === "dashboard" && Date.now() - Date.parse(String(row.updated)) < 15_000)
@@ -226,24 +228,29 @@ export async function inspectChannel(
     if (new URL(request.url).searchParams.has("events"))
       return conversationEvents(sessionId, snapshot.view, request);
     if (activity) {
-      const report = await inspectActivity(
-        sessionId,
-        snapshot,
-        {
-          ...channel,
-          mount: installation?.agent.eve?.mount,
-          roleDescription: name => installation?.agent.eve?.subagents?.[name]?.description ??
-            installation?.agent.definition.roles?.find(role => role.id === name)?.description,
-          participantText: entry?.parse ?? ((text) => text),
-        },
-        signal,
-      );
-      const content = activityContent(report, new URL(request.url));
+      const options: Parameters<typeof inspectActivity>[2] = {
+        ...channel,
+        mount: installation?.agent.eve?.mount,
+        roleDescription: name => installation?.agent.eve?.subagents?.[name]?.description ??
+          installation?.agent.definition.roles?.find(role => role.id === name)?.description,
+        participantText: entry?.parse ?? ((text) => text),
+      };
+      const url = new URL(request.url);
+      const timing = "history;dur=" + Math.round(performance.now() - started);
+      if (url.searchParams.get("summary") === "1") {
+        const response = activityStream(sessionId, snapshot, options, signal);
+        response.headers.set("server-timing", timing);
+        return response;
+      }
+      const content = url.searchParams.has("part")
+        ? await activityPart(sessionId, snapshot, options, signal, url)
+        : activityContent(await inspectActivity(sessionId, snapshot, options, signal), url);
       return content ? Response.json(content, { headers }) :
         Response.json({ error: "Content unavailable" }, { status: 410, headers });
     }
     if (!row || !entry) return;
-    const { view, messages } = snapshot;
+    const { view } = snapshot;
+    const messages = chatMessages(snapshot);
     const slack = installation?.slack?.();
     const canSchedule = channel.ownerSchedules && installation?.scheduling?.state === "ready" &&
       slack?.team && slack.users !== "channel" && slack.users.length === 1;

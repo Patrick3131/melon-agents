@@ -238,6 +238,21 @@ try {
   const trace = await fetch(root + "/api/conversations/" + discovery.conversationId + "?activity=1",
     { headers: { origin: root, "x-melon-workbench": "dashboard" } });
   const [lead, brand] = (await trace.json()).agents;
+  const endpoint = root + "/api/conversations/" + discovery.conversationId + "?activity=1";
+  const options = { headers: { origin: root, "x-melon-workbench": "dashboard" } };
+  assert.equal((await fetch(endpoint + "&summary=1")).status, 404);
+  const summary = await fetch(endpoint + "&summary=1", options);
+  assert.match(summary.headers.get("content-type"), /text\/event-stream/);
+  const frames = (await summary.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
+  assert.equal(frames.at(-1).omitted, 0);
+  assert.equal(frames[1].agent.name, brand.name);
+  assert.ok(frames[1].agent.tools.every(tool => !tool.request && !tool.result));
+  const child = endpoint + "&part=" + frames[1].path + ":";
+  assert.equal((await fetch(child + "work")).status, 404);
+  const workDetails = await fetch(child + "work", options);
+  assert.deepEqual((await workDetails.json()).agents[0].assignments, brand.assignments);
+  const firstCall = await fetch(child + "0", options);
+  assert.deepEqual((await firstCall.json()).agents[0].tools[0], brand.tools[0]);
   assert.equal(brand.name, "brand_research");
   assert.ok(brand.assignments.some(a => a.question.includes("Fahrradtaschen") && a.answer.includes("bounded-sample")));
   assert.ok(!lead.tools.some(t => t.name === "ad_library"));

@@ -40,6 +40,9 @@ export default async function conversations(
     if (response.body && response.headers.get("content-type")?.startsWith("text/event-stream")) {
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "private, no-store, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      const timing = response.headers.get("server-timing");
+      if (timing) res.setHeader("Server-Timing", timing);
       res.flushHeaders();
       const reader = response.body.getReader();
       while (!abort.signal.aborted) {

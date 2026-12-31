@@ -18,7 +18,9 @@ import type {
   TokenCounts,
   ToolInspection,
 } from "@melon/agent-contract";
-import { useChatRead } from "./chat-queries";
+import { QueryClient, useQuery } from "@tanstack/react-query";
+import { activityQuery, type ActivityRow } from "./activity-query";
+import { api } from "../../lib/api";
 import { duration, humanize, usageByRole } from "../../lib/activity";
 import { RequestUsage } from "../runs/request-usage";
 import styles from "./activity-inspector.module.css";
@@ -408,10 +410,11 @@ function matches(agent: AgentInspection, query: string) {
 }
 
 export function ActivityInspector({
-  report, conversation,
+  report, conversation, sources,
 }: {
   conversation?: string;
   report: ActivityInspection;
+  sources?: ActivityRow[];
 }) {
   const [filter, setFilter] = useState("");
   const [selection, select] = useState<Selection>();
@@ -422,7 +425,7 @@ export function ActivityInspector({
   const query = filter.toLowerCase().trim();
   const rows = report.agents.map((agent) => matches(agent, query));
   const selected = selection && rows[selection.index];
-  const agent = selected?.agent;
+  const base = selected?.agent;
   const failures = selected?.failures.length ?? 0;
   const failedOnly =
     selection?.view === "tools" && !!selection.failedOnly && failures > 0;
@@ -432,6 +435,20 @@ export function ActivityInspector({
     calls.findIndex((call) => call.index === selection?.tool),
   );
   const current = selection?.view === "tools" ? calls[position] : undefined;
+  const source = selection && sources?.[selection.index];
+  const target = current?.index ?? (selection?.view === "work" && selection.index > 0 ? "work" : undefined);
+  const part = source && source.revision !== undefined && target !== undefined ? source.path + ":" + target : undefined;
+  // Standalone Eve sessions provide complete rows without a workbench provider.
+  const [standalone] = useState(() => sources ? undefined : new QueryClient());
+  const detail = useQuery({
+    queryKey: ["activity-part", conversation, part, source?.revision],
+    enabled: !!conversation && !!part,
+    retry: false,
+    queryFn: ({ signal }) => api<ActivityInspection>("conversations/" + encodeURIComponent(conversation!) +
+      "?activity=1&part=" + encodeURIComponent(part!), { signal }),
+  }, standalone);
+  const expanded = part && !detail.error ? detail.data?.agents[0] : undefined;
+  const agent = base && expanded && target === "work" ? { ...base, ...expanded, tools: base.tools } : base;
   const choose = (tool: number) => {
     if (selection) select({ ...selection, view: "tools", tool });
   };
@@ -689,8 +706,12 @@ export function ActivityInspector({
             {!showSummary && selection.view !== "usage" && agent.failure && (
               <FailureDetail failure={agent.failure} />
             )}
-            {current ? (
-              <ToolDetail tool={current.item} conversation={conversation} />
+            {part && detail.error ? (
+              <p role="alert">Details unavailable. <button onClick={() => void detail.refetch()}>Retry</button></p>
+            ) : part && !expanded ? (
+              <ChatLoading>Loading details…</ChatLoading>
+            ) : current ? (
+              <ToolDetail tool={expanded?.tools[0] ?? current.item} conversation={conversation} />
             ) : showSummary || selection.view === "usage" ? (
               agent.metrics ? (
                 <UsageDetails
@@ -763,15 +784,16 @@ export function ActivityInspector({
   );
 }
 export function ChannelActivity({ id, optional }: { id: string; optional?: boolean }) {
-  const { data, error, refetch } = useChatRead<ActivityInspection>(
-    ["activity", id], "conversations/" + encodeURIComponent(id) + "?activity=1",
-    { staleTime: 0 },
-  );
-  if (error && optional && !data) return null;
+  const { data, error, refetch } = useQuery(activityQuery(id));
+  const denied = error && Number((error as { status?: number }).status) < 500;
+  if (error && optional && (!data || denied)) return null;
   return <>
     {error && <p role="alert">Activity unavailable.{" "}
       <button className="retry" onClick={() => void refetch()}>Retry</button>
     </p>}
-    {data ? <ActivityInspector key={id} report={data} conversation={id} /> : !error && <ChatLoading>Loading activity…</ChatLoading>}
+    {data && !denied ? <>
+      {data.omitted === undefined && !error && <small role="status">Loading specialists…</small>}
+      <ActivityInspector key={id} report={data} sources={data.rows} conversation={id} />
+    </> : !error && <ChatLoading>Loading activity…</ChatLoading>}
   </>;
 }

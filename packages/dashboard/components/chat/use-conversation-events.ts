@@ -25,7 +25,10 @@ export function useConversationEvents(id: string | undefined, agent: string, ins
       while (pending && !closed) {
         pending = false;
         const keys = mode === "chat" ? [chat, activity] : [activity];
-        await Promise.all(keys.map(queryKey => client.invalidateQueries({ queryKey })));
+        // Let a progressive read finish before refreshing, even under a busy stream.
+        const inFlight = client.isFetching({ queryKey: activity, type: "active" });
+        await Promise.all(keys.map(queryKey => client.invalidateQueries({ queryKey }, { cancelRefetch: false })));
+        if (inFlight) pending = true;
       }
       reading = false;
     }

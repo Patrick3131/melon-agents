@@ -7,6 +7,7 @@ import { MessageSquarePlus } from "lucide-react";
 import type { Definition } from "@melon/agent-contract";
 import { createChatClient, useChatRead, useTranscript } from "./chat/chat-queries";
 import { ChatLoading } from "./chat/chat-loading";
+import { useActivityLink } from "./chat/activity-query";
 import { Conversation } from "./chat/conversation";
 import { ScheduledTasks } from "./agents/scheduled-tasks";
 import { Definitions } from "./agents/definition-detail";
@@ -47,6 +48,7 @@ function Workspace({
   const catalog = useChatRead<Definition[]>(["directory"], "catalog?summary=1");
   const agents = catalog.data;
   const query = useTranscript(section === "s" ? selected : undefined);
+  useActivityLink(section === "s" ? selected : undefined);
   const transcript = Array.isArray(query.data) ? query.data[0] : query.data;
   const target = section === "s" ? transcript?.agentId : selected;
   const current = ["s", "agents", "chat"].includes(section) ? agents?.find(agent => agent.id === target) : undefined;

@@ -1,8 +1,11 @@
 import { activityPayload, coordinatorLabel, delegatedTurns, sessionActivityMetrics, sessionStatus, visibleTool } from "@melon/agent-contract/eve-events";
 import { localToolName, toolLabel } from "@melon/agent-runtime/inspection";
+import { dashboardHistory } from "./dashboard-history";
+import { activityContent } from "./activity-content";
 import { sessions } from "eve/server";
 import { conversationOf, type SessionStreamEvent } from "eve/client";
 import {
+  position,
   calls,
   children,
   session,
@@ -96,9 +99,12 @@ export function toolDetails(
   return { ...custom, request: inspectionText(custom.request), result: inspectionText(custom.result) };
 }
 
-function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
+function inspectTools(view: SessionView, channel: Channel, selected?: number): ToolInspection[] {
   const visible = calls(view).filter(visibleTool);
-  const tools = visible.map((c) => {
+  if (selected !== undefined && !visible[selected]) return [];
+  const tools = visible.map((c, index) => {
+    if (selected !== undefined && selected !== index)
+      return { name: localToolName(c.name, channel.mount), status: c.state } as ToolInspection;
     const name = localToolName(c.name, channel.mount);
     const { input, output } = activityPayload(c);
     const details = toolDetails(name, input, output, channel, c.kind);
@@ -137,55 +143,145 @@ function inspectTools(view: SessionView, channel: Channel): ToolInspection[] {
     );
     if (!workflow.outputNotice) workflow.result ??= rows.join("\n");
   }
-  return tools;
+  return selected === undefined ? tools : tools.slice(selected, selected + 1);
 }
 
-export async function inspectActivity(
+type Projection = Pick<Snapshot, "view" | "compactions">;
+type Node = { id: string; path: string; name: string; snapshot?: Projection; parent?: { id: string; name: string; view: SessionView } };
+const summaries = new WeakMap<Projection, Map<string, AgentInspection>>();
+
+function summary(snapshot: Projection, name: string, channel: Channel) {
+  const cached = summaries.get(snapshot) ?? new Map<string, AgentInspection>();
+  const key = JSON.stringify([name, channel.mount, channel.toolLabels]);
+  let value = cached.get(key);
+  if (!value) {
+    value = {
+      name, ...sessionStatus(snapshot.view), metrics: metrics(snapshot), assignments: [],
+      tools: calls(snapshot.view).filter(visibleTool).map(c => ({
+        name: localToolName(c.name, channel.mount), status: c.state,
+        label: toolLabel(c.name, channel.mount, channel.toolLabels),
+        start: c.startedAt, end: c.endedAt,
+        delegation: c.kind === "agent" || undefined,
+        failure: c.state === "failed" ? inspectFailure(c.error) : undefined,
+      })),
+    };
+    cached.set(key, value);
+    summaries.set(snapshot, cached);
+  }
+  return value;
+}
+
+async function* walkActivity(
   rootId: string,
-  root: Snapshot,
+  root: Projection,
   channel: Channel,
   signal: AbortSignal,
-): Promise<ActivityInspection> {
-  const agents: AgentInspection[] = [];
+  compact: boolean,
+) {
   const seen = new Set([rootId]);
   let omitted = 0;
-  type Node = { id: string; name: string; snapshot?: Snapshot; parent?: { id: string; name: string; view: SessionView } };
-  let level: Node[] = [{ id: rootId, name: coordinatorLabel, snapshot: root }];
+
+  let level: Node[] = [{ id: rootId, path: "0", name: coordinatorLabel, snapshot: root }];
   // Walk only recorded edges, verify each backlink and bound fanout across all depths.
   while (level.length) {
+    signal.throwIfAborted();
     const next: Node[] = [];
     for (let i = 0; i < level.length; i += 4) {
       const group = level.slice(i, i + 4);
       await Promise.all(group.map(async node => {
         if (node.snapshot) return;
         try {
-          const snapshot = await readSession(node.id, signal);
+          const snapshot = await dashboardHistory(node.id, signal, false);
           if (snapshot && session(snapshot.view).parent?.sessionId === node.parent?.id)
             node.snapshot = snapshot;
         } catch { signal.throwIfAborted(); }
       }));
-      for (const { id, name, snapshot, parent } of group) {
+      for (const { id, name, snapshot, parent, path } of group) {
+        signal.throwIfAborted();
         if (!snapshot) {
-          agents.push({ name, status: "unavailable", tools: [], assignments: [] });
+          yield { agent: { name, status: "unavailable", tools: [], assignments: [] }, path };
           continue;
         }
         const { view } = snapshot;
-        agents.push({
+        const agent = compact ? summary(snapshot, name, channel) : {
           name, ...sessionStatus(view), metrics: metrics(snapshot),
           description: channel.roleDescription?.(name),
           assignments: parent && channel.assignment ? delegatedTurns(view, parent.view, id, parent.name,
             (message, result) => channel.assignment?.(name, message, result)) : [],
           tools: inspectTools(view, channel),
-        });
-        for (const child of children(view)) {
+        };
+        yield { agent, path, revision: position(view) };
+        for (const [index, child] of children(view).entries()) {
           if (seen.has(child.sessionId)) continue;
           seen.add(child.sessionId);
           if (seen.size > 33) { omitted++; continue; }
-          next.push({ id: child.sessionId, name: localToolName(child.name, channel.mount), parent: { id, name, view } });
+          next.push({ path: path + "." + index, id: child.sessionId, name: localToolName(child.name, channel.mount), parent: { id, name, view } });
         }
       }
     }
     level = next;
   }
-  return { agents, omitted };
+  yield { omitted };
+}
+
+export async function inspectActivity(
+  rootId: string, root: Projection, channel: Channel, signal: AbortSignal,
+): Promise<ActivityInspection> {
+  const report: ActivityInspection = { agents: [] };
+  for await (const row of walkActivity(rootId, root, channel, signal, false)) {
+    if (row.agent) report.agents.push(row.agent);
+    else report.omitted = row.omitted;
+  }
+  return report;
+}
+
+// Reuse the dashboard's private event stream proxy. The first frame needs only
+// the admitted root. A final frame distinguishes completion from a dropped stream.
+export function activityStream(rootId: string, root: Projection, channel: Channel, signal: AbortSignal) {
+  const close = new AbortController();
+  const rows = walkActivity(rootId, root, channel, AbortSignal.any([signal, close.signal]), true);
+  const encoder = new TextEncoder();
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      const row = await rows.next();
+      if (row.done) controller.close();
+      else controller.enqueue(encoder.encode("data: " + JSON.stringify(row.value) + "\n\n"));
+    },
+    cancel() { close.abort(); return rows.return().then(() => {}); },
+  }), { headers: {
+    "content-type": "text/event-stream", "cache-control": "private, no-store, no-transform",
+    "x-accel-buffering": "no",
+  } });
+}
+
+// A path contains only child ordinals. Resolve it from the admitted root and
+// verify every backlink, including on subsequent pages of long values.
+export async function activityPart(rootId: string, root: Projection, channel: Channel, signal: AbortSignal, url: URL) {
+  const part = url.searchParams.get("part") ?? "";
+  if (!/^0(?:\.\d{1,5}){0,32}:(work|\d{1,5})$/.test(part)) return;
+  const [path, target] = part.split(":");
+  let id = rootId, name = coordinatorLabel, snapshot = root;
+  let parent: Node["parent"];
+  const seen = new Set([rootId]);
+  for (const step of path.split(".").slice(1)) {
+    const child = children(snapshot.view)[Number(step)];
+    if (!child || seen.has(child.sessionId)) return;
+    seen.add(child.sessionId);
+    const next = await dashboardHistory(child.sessionId, signal, false);
+    if (!next || session(next.view).parent?.sessionId !== id) return;
+    parent = { id, name, view: snapshot.view };
+    id = child.sessionId;
+    name = localToolName(child.name, channel.mount);
+    snapshot = next;
+  }
+  const { view } = snapshot;
+  const work = target === "work";
+  const agent: AgentInspection = {
+    name, status: sessionStatus(view).status, description: channel.roleDescription?.(name),
+    assignments: work && parent && channel.assignment ? delegatedTurns(view, parent.view, id, parent.name,
+      (message, result) => channel.assignment?.(name, message, result)) : [],
+    tools: work ? [] : inspectTools(view, channel, Number(target)),
+  };
+  if (!work && !agent.tools.length) return;
+  return activityContent({ agents: [agent] }, url);
 }

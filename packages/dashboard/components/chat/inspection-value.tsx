@@ -131,8 +131,9 @@ function Value({ title, text = "", detail, conversation, lines, notice, markdown
         if (!conversation) throw Error();
         setLoading(true);
         while (value.length < detail.length) {
+          const part = detail.key.includes("/") ? detail.key.split("/")[0] : undefined;
           const path = "conversations/" + encodeURIComponent(conversation) +
-            "?activity=1&detail=" + encodeURIComponent(detail.key) + "&offset=" + value.length;
+            "?activity=1" + (part ? "&part=" + encodeURIComponent(part) : "") + "&detail=" + encodeURIComponent(detail.key) + "&offset=" + value.length;
           const page = await api<{ text: string }>(path, { signal: controller.signal });
           if (!page.text || value.length + page.text.length > detail.length) throw Error();
           value += page.text;

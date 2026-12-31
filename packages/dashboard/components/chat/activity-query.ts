@@ -1,0 +1,61 @@
+import { experimental_streamedQuery, queryOptions, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import type { ActivityInspection, AgentInspection } from "@melon/agent-contract";
+
+export type ActivityRow = { agent: AgentInspection; path: string; revision?: number };
+type Frame = ActivityRow | { omitted: number };
+export type ActivityReport = ActivityInspection & { rows: ActivityRow[] };
+
+// The private proxy forwards one JSON event per agent. Require the final count
+// before treating the report as complete, even on a clean HTTP disconnect.
+export async function* activityFrames(response: Response): AsyncGenerator<Frame> {
+  if (!response.ok || !response.body)
+    throw Object.assign(Error("Activity unavailable"), { status: response.status });
+  let pending = "";
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new TypeError("Activity stream interrupted");
+      pending += value;
+      let end: number;
+      while ((end = pending.indexOf("\n\n")) >= 0) {
+        const line = pending.slice(0, end);
+        pending = pending.slice(end + 2);
+        if (!line.startsWith("data: ")) continue;
+        const frame: Frame = JSON.parse(line.slice(6));
+        yield frame;
+        if ("omitted" in frame) return;
+      }
+    }
+  } finally { await reader.cancel().catch(() => {}); }
+}
+
+export function activityQuery(id: string) {
+  return queryOptions({
+    queryKey: ["activity", id],
+    staleTime: 5000,
+    retry: (count, error) => count < 1 && (error instanceof TypeError || Number((error as { status?: number }).status) >= 500),
+    queryFn: experimental_streamedQuery<Frame, ActivityReport>({
+      refetchMode: "replace",
+      initialValue: { agents: [], rows: [] },
+      reducer: (report, frame) => "agent" in frame
+        ? { agents: [...report.agents, frame.agent], rows: [...report.rows, frame] }
+        : { ...report, omitted: frame.omitted },
+      async *streamFn({ signal }) {
+        const response = await fetch("/api/conversations/" + encodeURIComponent(id) + "?activity=1&summary=1",
+          { signal, cache: "no-store" });
+        yield* activityFrames(response);
+      },
+    }),
+  });
+}
+
+export function useActivityLink(id?: string) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!id || window.location.hash !== "#activity") return;
+    void client.prefetchQuery(activityQuery(id));
+    return () => { void client.cancelQueries({ queryKey: ["activity", id], type: "inactive" }); };
+  }, [client, id]);
+}

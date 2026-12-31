@@ -9,7 +9,8 @@ export function activityContent(report: ActivityInspection, url: URL) {
   let page: { text: string } | undefined;
   function preview(value: string | undefined, limit: number, set: (detail: InspectionDetail) => void) {
     if (!value || value.length <= limit) return value;
-    const digest = createHash("sha256").update(value).digest("hex");
+    const part = url.searchParams.get("part");
+    const digest = (part ? part + "/" : "") + createHash("sha256").update(value).digest("hex");
     if (key === digest && Number.isSafeInteger(offset) && offset >= 0 && offset < value.length)
       page = { text: value.slice(offset, offset + 65536) };
     let lead: string | undefined;
