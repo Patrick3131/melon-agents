@@ -1,7 +1,7 @@
 import { databaseScope } from "./workspace/databases";
 import { toolLabel } from "@melon/agent-runtime/inspection";
 import { roleSettings } from "@melon/agent-runtime";
-import { workspaceFolders, workspaceResources, type Installation, type KnowledgeSource } from "@melon/agent-runtime/host";
+import { workspaceFolders, workspaceResources, type Installation } from "@melon/agent-runtime/host";
 import { Client, type AgentInfoResult } from "eve/client";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Agent, Definition, Integration } from "@melon/agent-contract";
@@ -41,7 +41,7 @@ function inspect() {
 }
 
 export function projectEve(def: Definition, options: NonNullable<Agent["eve"]>, info: AgentInfoResult,
-  view: "profile" | "directory" = "profile", _knowledge: readonly KnowledgeSource[] = [], database = false) {
+  view: "profile" | "directory" = "profile", database = false) {
   const tools = {
     ...workspaceTools,
     ...(database && { workspace_database: databaseDescriptor }),
@@ -55,7 +55,7 @@ export async function publicDefinition(entry: Installation, view: "profile" | "d
   const { agent, sharedWorkspace } = entry;
   if (!agent.eve) return agent.definition;
   try {
-    return projectEve(agent.definition, agent.eve, await inspect(), view, sharedWorkspace?.knowledge, !!databaseScope(agent.definition.id, sharedWorkspace));
+    return projectEve(agent.definition, agent.eve, await inspect(), view, !!databaseScope(agent.definition.id, sharedWorkspace));
   } catch {
     console.warn("Eve catalog inspection unavailable for", agent.definition.id);
     return {

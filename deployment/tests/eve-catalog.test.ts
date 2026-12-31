@@ -168,12 +168,8 @@ test("an isolated specialist has no workspace tools in the catalog", () => {
 });
 
 test("inherited file access uses ordinary editing without separate save tools", async () => {
-  const { roleLessons } = await import("@melon/agent-runtime/document-root");
-  const source = roleLessons("brand", "Researcher", () => "", () => false);
   const def = projectEve(agent.definition, { ...agent.eve, subagents: { ...agent.eve?.subagents, brand_research: { id: "brand", workspace: "inherit" } } },
-    info(["files"]), "profile", [source, {
-      ...source, lesson: undefined, id: "guide", document: { file: "note.md", maxLength: 80, writerRoles: ["brand"] },
-    }]);
+    info(["files"]));
   const tool = (name: string) => def.capabilities?.find(item => item.name === name);
   for (const name of ["bash", "edit_file", "write_file"])
     assert.ok(tool(name)?.roleIds?.includes("brand"));
