@@ -1,9 +1,9 @@
 "use client";
 
 import type { Definition, WorkspaceResource } from "@melon/agent-contract";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Database, ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, Table2, Users, X } from "lucide-react";
+import { Database, ChevronRight, Download, FileText, Folder, FolderOpen, FolderTree, PanelLeftClose, RefreshCw, Table2, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
@@ -55,6 +55,25 @@ const label = (r: WorkspaceResource) => r.label ?? r.name;
 
 export function TeamData({ team, members, tab }: WorkspaceScope) {
   const params = useSearchParams();
+  const client=useQueryClient();
+  const [refreshing,setRefreshing]=useState(false);
+  async function refresh() {
+    setRefreshing(true);
+    const agents=new Set(members.map(member=>member.id));
+    try {
+      await client.invalidateQueries({predicate:({queryKey:[kind,owner,agent,,part]})=>{
+        if (kind==="workspace-db-list") return owner===team && agents.has(String(agent));
+        // A changed schema revision automatically requests fresh rows and counts.
+        if (kind==="workspace-db") return agents.has(String(agent)) && (part==="schema" || part==="history");
+        return ["folder","folder-files","workspace-file","results","definition"].includes(String(kind)) &&
+          agents.has(String(owner));
+      }},{cancelRefetch:false});
+    } finally {setRefreshing(false);}
+  }
+  const refreshButton=<button type="button" aria-label="Refresh workspace" title="Refresh workspace"
+    aria-busy={refreshing} disabled={refreshing} onClick={()=>void refresh()}>
+    <RefreshCw size={15} aria-hidden />
+  </button>;
   const owners = members.filter((member, i) => member.databaseScope &&
     members.findIndex(other => other.databaseScope === member.databaseScope) === i);
   const stores = useQueries({ queries: owners.map(member => ({
@@ -157,6 +176,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     movedHref: (target: { view: string; file: string }) => teamLink(team, "files", { agent: entry.agent, ...target }),
     selected: current === link(entry),
     asset: params?.get("asset") ?? undefined,
+    directory: creating ? params?.get("directory") ?? undefined : undefined,
     file,
     creating: creating && file === undefined,
     href: (path?: string, create?: boolean) => link(entry, path, create),
@@ -260,7 +280,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
   </nav>;
 
   if (showingIndex) return <section className={s.mobileTree}>
-    <div className={s.top}><h2>Workspace</h2></div>
+    <div className={s.top}><h2>Workspace</h2>{refreshButton}</div>
     {tree}
   </section>;
 
@@ -305,6 +325,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
     {!narrow && !collapsed && <aside className={s.explorer} style={{width}}>
       <div className={s.top}>
         <h2>Workspace</h2>
+        {refreshButton}
         <button type="button" aria-label="Hide explorer" title="Hide explorer" onClick={() => collapse(true)}>
           <PanelLeftClose size={16} aria-hidden />
         </button>
@@ -327,6 +348,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
         }}/>
     </aside>}
     <section className={s.page} aria-label={active ? label(active.resource) : "Workspace"}>
+      {(narrow || collapsed) && <div className={s.mobileTools}>
       {narrow ? <Dialog.Root open={drawer} onOpenChange={show}>
         <Dialog.Trigger className={s.trigger}><FolderTree size={16} aria-hidden /> Files &amp; tables</Dialog.Trigger>
         <Dialog.Portal>
@@ -334,6 +356,7 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
           <Dialog.Content className={s.drawer} aria-describedby={undefined}>
             <div className={s.top}>
               <Dialog.Title>Workspace</Dialog.Title>
+              {refreshButton}
               <Dialog.Close aria-label="Close explorer"><X size={18} aria-hidden /></Dialog.Close>
             </div>
             {tree}
@@ -342,6 +365,8 @@ export function TeamData({ team, members, tab }: WorkspaceScope) {
       </Dialog.Root> : collapsed && <button className={s.trigger} onClick={() => collapse(false)}>
         <FolderTree size={16} aria-hidden /> Files &amp; tables
       </button>}
+      {!drawer && refreshButton}
+      </div>}
       {content()}
     </section>
   </div>;

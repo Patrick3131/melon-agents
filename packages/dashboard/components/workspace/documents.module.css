@@ -445,3 +445,16 @@
 @supports (position-area:bottom span-right) {
   .folderMenu { position-area:bottom span-right; position-try-fallbacks:flip-block,flip-inline; margin:4px 0; inset:auto; justify-self:start; }
 }
+.tree .subdirectory > a.addChild {
+  display:flex; align-items:center; justify-content:center; padding:0;
+  position:absolute; top:0; right:0; width:32px; height:32px; color:var(--muted); background:var(--card);
+}
+@media (hover:hover) and (pointer:fine) {
+  .subdirectory:not(:has(> button:hover, > button:focus-visible, > .addChild:hover, > .addChild:focus-visible)) > a.addChild {
+    opacity:0; pointer-events:none;
+  }
+}
+@media (pointer:coarse) {
+  .tree .subdirectory > a.addChild { width:44px; height:44px; }
+  .tree .subdirectory:has(> .addChild) > button { padding-right:44px; }
+}

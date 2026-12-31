@@ -86,6 +86,7 @@ function request<T>(
   });
 }
 type TeamFolderView = {
+  directory?:string;
   asset?: string;
   destination?: Destination;
   canImport?: boolean;
@@ -217,7 +218,7 @@ function Collection({
   team?: TeamFolderView & { document?: Doc; remember: (doc: Doc) => void; refreshFile: () => void };
 }) {
   const router = useRouter();
-  const editKey = JSON.stringify([session.viewer, session.agent, collection, team?.file, team?.creating]);
+  const editKey = JSON.stringify([session.viewer, session.agent, collection, team?.file, team?.creating, team?.directory]);
   const [saved] = useState(() => {
     const saved = edits.get(editKey);
     if (!saved) return;
@@ -239,7 +240,7 @@ function Collection({
   const [draft, edit] = useState<string | undefined>(saved?.body ?? (team?.creating && writable ? "" : undefined));
   // Follow the live read until editing starts. Save against the revision the operator saw.
   const current = team && draft === undefined ? team.document : opened;
-  const [path, name] = useState(saved?.path ?? team?.file ?? "");
+  const [path, name] = useState(saved?.path ?? team?.file ?? (team?.directory ? team.directory+"/" : ""));
   const [raw, source] = useState(false);
   const [busy, wait] = useState(false);
   const dirty = draft !== undefined && (!current || draft !== current.body);
@@ -455,11 +456,11 @@ function Collection({
                       href={"/api/workspaces/" + encodeURIComponent(session.agent) + "?" +
                         new URLSearchParams({ view, file:path, download:"1" })}><Download size={16} aria-hidden /></a>
                   </IconAction>)}
-                <IconAction label="Refresh file">
+                {!team && <IconAction label="Refresh file">
                   <button disabled={busy} onClick={() => void act(() => select(current))}>
                     <RefreshCw size={16} aria-hidden />
                   </button>
-                </IconAction>
+                </IconAction>}
                 {!team && /\.md$/i.test(path) && !raw && current.body && (
                   <MarkdownReader name={path} text={current.body} audience={
                     [folder?.label, writable ? "Can edit" : "Read only"].filter(Boolean).join(" · ")
@@ -626,16 +627,14 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
     else links.push(mount.node);
   }
   const title = (path: string) => labels?.get(path + "/") ?? path.slice(prefix.length);
-  const Icon = pages.isFetching ? LoaderCircle : RefreshCw;
+  const writable=first?.view.writable && !first.view.paths && !first.view.document;
   return <div className={s.tree}>
-    {!directory && <div className={s.actions}>
+    {!directory && writable && <div className={s.actions}>
       {first?.view.writable && <Link prefetch={false} aria-label={"New file in " + first.view.label}
         href={team.href(undefined, true)} title="New file"><Plus size={15} /></Link>}
       <button aria-label={"Folder actions in "+first?.view.label} title="Folder actions" popoverTarget={menu}>
         <Ellipsis size={15}/></button>
       <div id={menu} className={s.folderMenu} popover="auto" onClick={()=>document.getElementById(menu)?.hidePopover()}>
-        <button aria-label={"Refresh " + first?.view.label} onClick={() =>
-          void client.invalidateQueries({ queryKey: ["folder-files", agent, folder] })}><Icon size={14} />Refresh</button>
         {first?.view.writable && !first.view.paths && !first.view.document &&
           <UploadFile agent={agent} folder={folder} label={first.view.label} href={team.href}
             directory={team.selected ? team.file?.split("/").slice(0,-1).join("/") ?? "" : ""}
@@ -660,6 +659,9 @@ function Directory({ agent, folder, branch, team, mounts = [], labels, directory
           <button type="button" aria-expanded={open} title={title(path)} onClick={() => branch.toggle(path + "/")}>
             <ChevronRight size={13} aria-hidden /><Glyph size={15} aria-hidden /><span>{title(path)}</span>
           </button>
+          {writable && nodes.has(path) && <Link className={s.addChild} prefetch={false}
+            aria-label={"New file in "+path} title="New file"
+            href={team.href(undefined,true)+"&directory="+encodeURIComponent(path)}><Plus size={15}/></Link>}
           {open && (nodes.has(path) || mounts.some(m => m.path.startsWith(path + "/") && m.path !== path + "/")
             ? <Directory {...{ agent, folder, branch, team, mounts, labels }} directory={path} />
             : mounts.filter(m => m.path === path + "/").map(m => m.node))}
@@ -742,7 +744,7 @@ function Reader({ agent, folder, team }: FolderProps) {
       file && document.isPending ? <p role="status">Opening file…</p> :
       file && document.error ? <p role="alert">File unavailable. <button onClick={() => void document.refetch()}>Retry</button></p> :
       document.data && ("moved" in document.data || "relocated" in document.data) ? <p role="status">Opening moved file…</p> :
-      <Collection key={JSON.stringify([session.viewer, agent, folder, file, team.creating])} session={session}
+      <Collection key={JSON.stringify([session.viewer, agent, folder, file, team.creating, team.directory])} session={session}
         view={view.id} folders={[view]} refreshSources={refresh}
         team={{ ...team, file, document: view.paths && document.isFetching ? undefined : document.data,
           remember, refreshFile: () => void document.refetch() }} />}

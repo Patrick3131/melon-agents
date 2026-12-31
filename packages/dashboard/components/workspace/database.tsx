@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { DatabaseTable } from "@melon/agent-contract";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, Pencil, ListFilter, Database, Download, History, FileJson, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, Pencil, ListFilter, Database, Download, History, FileJson, FileSpreadsheet, Search } from "lucide-react";
 import { database, databaseName, endpoint, exportRows, rowChange, identifier, tableQuery, type DataPage, type Relation } from "../../lib/database";
 import { IconAction } from "../ui/icon-action";
 import { teamLink } from "../../lib/teams";
@@ -19,15 +19,9 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
   const { team, agent, scope, name } = source;
   const [history, showHistory] = useState(false);
   const filename = databaseName(name).split("/").at(-1) + ".sqlite";
-  const client = useQueryClient();
   const missing = deleted && !name.startsWith("@");
   const schema = useQuery({ enabled: !missing, queryKey: ["workspace-db", scope, agent, name, "schema"],
     queryFn: ({ signal }) => database<Schema>(agent, name, { action: "schema" }, signal), retry: false });
-  function refresh() {
-    if (!name.startsWith("@")) void client.invalidateQueries({queryKey:["workspace-db-list"]});
-    if (missing || history) void client.invalidateQueries({queryKey:["workspace-db",scope,agent,name,"history"]});
-    if (!missing) void schema.refetch();
-  }
   const relations = schema.data?.objects.filter(o => o.type === "table" || o.type === "view") ?? [];
   const primary = source.tables?.flatMap(t => t.primary ? relations.filter(r => r.name === t.name) : []) ?? [];
   const tabs = primary.length ? primary : relations;
@@ -45,8 +39,7 @@ export function DatabaseView({ table, deleted, ...source }: Source & { table?: s
       {name.startsWith("@") ? <span>Read only</span> : missing ? <span>Deleted</span> :
         <button className={s.backup} aria-pressed={history} aria-label="Backups and recovery" title="Backups and recovery"
           onClick={() => showHistory(!history)}><History size={16} aria-hidden /></button>}
-      <button title="Refresh database" aria-label="Refresh database" disabled={schema.isFetching}
-        onClick={refresh}><RefreshCw size={15} /></button></header>
+    </header>
     {missing || (history && !name.startsWith("@") && schema.isSuccess) ?
       <Recovery key={missing ? "deleted" : schema.data!.revision} source={source}
         revision={missing ? null : schema.data!.revision} close={() => showHistory(false)} /> :

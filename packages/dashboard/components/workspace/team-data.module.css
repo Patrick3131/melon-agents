@@ -101,3 +101,12 @@
 .explorer { position:relative; max-width:48%; }
 .resize { position:absolute; inset:0 -4px 0 auto; width:8px; cursor:col-resize; touch-action:none; z-index:2; }
 .resize:is(:hover,:focus-visible)::after { content:""; position:absolute; inset:0 3px; background:var(--accent); }
+
+.top h2 { margin-right:auto; }
+.mobileTools { display:flex; align-items:center; justify-content:space-between; }
+.mobileTools > button:last-child { padding:8px; color:var(--muted); border-radius:var(--control-radius); }
+.mobileTools > button:last-child:hover { background:var(--soft); }
+@media (prefers-reduced-motion:no-preference) {
+  :is(.mobileTools,.top) button[aria-busy=true] svg { animation:refresh-workspace 1s linear infinite; }
+}
+@keyframes refresh-workspace { to { transform:rotate(360deg); } }
