@@ -192,7 +192,7 @@ function Grid({ source, relation, revision, recordId }: { source: Source; record
         setOffsets([0]);
       }}>
         <button type="submit" aria-label="Search"><Search size={15} aria-hidden /></button>
-        <input type="search" name="text" aria-label="Search rows" placeholder={filter.field ? "Search" : "Search rows"} maxLength={512}
+        <input type="search" name="text" aria-label="Search rows" placeholder="Search" maxLength={512}
           onChange={event => { if (!event.target.value && filter.text) event.target.form?.requestSubmit(); }}/>
         <label title={filter.field ? "Search in " + filter.field : "Search all columns"}>
           <ListFilter size={15} aria-hidden />{filter.field && <span>{filter.field}</span>}

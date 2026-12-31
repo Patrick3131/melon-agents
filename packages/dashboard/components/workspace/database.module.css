@@ -143,12 +143,13 @@
   .controls { gap:3px; }
   .controls .search { flex:1 1 144px; }
   .controls .search label span { max-width:32px; }
-  .controls > button { padding-inline:5px; justify-content:center; min-width:36px; }
-  .controls .export { padding-inline:8px; }
+  .controls > button { padding-inline:2px; font-size:12px; justify-content:center; min-width:36px; }
+  .controls .export { padding-inline:6px; }
   .controls .export svg { display:none; }
   .grid td { min-width:80px; }
 }
 @media (max-width:480px) and (pointer:coarse) {
   .controls > button { min-width:44px; }
+  .controls .search label:has(span) { background:var(--tint); color:var(--accent); }
   .controls .search label span { display:none; }
 }
