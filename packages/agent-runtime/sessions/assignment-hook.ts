@@ -29,6 +29,7 @@ export function assignmentHook(resolve: Resolve, peers: Parameters<typeof projec
         : [];
       await ledger.publish(ticket,rows,{
         branch,position:position(ctx.view),lead,
+        pending:current?.turnId ? {session:ctx.session.id,turn:current.turnId,peers} : undefined,
         ended:current ? undefined : outcome === "cancelled" || outcome === "failed" ? outcome : "unknown",
       });
     } catch {

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assignmentStore } from "./assignment-store";
-import type { CallObservation } from "eve/events";
+import { calls, position, turn, type CallObservation } from "eve/events";
 import type { KnowledgeSource } from "../host";
 
 type Status = "working" | "completed" | "failed" | "cancelled" | "waiting" | "unavailable" | "unknown";
@@ -238,6 +238,19 @@ export function coordination(root: string) {
     document: { file: filename, maxLength: 1024 * 1024, inExplorer: true },
     collection: { id: "shared-files", name: "Shared files", shared: true },
     access: (caller) => (caller.kind === "dashboard" && caller.mode === "local" ? "read" : null),
+    async recover(read) {
+      await Promise.allSettled(store.pending().map(async row=>{
+        const view = await read(String(row.session));
+        if (!view) return;
+        const prior = turn(view,String(row.turn));
+        if (prior?.status!=="settled" || position(view)<=Number(row.position)) return;
+        const rows = projectAssignments(calls(view),JSON.parse(String(row.peers)),undefined,prior.turnId);
+        store.commit(String(row.ticket),String(row.branch),rows,{
+          position:position(view),at:prior.endedAt,lead:row.lead ? String(row.lead) : undefined,
+          ended:prior.outcome==="failed" || prior.outcome==="cancelled" ? prior.outcome : "unknown",
+        },Number(row.position));
+      }));
+    },
     async open() {
       const folder = join(root, "view");
       await mkdir(folder, { recursive: true, mode: 0o700 });

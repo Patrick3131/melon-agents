@@ -16,6 +16,7 @@ import { directoryPage, documentPath, DocumentError, documents, previewFile } fr
 import { sql } from "../store";
 import { installations } from "../installation";
 import { operator } from "../operator";
+import { readSession } from "../inspection";
 
 const headers = {
   "cache-control": "private, no-store",
@@ -39,6 +40,14 @@ export async function workspaceRequest(request: Request, agent: string) {
     const entry = installations.find(
       ({ agent: installed }) => installed.definition.id === agent,
     );
+    const attached = params.has("database") && entry?.sharedWorkspace?.attachedDatabases?.find(
+      item=>item.id===params.get("attached"));
+    const target = attached ? attached.folder : !write && params.get("view")?.replace(/^knowledge\//,"");
+    const live = target && entry?.sharedWorkspace?.knowledge?.find(item=>item.id===target);
+    if (mode==="local" && live && live.recover && live.access({kind:"dashboard",mode})) {
+      const signal = AbortSignal.any([request.signal,AbortSignal.timeout(1500)]);
+      await live.recover(async id=>(await readSession(id,signal))?.view);
+    }
     if (params.has("conversationFiles")) {
       if (mode!=="local" || !entry || write) throw new DocumentError(403);
       return json(await conversationFiles(request,entry,z.uuid().parse(params.get("conversationFiles")),

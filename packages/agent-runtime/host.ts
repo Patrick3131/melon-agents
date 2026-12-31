@@ -22,6 +22,8 @@ export type KnowledgeCaller =
   | { kind: "agent"; session: Session; author: string; audience: string; role?: string; query?: Query };
 
 export type KnowledgeSource = {
+  /** Optional recovery for a live view. Run only on an explicit authorized read. */
+  recover?(read:(id:string)=>Promise<import("eve/events").SessionView | undefined>): Promise<void>;
   /** A new team folder may join existing sessions that already have matching access to this folder. */
   inheritScopeFrom?: string;
   explorer?: WorkspaceResource["explorer"];
