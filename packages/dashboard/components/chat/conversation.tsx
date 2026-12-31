@@ -54,13 +54,21 @@ function ChangedFiles({agent,id,team,busy}: {agent:string;id:string;team:string;
     {enabled:!busy,staleTime:0},
   );
   if (isError || !data || (!offset && !data.files.length && !data.next)) return null;
+  const folders = new Map<string,ChatFile[]>();
+  for (const file of data.files) {
+    const directory = [file.label,...file.path.split("/").slice(0,-1)].join(" / ");
+    if (!folders.has(directory)) folders.set(directory,[]);
+    folders.get(directory)!.push(file);
+  }
   return <details className={styles.assignment}>
     <summary>Files changed in this chat</summary>
-    {data.files.map(({label,view,path,asset,unavailable})=>
-      <div key={asset ?? view+"/"+path}>
-        {unavailable ? <span>{label} / {path} · Unavailable</span> :
-          <Link className="result-link" prefetch={false}
-            href={teamLink(team,"files",{agent,view,file:path,asset})}>{label} / {path}</Link>}
+    {Array.from(folders,([directory,files])=>
+      <div key={directory} className={styles.outputs}>
+        <strong>{directory}</strong>
+        {files.map(({view,path,asset,unavailable})=>
+          unavailable ? <span key={asset}>{path.split("/").at(-1)} · Unavailable</span> :
+            <Link key={asset ?? view+"/"+path} className="result-link" prefetch={false}
+              href={teamLink(team,"files",{agent,view,file:path,asset})}>{path.split("/").at(-1)}</Link>)}
       </div>)}
     {offset>0 && <button onClick={()=>setOffset(offset-50)}>Previous files</button>}
     {data.next!==undefined && <button onClick={()=>setOffset(data.next!)}>More files</button>}

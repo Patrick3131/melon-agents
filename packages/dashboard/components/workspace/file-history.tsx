@@ -10,7 +10,7 @@ import {activityChatHref} from "../../lib/chat-navigation";
 export type Source = {conversationId:string;turnId?:string} | null;
 export function SourceLink({source}:{source?:Source}) {
   if (source===undefined) return null;
-  if (!source) return <small>Source chat unavailable</small>;
+  if (!source) return <span>Source chat unavailable</span>;
   return <a className={s.source} href={activityChatHref(source)}>Source chat</a>;
 }
 

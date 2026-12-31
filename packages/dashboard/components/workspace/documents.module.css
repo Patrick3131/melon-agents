@@ -465,3 +465,5 @@ button[aria-expanded=true]:has(~ .pending) > svg:nth-child(2) {
   .tree .subdirectory > a.addChild { width:44px; height:44px; }
   .tree .subdirectory:has(> .addChild) > button { padding-right:44px; }
 }
+
+.credit { display:block; white-space:normal; overflow-wrap:anywhere; }

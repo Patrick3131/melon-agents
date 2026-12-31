@@ -437,12 +437,14 @@ function Collection({
                   <h3 title={path}>{team ? path.split("/").at(-1) : path}</h3>
                   {team ? <small className={s.location} title={path}>
                     {[folder?.label, ...path.split("/").slice(0,-1)].filter(Boolean).join(" / ")}
-                    {current.author && current.author!=="Unknown" && " · Last edited by " + (current.author === "dashboard" ? "Studio" : current.author)}
                     {!writable && " · Read only"}
                   </small> :
                   folder ? <small>{folder.label} · {writable ? "Can edit" : "Read only"}</small>
                     : <small>{new Date(current.saved).toLocaleString()}</small>}
-                  {team && current.source!==undefined && <small><SourceLink source={current.source}/></small>}
+                  {team && current.author && current.author!=="Unknown" && <small className={s.credit}>
+                    Last edited by {current.author==="dashboard" ? "Studio" : current.author}
+                    {current.source!==undefined && <> · <SourceLink source={current.source}/></>}
+                  </small>}
                 </div>
                 {team && writable && !folder?.document && /\.(md|txt|csv|json)$/i.test(path) &&
                   <FileHistory key={current.revision} scope={[session.agent,view,path]} revision={current.revision}

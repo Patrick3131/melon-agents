@@ -53,10 +53,28 @@ test("the shell attributes completed writes, preserves replaced text and stores 
   t.after(()=>rm(root,{recursive:true,force:true}));
   process.env.WORKFLOW_LOCAL_DATA_DIR=root;
   process.env.MELON_WORLD="local";
+  const {DatabaseSync}=await import("node:sqlite");
+  const previous = new DatabaseSync(join(root,"workbench.sqlite"));
+  previous.exec(`CREATE TABLE melon_script_authors (
+    scope TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL, author TEXT NOT NULL,
+    PRIMARY KEY(scope,path)
+  );
+  INSERT INTO melon_script_authors VALUES ('old','old.py','hash','Prior author');
+  CREATE TABLE melon_file_edits (
+    position INTEGER PRIMARY KEY, event TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, asset TEXT NOT NULL,
+    path TEXT NOT NULL, author TEXT NOT NULL, saved TEXT NOT NULL, digest TEXT NOT NULL,
+    body TEXT NOT NULL, pending INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'edit'
+  );
+  INSERT INTO melon_file_edits VALUES (1,'old','old','old','old.md','Prior author','then','hash','Prior notes',0,'edit');`);
+  previous.close();
   const {observeWrites}=await import("../../apps/backend/src/workspace/observed");
   const {documents}=await import("../../apps/backend/src/workspace/documents");
   const {scriptAuthor}=await import("../../apps/backend/src/workspace/timeline");
   const {sql}=await import("../../apps/backend/src/store");
+  const [prior] = await sql("SELECT * FROM melon_file_edits WHERE event='old'");
+  assert.equal(prior.body,"Prior notes");
+  assert.equal(prior.conversation,null);
+  assert.equal((await sql("SELECT * FROM melon_script_authors WHERE path='old.py'"))[0].author,"Prior author");
   const folder=join(root,"research");
   await mkdir(folder);
   await writeFile(join(folder,"note.md"),"Original");
@@ -82,8 +100,8 @@ test("the shell attributes completed writes, preserves replaced text and stores 
   await run("echo 'print(18)' > score.py; rm note.md","Researcher");
   assert.equal(await scriptAuthor(folder,"score.py",first.revision),undefined);
   assert.equal(await scriptAuthor(folder,"score.py",(await store.read("score.py")).revision),"Researcher");
-  assert.equal((await sql("SELECT * FROM melon_script_authors")).length,1);
-  const [script]=await sql("SELECT * FROM melon_script_authors");
+  assert.equal((await sql("SELECT * FROM melon_script_authors WHERE path='score.py'")).length,1);
+  const [script]=await sql("SELECT * FROM melon_script_authors WHERE path='score.py'");
   assert.equal(script.conversation,"chat-Researcher");
   assert.equal(script.source_turn,"turn-1");
   assert.equal(script.source_folder,"research");
@@ -91,7 +109,7 @@ test("the shell attributes completed writes, preserves replaced text and stores 
     .map(row=>row.conversation),[null,"chat-Writer","chat-Researcher"]);
   const latest=await store.read("score.py");
   await store.save({path:"score.py",parent:latest.revision,body:"print(33)"});
-  assert.equal((await sql("SELECT conversation FROM melon_script_authors"))[0].conversation,null);
+  assert.equal((await sql("SELECT conversation FROM melon_script_authors WHERE path='score.py'"))[0].conversation,null);
   assert.equal((await sql("SELECT * FROM melon_file_edits WHERE path='score.py'")).length,0);
   assert.equal((await sql("SELECT * FROM melon_file_edits WHERE kind='trash' AND author='Researcher'")).length,1);
 });
