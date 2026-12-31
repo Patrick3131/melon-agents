@@ -223,3 +223,24 @@ test("Excel exports full filtered results with literal strings and no executable
   await assert.rejects(db.download("ads",{ ...query,sql:"SELECT ? AS long",params:["x".repeat(32768)] }),/character limit/);
   assert.deepEqual((await readdir(dir)).filter(f => f.endsWith(".export")),[]);
 });
+
+test("read-only projections preserve complete record keys without revealing hidden columns", async t => {
+  const { dir } = await fixture(t);
+  const { DatabaseSync } = await import("node:sqlite");
+  const source = join(dir,"app.sqlite");
+  const app = new DatabaseSync(source);
+  try {
+    app.exec("CREATE TABLE experiments(id TEXT PRIMARY KEY, title TEXT, principal TEXT);" +
+      "CREATE TABLE nested(a TEXT,b INTEGER,PRIMARY KEY(b,a));" +
+      "CREATE TABLE partial(a TEXT,principal TEXT,PRIMARY KEY(a,principal));" +
+      "INSERT INTO partial VALUES ('x','one'),('x','two')");
+  } finally {app.close();}
+  const view = databases(dir,{source,fields:{experiments:["title","id"],nested:["a","b"],partial:["a"]}});
+  const schema = await view.run({action:"schema",name:"notebook"},false);
+  assert.doesNotMatch(JSON.stringify(schema),/principal/);
+  const {objects} = schema as {objects:{name:string;columns?:{pk:number}[]}[]};
+  const key = (table:string)=>objects.find(o=>o.name===table)?.columns?.map(c=>c.pk);
+  assert.deepEqual(key("experiments"),[0,1]);
+  assert.deepEqual(key("nested"),[2,1]);
+  assert.deepEqual(key("partial"),[0]);
+});

@@ -125,7 +125,13 @@ function project(file, { source, fields }) {
         const rows = input.prepare("SELECT " + selected + " FROM " + quote(table));
         rows.setReturnArrays(true);
         rows.setReadBigInts(true);
-        output.exec("CREATE TABLE " + quote(table) + " (" + selected + ")");
+        // Preserve the key only when every component is already public.
+        // Never project a hidden key or turn a partial key into an identity.
+        const keys = input.prepare("SELECT name FROM pragma_table_info(?) WHERE pk>0 ORDER BY pk")
+          .all(table).map(row => row.name);
+        const constraint = keys.length && keys.every(key => columns.includes(key))
+          ? ", PRIMARY KEY (" + keys.map(quote).join(",") + ")" : "";
+        output.exec("CREATE TABLE " + quote(table) + " (" + selected + constraint + ")");
         const write = output.prepare("INSERT INTO " + quote(table) + " VALUES (" + columns.map(() => "?").join(",") + ")");
         for (const row of rows.iterate()) write.run(...row);
       }
