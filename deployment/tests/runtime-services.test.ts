@@ -110,3 +110,33 @@ test("peer references isolate destinations and an interrupted status subscriptio
   await assert.rejects(callPeer(follow), { name: "AbortError" });
   assert.deepEqual(calls, ["SendMessage", "GetTask", "SubscribeToTask", "CancelTask"]);
 });
+
+test("MCP namespaces follow the caller's paginated inventory on reconnect and catalog refresh", async t => {
+  const temp = mkdtempSync(join(tmpdir(), "service-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const file = join(temp, "grants.json");
+  const resource = "https://example.test/mcp";
+  const caller = { mount: "demo", authenticator: "workbench-operator", principalId: "local-operator" };
+  writeFileSync(file, JSON.stringify([{ ...caller, resource, token: "operator", account: "test", expiresAt: Date.now() + 60000 }]));
+  const service = mcpService({ id: "demo", name: "Demo", description: "Test", setup: "Test",
+    operations: { namespace: "records" }, config: () => ({ resource, file }) });
+  let field = "first";
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const { id, params } = JSON.parse(String(init.body));
+    const result = params.cursor
+      ? { tools: [{ name: "records." + field, inputSchema: { properties: { [field]: {} } } }] }
+      : { tools: [{ name: "other.send", inputSchema: {} }], nextCursor: "next" };
+    return Response.json({ id, result });
+  });
+  const catalog = service.catalog("demo", ["coordinator"]);
+  for (field of ["first", "replacement"]) {
+    const connection = await service.connect(caller);
+    assert.deepEqual(connection?.tools, { allow: ["records." + field] });
+    const result = await catalog(new AbortController().signal);
+    assert.deepEqual(result.tools.map(tool => tool.name), ["demo__demo__records." + field]);
+    assert.deepEqual(result.tools[0].schema, { properties: { [field]: {} } });
+  }
+  writeFileSync(file, "[]");
+  assert.equal(await service.connect(caller), null);
+  assert.deepEqual((await catalog(new AbortController().signal)).tools, []);
+});

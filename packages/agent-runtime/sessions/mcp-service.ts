@@ -17,10 +17,11 @@ type Service = {
   name: string;
   description: string;
   setup: string;
-  operations: readonly string[];
+  operations: readonly string[] | { namespace: string };
   config: () => { resource: string; file?: string };
 };
 const listing = z.object({
+  nextCursor: z.string().optional(),
   tools: z.array(z.object({
     name: z.string(), description: z.string().optional(), inputSchema: z.record(z.string(), z.unknown()),
   })),
@@ -54,15 +55,56 @@ function resolve(grants: Grants, caller: McpCaller) {
 // live Eve connection and the authenticated dashboard's read-only discovery.
 export function mcpService(service: Service) {
   const { id, name, description, setup } = service;
-  const allowed = [...new Set(service.operations)];
-  const labels = Object.fromEntries(allowed.map(op => [id + "__" + op, name + " · " + op]));
+  const { operations } = service;
+  const prefix = "namespace" in operations ? operations.namespace + "." : undefined;
+  const fixed = "namespace" in operations ? [] : [...new Set(operations)];
+  const matches = (op: string) => prefix ? op.startsWith(prefix) : fixed.includes(op);
+  const label = (op: string) => name + " · " + op;
+  const labels = Object.fromEntries(fixed.map(op => [id + "__" + op, label(op)]));
+
+  async function inventory(binding: Grant, signal: AbortSignal) {
+    const tools: z.infer<typeof listing>["tools"] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const requestId = seen.size + 1;
+      const response = await fetch(binding.resource, {
+        method: "POST", redirect: "error", signal, cache: "no-store",
+        headers: { authorization: "Bearer " + binding.token, "content-type": "application/json",
+          accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method: "tools/list", params: { cursor } }),
+      });
+      if (!response.ok) throw Error("Tool discovery failed");
+      const raw = await response.text();
+      const messages = response.headers.get("content-type")?.includes("text/event-stream")
+        ? raw.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).filter(Boolean)
+        : [raw];
+      const result = messages.map(line => JSON.parse(line)).find(frame => frame.id === requestId)?.result;
+      const page = listing.parse(result);
+      tools.push(...page.tools.filter(tool => matches(tool.name)));
+      cursor = page.nextCursor;
+      if (cursor && seen.has(cursor)) throw Error("Repeated MCP cursor");
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return tools;
+  }
+
   async function connect(caller: McpCaller) {
     const binding = resolve(await readGrants(service), caller);
     if (typeof binding === "string") return null;
     const { resource, account } = binding;
+    let allowed = fixed;
+    if (prefix) {
+      try {
+        allowed = (await inventory(binding, AbortSignal.timeout(10000))).map(tool => tool.name);
+      } catch {
+        return null;
+      }
+    }
+    if (!allowed.length) return null;
     return defineMcpClientConnection({
       url: resource,
-      instanceKey: JSON.stringify([id, resource, caller.mount, caller.authenticator, caller.principalId, account]),
+      instanceKey: JSON.stringify([id, resource, caller.mount, caller.authenticator, caller.principalId, account, allowed]),
       description, tools: { allow: allowed }, protocolVersionDiscovery: false,
       toolCall: { toModelOutput: offloadContent() },
       auth: {
@@ -91,25 +133,12 @@ export function mcpService(service: Service) {
       const binding = resolve(grants, { mount, authenticator: "workbench-operator", principalId: "local-operator" });
       if (typeof binding === "string") return unavailable(binding);
       try {
-        const response = await fetch(binding.resource, {
-          method: "POST", redirect: "error", signal, cache: "no-store",
-          headers: { authorization: "Bearer " + binding.token, "content-type": "application/json",
-            accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
-        });
-        if (!response.ok) return unavailable("unavailable");
-        const raw = await response.text();
-        const messages = response.headers.get("content-type")?.includes("text/event-stream")
-          ? raw.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).filter(Boolean)
-          : [raw];
-        const result = messages.map(line => JSON.parse(line)).find(frame => frame.id === 1)?.result;
-        const { tools } = listing.parse(result);
-        const visible = tools.filter(tool => allowed.includes(tool.name));
+        const visible = await inventory(binding, signal);
         return {
           notices: [],
           connections: [{ id, name, description, status: "connected", actions: visible.length, contexts }],
           tools: visible.map(tool => ({
-            name: mount + "__" + id + "__" + tool.name, service: name, label: labels[id + "__" + tool.name],
+            name: mount + "__" + id + "__" + tool.name, service: name, label: label(tool.name),
             roleIds, deferred: true, conditional: true, description: tool.description ?? tool.name, schema: tool.inputSchema,
           })),
         };
@@ -122,7 +151,7 @@ export function mcpService(service: Service) {
       integration: { id, name, description, roleIds, kind: "service" as const, mcp: true, status: "unknown" as const },
       serviceForAction(fullName: string) {
         const action = fullName.startsWith(mount + "__") ? fullName.slice(mount.length + 2) : fullName;
-        return Object.hasOwn(labels, action) ? id : undefined;
+        return action.startsWith(id + "__") && matches(action.slice(id.length + 2)) ? id : undefined;
       },
     });
   }
